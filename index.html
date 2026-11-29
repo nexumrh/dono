@@ -905,15 +905,15 @@ let _restr=null;
 function telaRestrito(p){
   try{ unwatch&&unwatch(); }catch(e){} try{ _meWatch&&_meWatch(); _meWatch=null; }catch(e){}
   const ger=p.role==='GERENTE', vend=p.role==='VENDEDOR', loja=p.lojaBloqueada&&(ger||vend);
-  const quem=vend?'Contate o gerente da sua loja.':ger?'Contate o suporte.':`Contate a administração da ${MARCA}.`; const cod=loja?1001:(p.bloqueadoPeloDono?900:314);
+  const quem=vend||ger?'Fale com o gerente ou com o suporte.':`Contate a administração da ${MARCA}.`; const cod=loja?1001:(p.bloqueadoPeloDono?900:314);
   document.querySelector('#restrito')?.remove(); $('#trilha')?.remove(); $('#tvPlayer')?.remove(); $('#atB')?.remove(); $('#atP')?.remove(); $('#app').hidden=true; $('#login').hidden=true; $('#modal').hidden=true;
   document.body.insertAdjacentHTML('beforeend',`<div id="restrito" style="position:fixed;inset:0;z-index:5000;background:#fff;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto">
     <div style="max-width:460px;text-align:center;color:#0A1733">
       <div style="width:76px;height:76px;border-radius:50%;background:#FDECEC;color:#C0392B;display:grid;place-items:center;margin:0 auto 18px">${svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>').replace('<svg','<svg style="width:36px;height:36px"')}</div>
-      <h1 style="font-size:26px;margin:0 0 8px">Acesso restrito ao sistema</h1>
+      <h1 style="font-size:26px;margin:0 0 8px">${loja?'Esta loja foi desativada':'Seu acesso foi desativado'}</h1>
       <div style="display:inline-block;margin:0 0 8px;background:#FDECEC;color:#C0392B;border-radius:8px;padding:4px 12px;font-weight:700;font-size:14px">Código ${cod}</div>
       <p style="font-size:17px;margin:0 0 6px"><b>${quem}</b></p>
-      <p style="color:#5B6478;font-size:14px;margin:0 0 4px">${esc(primeiroNome(p.nome||''))}${p.codigo?' · '+esc(p.codigo):''}${loja?' · o acesso da loja foi suspenso':' · seu acesso foi desativado'}</p>
+      <p style="color:#5B6478;font-size:14px;margin:0 0 4px">${esc(primeiroNome(p.nome||''))}${p.codigo?' · '+esc(p.codigo):''}${loja?' · a loja está temporariamente sem acesso ao sistema':' · o seu usuário está sem acesso ao sistema'}</p>
       ${ger&&p.motivoBloqueio?`<p style="color:#5B6478;font-size:13px;margin:6px 0 0">Motivo informado: ${esc(p.motivoBloqueio)}</p>`:''}
       ${ger?`<p style="color:#5B6478;font-size:13px;margin:14px 0 0">Toque no botão de chat no canto da tela para falar com o suporte da ${MARCA}.</p>`:''}
       <button id="rsSair" style="margin-top:22px;padding:11px 22px;font:inherit;font-weight:600;border:1px solid #D5DAE6;border-radius:10px;background:#fff;color:#0A1733;cursor:pointer">Sair</button>
@@ -10445,7 +10445,7 @@ if(typeof rostoTela==='function'){ _rtOriginal=rostoTela;
 async function modoCelularRosto(){
   const tk=QS_ROSTO; let s=null; try{ s=await DB.get('sessoesVenda',tk); }catch(e){}
   document.body.classList.add('vs-celular'); $('#side')&&($('#side').style.display='none');
-  const v=$('#view'); if(!v) return; $('#title')&&($('#title').textContent='Liberar as vendas');
+  const v=$('#view'); if(!v) return; $('#title')&&($('#title').textContent='NexumCell · Confirmação do vendedor');
   if(!s) return v.innerHTML='<div class="card"><h2>QR inválido</h2><p class="muted">Gere um QR novo no notebook da loja.</p></div>';
   if(s.uid!==S.me.uid) return v.innerHTML='<div class="card"><h2>Este QR é de outra pessoa</h2><p class="muted">Entre com o seu próprio ID no celular, ou gere um QR novo no notebook com o seu login.</p></div>';
   if(s.status==='APROVADO') return v.innerHTML='<div class="card" style="text-align:center"><h2 style="justify-content:center">Vendas já liberadas</h2><p class="muted">Pode voltar ao notebook.</p></div>';
@@ -12976,6 +12976,57 @@ PAGES.protocolo=async()=>{
     box.innerHTML=(await Promise.all(res.slice(0,6).map(protDetalhe))).join(''); };
   $('#ptF').onsubmit=e=>{ e.preventDefault(); buscar(); }; if(S.filtro.prot) buscar(); setTimeout(()=>$('#ptQ')?.focus(),50);
 };
+
+/* ======================= CENTRAL NEXUMCELL: +55 45 99965-2260 (nov/2026) ======================= */
+const CENTRAL_TEL='(45) 99965-2260';
+{ const _rdc=render; let salvo=false;
+  render=async function(...a){
+    try{ if(S.cfg){ const t=onlyDig(S.cfg.telefoneSuporte||''); if(!t||/991187639$/.test(t)||/999990000$/.test(t)){ S.cfg.telefoneSuporte=CENTRAL_TEL;
+      if(fb&&!salvo&&S.me?.role==='DONO'){ salvo=true; DB.set('config','sistema',{telefoneSuporte:CENTRAL_TEL}).catch(()=>{}); } } } }catch(e){}
+    return _rdc.apply(this,a); };
+}
+
+/* ======================= QR DO VENDEDOR NO CELULAR: página só para a leitura (nov/2026) =======================
+   Ao abrir o link do QR (?rosto=...), o celular mostra somente a confirmação do rosto: sem menu, sino, chat, avisos ou outras telas. */
+if(QS_ROSTO){
+  document.head.insertAdjacentHTML('beforeend',`<style>
+  body.vs-celular .side,body.vs-celular .menu-btn,body.vs-celular #topActions,body.vs-celular #sino,body.vs-celular #sinoP,body.vs-celular #atB,body.vs-celular #atP,body.vs-celular #cdB,body.vs-celular #avisoTrava,body.vs-celular #trilha,body.vs-celular .gx-banner{display:none!important}
+  body.vs-celular .top{justify-content:center;background:#0B1F4B;color:#fff;border:0}body.vs-celular .top h1{color:#fff;font-size:17px;text-align:center;flex:1}
+  body.vs-celular .main{margin-left:0!important}body.vs-celular .content .wrap{max-width:520px;margin:0 auto}
+  </style>`);
+  document.body.classList.add('vs-celular');
+  const _nbq=nbPerguntar; nbPerguntar=async()=>{};   // nada de aviso do notebook na tela do QR
+  const _om=openModal; openModal=function(html,...r){ if(document.body.classList.contains('vs-celular')&&!/rosto|câmera|camera|biometr/i.test(String(html))) return; return _om(html,...r); };
+  { const t=$('#title'); if(t) t.textContent='NexumCell · Leitura do QR Code'; }
+}
+
+/* ======================= ANÁLISE DE CRÉDITO: origem da proposta e aprovação com o valor do sistema (nov/2026) =======================
+   Na proposta mostra de onde veio (pré-análise online, venda a distância ou loja), os dados que o cliente informou,
+   a prova de vida da selfie e os documentos em tamanho grande. "Aprovar com valor do sistema" aprova com um limite
+   na faixa da NexumCell (R$ 1.700 a R$ 4.000) e entrada maior que a padrão. */
+{ const _an2=analisar; analisar=async function(id,...r){ const x=await _an2.call(this,id,...r);
+  try{ const mb=$('#mbody'); if(!mb||mb.querySelector('#orgPre')) return x;
+    const v=await DB.get('vendas',id); if(!v) return x; const vf=v.verificacao||{}, vida=vf.vida||{}, rem=v.remota||{};
+    const pres=can('DONO','FINANCEIRO')?(await DB.list('preanalises',[['cpf','==',v.clienteCpf]]).catch(()=>[])).sort((a,b)=>(b.criadoEm||0)-(a.criadoEm||0)):[];
+    const origem=rem.enviadoEm?'Venda a distância: o próprio cliente enviou documento, selfie e dados pelo link':pres.length?'Cliente fez a pré-análise online antes de ir à loja':'Proposta feita na loja pelo vendedor';
+    const vidaTx=vida.ok===true?['Prova de vida aprovada (movimento do rosto detectado)','green']:vida.ok===false?['Prova de vida NÃO confirmada','red']:rem.enviadoEm?['Selfie enviada por arquivo: confira com atenção','amber']:null;
+    mb.querySelector('h2')?.insertAdjacentHTML('afterend',`<div id="orgPre" class="card" style="background:#F7F9FE;border-color:#D4DEF5;margin:8px 0 14px">
+      <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>Origem da proposta</b>${badge(rem.enviadoEm?'A distância':pres.length?'Pré-análise online':'Na loja','blue')}</div>
+      <div class="small" style="margin-top:4px">${origem}${rem.enviadoEm?` · enviada em ${fmtDT(rem.enviadoEm)}${rem.ip?' · IP '+esc(rem.ip):''}`:''}</div>
+      ${vidaTx?`<div class="mt">${badge(vidaTx[0],vidaTx[1])}</div>`:''}
+      ${pres.length?`<div class="mt"><b class="small">Pré-análise online</b>${pres.slice(0,3).map(p=>`<div class="small" style="margin-top:4px;padding:6px 8px;border:1px solid #E4E8F0;border-radius:8px;background:#fff">${fmtDT(p.criadoEm)} · ${esc(p.status||'')} · renda informada ${brl(p.renda||0)}${p.aparelho?' · quer '+esc(p.aparelho):''}${p.limite?' · limite '+brl(p.limite):''}${p.resposta?`<br><span class="muted">${esc(String(p.resposta).slice(0,220))}</span>`:''}</div>`).join('')}</div>`:''}
+      <div class="small muted mt">Confira se o rosto da selfie é o mesmo da foto do documento e se os dados batem. Toque nas imagens para ampliar.</div></div>`);
+    mb.querySelectorAll('.docs-grid img').forEach(im=>{ im.style.cursor='zoom-in'; im.onclick=()=>{ const w=window.open(''); if(w){ w.document.write(`<title>Documento</title><body style="margin:0;background:#111;display:grid;place-items:center;min-height:100vh"><img src="${im.src}" style="max-width:100%;max-height:100vh"></body>`); w.document.close(); } }; });
+    const lin=mb.querySelector('[data-act="decidir"][data-r="CONTRA"]')?.parentElement;
+    if(lin&&can('DONO','FINANCEIRO')) lin.insertAdjacentHTML('afterbegin',`<button class="btn lg" id="aSist" title="Limite da faixa da NexumCell e entrada maior">Aprovar com valor do sistema</button>`);
+    $('#aSist')&&($('#aSist').onclick=()=>{
+      const min=+S.cfg.motor?.limiteAprovMin||1700, max=+S.cfg.motor?.limiteAprovMax||4000, base=Number(S.cfg.entradaPct)||30;
+      const lim=Math.round((min+Math.random()*(max-min))/50)*50, ent=Math.min(90,Math.max(base+15,40));
+      if(!confirm(`Aprovar ${v.clienteNome} com o valor do sistema?\n\nValor financiado máximo: ${brl(lim)}\nEntrada mínima: ${ent}% (maior que a padrão de ${base}%)\n\nAs três conferências precisam estar marcadas.`)) return;
+      $('#aLimite').value=lim; $('#aEntPct').value=ent; if(!$('#aObs').value.trim()) $('#aObs').value=`Aprovado pelo dono com o valor do sistema (${brl(lim)}) e entrada de ${ent}%.`;
+      decidir(id,'CONTRA'); });
+  }catch(e){ console.warn('análise origem',e); }
+  return x; }; }
 
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>

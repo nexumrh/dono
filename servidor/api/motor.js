@@ -20,6 +20,7 @@ export const MOTOR_PADRAO = {
   comprometimentoMax: 30,     // a parcela não pode passar deste % da renda do cliente
   comprPrazoRef: 10,          // prazo de referência (parcelas) para calcular o comprometimento
   entOuroPct: 20, entPrataPct: 20, entBronzePct: 35, entRiscoPct: 50, // entrada mínima sugerida por faixa de risco
+  limiteAprovMin: 1700, limiteAprovMax: 4000, // faixa do limite pré-aprovado quando o sistema aprova
 };
 // entrada mínima sugerida pela faixa de risco
 function entradaDaFaixa(R, faixa) {
@@ -160,6 +161,8 @@ export async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
   // ---- entrada mínima sugerida pela faixa de risco ----
   const entradaMin = entradaDaFaixa(R, N.faixa);
   const resultado = reprova.length ? 'REPROVAR' : manual.length ? 'MANUAL' : 'APROVAR';
+  // aprovado pelo sistema: o limite pré-aprovado fica entre R$ 1.700 e R$ 4.000 (editável nas regras do motor)
+  if (resultado === 'APROVAR') limite = Math.round(Math.min(Number(R.limiteAprovMax) || 4000, Math.max(Number(R.limiteAprovMin) || 1700, limite || 0)) / 50) * 50;
   const parecer = { resultado, modo: R.modo, score: N.score, faixa: N.faixa, limite, entradaMin, parcelaMax, comprometimentoMax: comprMax, reprova, manual, ok: [...ok, ...N.motivos], alertas, em: Date.now() };
   const upd = { motor: parecer, ...(alertas.length ? { alertasFraude: alertas } : {}), ...(serasa ? { serasa } : {}) };
   if (R.modo === 'automatico' && resultado !== 'MANUAL') {

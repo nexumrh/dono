@@ -539,8 +539,13 @@ async function exigirEquipe(req, perfis = ["DONO", "FINANCEIRO", "GERENTE", "SUP
 async function clienteAsaas(v) {
   if (v.asaas?.customer) return { id: v.asaas.customer };
   const cpf = String(v.clienteCpf || "").replace(/\D/g, "");
+  if (cpf.length !== 11) throw new Error(`venda n\xBA ${v.numero}: CPF do cliente ausente ou inv\xE1lido para emitir o boleto`);
   const achado = (await asaas("/customers?cpfCnpj=" + cpf)).data?.[0];
-  if (achado) return achado;
+  if (achado) {
+    if (String(achado.cpfCnpj || "").replace(/\D/g, "") !== cpf) await asaas("/customers/" + achado.id, { method: "POST", body: JSON.stringify({ cpfCnpj: cpf }) }).catch(() => {
+    });
+    return achado;
+  }
   const c = v.cliente || {};
   return asaas("/customers", { method: "POST", body: JSON.stringify({
     name: v.clienteNome,
@@ -602,7 +607,7 @@ async function gerarCobrancas(vendaId) {
       billingType: "UNDEFINED",
       value: p.valor,
       dueDate: venc,
-      description: `${ap.recebedor || "NexumCell"} \xB7 contrato ${v.numero} \xB7 parcela ${p.n}/${parcelas.length}`.slice(0, 500),
+      description: `${ap.recebedor || "NexumCell"} \xB7 contrato ${v.numero} \xB7 parcela ${p.n}/${parcelas.length} \xB7 pagador ${v.clienteNome || ""} \xB7 CPF ${String(v.clienteCpf || "").replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")}`.slice(0, 500),
       externalReference: `${vendaId}:${p.n}`,
       discount: { value: Number(ap.descontoPct) || 0, dueDateLimitDays: 0, type: "PERCENTAGE" },
       fine: { value: Number(ap.multaPct) || 0, type: "PERCENTAGE" },
@@ -980,6 +985,7 @@ async function handler(req, res) {
       return res.status(200).json({ valor, copiaECola: qr2.payload, qrBase64: qr2.encodedImage, expira: qr2.expirationDate, cobranca: p.asaasId });
     }
     const cpf = String(v.clienteCpf || "").replace(/\D/g, "");
+    if (cpf.length !== 11) return res.status(400).json({ erro: "CPF do cliente ausente: n\xE3o \xE9 poss\xEDvel gerar o PIX" });
     let cli = (await asaas("/customers?cpfCnpj=" + cpf)).data?.[0];
     if (!cli) cli = await asaas("/customers", { method: "POST", body: JSON.stringify({ name: v.clienteNome, cpfCnpj: cpf, mobilePhone: String(v.clienteTel1 || "").replace(/\D/g, "") }) });
     const ref = `${vs.id}:${p.n}`;
@@ -987,7 +993,7 @@ async function handler(req, res) {
     if (!cob) {
       cob = await asaas("/payments", {
         method: "POST",
-        body: JSON.stringify({ customer: cli.id, billingType: "PIX", value: valor, dueDate: hoje(), externalReference: ref, description: `NexumCell contrato ${v.numero} parcela ${p.n}` })
+        body: JSON.stringify({ customer: cli.id, billingType: "PIX", value: valor, dueDate: hoje(), externalReference: ref, description: `NexumCell contrato ${v.numero} parcela ${p.n} \xB7 CPF ${String(v.clienteCpf || "").replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")}` })
       });
     }
     const qr = await asaas(`/payments/${cob.id}/pixQrCode`);
@@ -3751,7 +3757,7 @@ async function crmIaAutomatica() {
     const NOVAS = ["vencimento", "roubo", "pedidos", "comprar"];
     for (const s of wa.slice(0, 25)) {
       const c = s.data();
-      if (c.iaHumano && (c.iaUltimaEm || 0) > agora - 864e5 || c.aguardandoMenu || c.fim || (c.atualizadoEm || 0) > agora - espera) continue;
+      if (c.iaHumano && (c.iaUltimaEm || 0) > agora - 864e5 || c.aguardandoMenu || c.aguardandoId || !c.verificadoEm && !c.naoCliente || c.fim || (c.atualizadoEm || 0) > agora - espera) continue;
       const msgs = (await s.ref.collection("msgs").get()).docs.map((d) => d.data()).sort((a, b) => a.em - b.em), ult = msgs[msgs.length - 1];
       if (!ult || ult.de !== "cliente" || ult.em > agora - espera || seguidasIA(msgs, (m) => m.de === "cliente") >= MAX_SEGUIDAS) continue;
       try {

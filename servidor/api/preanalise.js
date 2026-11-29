@@ -45,6 +45,8 @@ export async function decidir(p, vit, cfg) {
   }
   // o limite precisa comprar pelo menos o celular mais barato da vitrine
   const maisBarato = Math.min(...(vit.aparelhos || []).map((a) => +a.preco).filter((x) => x > 0), Infinity);
+  // aprovado: o limite pré-aprovado fica na faixa da NexumCell (padrão R$ 1.700 a R$ 4.000)
+  if (limite >= minLim && limite >= (isFinite(maisBarato) ? maisBarato : 0)) limite = Math.round(Math.min(Number(cfg.limiteAprovMax) || 4000, Math.max(Number(cfg.limiteAprovMin) || 1700, limite)) / 50) * 50;
   if (limite >= minLim && limite >= (isFinite(maisBarato) ? maisBarato : 0)) return { status: 'PRE_APROVADO', resposta: `Pré-aprovado para celulares de até ${brl(limite)}${ap ? ` (o ${p.aparelho} passou do seu limite)` : ''}, com entrada a partir de ${entPct}% e parcelas de até ${brl(parcelaMax)}. Agende abaixo e escolha o aparelho na loja.`, auto: { limite, parcelaMax, n } };
   return { status: 'RECUSADA', resposta: 'Com a renda informada não conseguimos aprovar online agora. Se tiver uma entrada maior, passe na loja para conversar.', auto: { limite, parcelaMax } };
 }
