@@ -731,6 +731,23 @@ const DB = {
     return fb.m.runTransaction(fb.db, async tx=>{ const s=await tx.get(ref); const n=(s.exists()?(s.data().venda||0):0)+1; tx.set(ref,{venda:n},{merge:true}); return n; });
   }
 };
+/* ======================= DESEMPENHO (nov/2026): leituras repetidas da mesma lista usam a cópia recente =======================
+   Cada tela e cada aviso liam a coleção inteira de novo (vendas, aparelhos, usuários...). Agora a mesma consulta feita
+   em poucos segundos reaproveita o resultado, e qualquer gravação nessa coleção descarta a cópia na hora. */
+{ const _l=DB.list, _s=DB.set, _b=DB.batch, CACHE=new Map();
+  const TTL={vendas:15e3,aparelhos:15e3,estoque:15e3,users:60e3,catalogo:120e3,lojas:120e3,config:60e3,regrasComissao:120e3,acessorios:60e3,selfiesApp:60e3,rostos:120e3,despesas:30e3,listanegra:60e3};
+  const apaga=c=>{ for(const k of [...CACHE.keys()]) if(k.startsWith(c+'|')) CACHE.delete(k); };
+  const copia=r=>{ try{ return structuredClone(r); }catch(e){ return JSON.parse(JSON.stringify(r)); } };
+  DB.list=function(c,f=[]){
+    if(!fb||c==='atendimentos'||c==='suporteApp') return _l.call(DB,c,f);
+    const k=c+'|'+JSON.stringify(f), x=CACHE.get(k);
+    if(x&&Date.now()-x.t<(TTL[c]??8e3)) return x.p.then(copia);
+    const p=_l.call(DB,c,f); CACHE.set(k,{t:Date.now(),p}); p.catch(()=>CACHE.delete(k)); return p.then(copia);
+  };
+  DB.set=async function(c,id,d){ try{ return await _s.call(DB,c,id,d); } finally { apaga(c); } };
+  DB.batch=async function(ops){ try{ return await _b.call(DB,ops); } finally { [...new Set((ops||[]).map(o=>o.c))].forEach(apaga); } };
+  DB.limparCache=()=>CACHE.clear();
+}
 async function log(acao,alvo,detalhe=''){ try{ await DB.add('logs',{em:Date.now(),uid:S.me.uid,nome:S.me.nome,role:S.me.role,acao,alvo,detalhe}); }catch(e){ console.warn('log',e); } }
 
 /* ======================= DADOS DE EXEMPLO ======================= */
@@ -1725,8 +1742,8 @@ async function salvarAparelho(btn){
   if(diasEntre(hoje(),venc)>(+S.cfg.vencMaxDias||45)) return toast(`O 1º vencimento pode ser no máximo ${+S.cfg.vencMaxDias||45} dias depois da compra`,'err');
   btn.disabled=true;
   const v0=await DB.get('vendas',w.vendaId);
-  const dup=(await DB.list('aparelhos',[['imei','==',imei]]).catch(()=>[])).filter(a=>!a.quitado&&a.status!=='CANCELADO');
-  if(dup.length){ btn.disabled=false; return toast('Este IMEI já tem contrato ativo (nº '+dup[0].vendaNumero+').','err'); }
+  const dupC=await contratoAtivoImei(imei,imei2).catch(()=>null);
+  if(dupC&&dupC.vendaId!==w.vendaId){ btn.disabled=false; alert(avisoContratoAtivo(dupC,'Confira o IMEI digitado. Um aparelho com contrato ativo não pode ser vendido de novo.')); return; }
   const freq=quinzenalAtivo()?(w.sel.freq||'MENSAL'):'MENSAL';
   const limA=v0.analise?.contraproposta?.limite||v0.analise?.limite||0;
   if(limA&&r2(valorTotal-entrada)>limA){ btn.disabled=false; return toast(`O valor financiado (${brl(valorTotal-entrada)}) passa do aprovado (${brl(limA)}). Aumente a entrada para pelo menos ${brl(valorTotal-limA)}.`,'err'); }
@@ -2917,6 +2934,8 @@ async function salvarEstoque(btn){
     if(!imeiOk(a)){ erros.push(`${ln}: IMEI inválido`); continue; }
     if(b&&!imeiOk(b)){ erros.push(`${ln}: IMEI 2 inválido`); continue; }
     if(vistos.has(a)||(b&&vistos.has(b))){ erros.push(`${a}: repetido na lista`); continue; }
+    const ativoC=await contratoAtivoImei(a,b).catch(()=>null);
+    if(ativoC){ erros.push(`${a}: este celular tem um contrato ativo (nº ${ativoC.numero}${ativoC.cliente?', '+ativoC.cliente:''})`); continue; }
     const ja=await DB.get('estoque',a).catch(()=>null);
     if(ja){ const st=(EST_ST[ja.status]||[ja.status])[0].toLowerCase();
       if(ja.lojaId===lojaId) erros.push(`${a}: já está no estoque desta loja (${st})`);
@@ -9699,7 +9718,7 @@ const gxDias=ms=>Math.max(0,Math.floor((Date.now()-(+ms||Date.now()))/86400000))
 const gxHoras=ms=>{ const m=Math.max(0,Math.round(ms/60000)); return m>=60?`${Math.floor(m/60)}h${String(m%60).padStart(2,'0')}`:`${m} min`; };
 
 /* ---------- 1. telas que saem: TV, fechamento de caixa, despesas da loja, simulador de balcão; escala e recompra fora do gerente ---------- */
-const GX_FORA=['tv','caixa','despesas','simulador'];
+const GX_FORA=['tv','caixa','despesas'];   // simulador de balcão voltou (nov/2026)
 Object.values(PORTAIS).forEach(p=>{ p.tabs=p.tabs.filter(t=>!GX_FORA.includes(t)); });
 NAV_GRUPOS.forEach(g=>{ g[1]=g[1].filter(t=>!GX_FORA.includes(t)); });
 PORTAIS.gerente.tabs=PORTAIS.gerente.tabs.filter(t=>!['escala','recompra'].includes(t));
@@ -12497,7 +12516,233 @@ function detalheErro(t){
   <p>${esc(c.cidade||'')}, ${new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'})}.</p>
   ${v.vendedorNome?`<p style="font-size:11px;color:#444">Venda realizada por: ${esc(v.vendedorNome)}, loja ${esc(v.lojaNome||'')}.</p>`:''}`;
   };
-  if(DEMO&&window.__nx) window.__nx.contratoHTML=v=>contratoHTML(v);   // prévia no modo demonstração
+  if(DEMO&&window.__nx){ window.__nx.contratoHTML=v=>contratoHTML(v); window.__nx.doc=v=>documentoContrato(v); window.__nx.imeiAtivo=(...a)=>contratoAtivoImei(...a); }   // prévia no modo demonstração
+}
+
+/* ======================= CONTRATO ATIVO NO IMEI (nov/2026) =======================
+   Antes de ativar no estoque, cadastrar ou vender um aparelho, confere se o IMEI (1 ou 2) já tem contrato ativo. */
+async function contratoAtivoImei(...lista){
+  const imeis=[...new Set(lista.map(x=>String(x||'').replace(/\D/g,'')).filter(x=>x.length>=8))];
+  const tenta=async(col,filtros)=>{ try{ return await DB.list(col,filtros); }catch(e){
+      try{ if(S.me?.role==='GERENTE'&&S.me.lojaId) return await DB.list(col,[...filtros,['lojaId','==',S.me.lojaId]]);
+           if(S.me?.role==='VENDEDOR'&&col==='vendas') return await DB.list(col,[...filtros,['vendedorUid','==',S.me.uid||S.me.id]]); }catch(_){}
+      return []; } };
+  for(const im of imeis){
+    for(const campo of ['imei','imei2']){
+      const a=(await tenta('aparelhos',[[campo,'==',im]])).find(a=>!a.quitado&&!['CANCELADO','QUITADO','REMOVIDO'].includes(a.status));
+      if(a) return {numero:a.vendaNumero,cliente:a.clienteNome||'',loja:a.lojaNome||'',vendaId:a.vendaId||'',imei:im};
+      const v=(await tenta('vendas',[['aparelho.'+campo,'==',im]])).find(v=>!['CANCELADA','QUITADA','REPROVADA','EXPIRADA'].includes(v.status));
+      if(v) return {numero:v.numero,cliente:v.clienteNome||'',loja:v.lojaNome||'',vendaId:v.id,imei:im,status:v.status};
+    }
+  }
+  return null;
+}
+const avisoContratoAtivo=(c,acao)=>`Este celular tem um contrato ativo.\n\nContrato nº ${c.numero}${c.cliente?` · cliente ${c.cliente}`:''}${c.loja?` · loja ${c.loja}`:''}\nIMEI ${c.imei}\n\n${acao}`;
+{ const _re=reativarEstoque;
+  reativarEstoque=async function(id){
+    const e=(S._est||[]).find(x=>x.id===id); if(!e) return _re(id);
+    const c=await contratoAtivoImei(e.imei,e.imei2);
+    if(c){ alert(avisoContratoAtivo(c,'Ele não pode voltar para o estoque enquanto o contrato estiver ativo. Cancele ou quite o contrato antes.')); return; }
+    return _re(id);
+  };
+  Object.assign(ACT,{ reativarEstoque:d=>reativarEstoque(d.id) });
+}
+if(typeof gxEstFicha==='function'){ const _gf=gxEstFicha;
+  gxEstFicha=function(id){ const r=_gf(id); const e=(S._est||[]).find(x=>x.id===id);
+    if(e) contratoAtivoImei(e.imei,e.imei2).then(c=>{ if(!c) return; const mb=document.getElementById('mbody'); if(!mb||!mb.innerHTML.includes(e.imei)) return;
+      mb.insertAdjacentHTML('afterbegin',`<div class="alert" style="border:1px solid #F2C9C9;background:#FDF1F1;color:#8A1F1F;border-radius:10px;padding:10px 12px;margin-bottom:12px"><b>Este celular tem um contrato ativo</b><br>Contrato nº ${esc(String(c.numero))}${c.cliente?' · '+esc(c.cliente):''}${c.loja?' · '+esc(c.loja):''}</div>`); });
+    return r; };
+  Object.assign(ACT,{ gxEstFicha:d=>gxEstFicha(d.id) });
+}
+
+/* ======================= CONTRATO v2: documento impresso/PDF moderno e assinatura remota sempre com o modelo atual ======================= */
+documentoContrato=function(v){
+  const cfg=S.cfg||{}, d=v.assinaturaDigital||{}, cel=d.via==='CELULAR_CLIENTE', emp=esc(cfg.empresa||'NexumCell');
+  const linha=(k,x)=>x?`<tr><td>${k}</td><td>${x}</td></tr>`:'';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contrato nº ${v.numero} · ${emp}</title><style>
+  @page{size:A4;margin:16mm 15mm 18mm}
+  *{box-sizing:border-box}body{font:12px/1.6 Georgia,'Times New Roman',serif;color:#14171f;max-width:780px;margin:0 auto;padding:28px 22px;background:#fff}
+  .cab{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0B1F4B;padding-bottom:12px;margin-bottom:20px;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif}
+  .marca{font-weight:800;font-size:20px;letter-spacing:.5px;color:#0B1F4B}.marca small{display:block;font-weight:500;font-size:10.5px;color:#5b6475;letter-spacing:0}
+  .num{text-align:right;font-size:11px;color:#5b6475}.num b{display:block;font-size:15px;color:#0B1F4B}
+  h4{font:700 11.5px/1.4 system-ui,-apple-system,'Segoe UI',Arial,sans-serif;letter-spacing:.3px;color:#0B1F4B;margin:20px 0 6px;padding:5px 0 5px 9px;border-left:3px solid #0B1F4B;background:#F3F6FB}
+  h4[style*="text-align:center"]{background:none;border:none;text-align:center;font-size:13.5px;padding:0;margin:0 0 16px}
+  p{margin:6px 0;text-align:justify}table{border-collapse:collapse;width:100%;margin:8px 0;font:11px system-ui,Arial,sans-serif}td,th{border:1px solid #d6dbe6;padding:5px 7px;text-align:left}th{background:#F3F6FB}
+  .ass{display:flex;gap:40px;margin-top:44px;page-break-inside:avoid;font-family:system-ui,Arial,sans-serif;font-size:11px}
+  .ass>div{flex:1;text-align:center}.ass .ln{border-top:1px solid #14171f;padding-top:6px;margin-top:6px}.ass img{max-width:240px;max-height:90px;display:block;margin:0 auto}.ass .vz{height:90px}
+  .reg{margin-top:28px;border:1px solid #d6dbe6;border-radius:8px;padding:12px 14px;page-break-inside:avoid;font-family:system-ui,Arial,sans-serif}
+  .reg b.t{display:block;font-size:11.5px;color:#0B1F4B;margin-bottom:6px;letter-spacing:.3px}.reg table{margin:0}.reg td{border:none;border-bottom:1px solid #eef0f5;padding:4px 6px;font-size:10.5px}.reg td:first-child{color:#5b6475;width:34%}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:9.5px;word-break:break-all}
+  .rod{margin-top:18px;text-align:center;font:10px system-ui,Arial,sans-serif;color:#7a8191}
+  </style></head><body>
+  <div class="cab"><div class="marca">${emp}<small>${cfg.cnpj?'CNPJ '+esc(cfg.cnpj)+' · ':''}Crediário de celulares</small></div><div class="num">Contrato<b>nº ${v.numero}</b>${v.assinadoEm?'Assinado em '+fmtDT(v.assinadoEm):''}</div></div>
+  ${v.contratoTexto||contratoHTML(v)}
+  <div class="ass"><div>${v.assinatura?`<img src="${v.assinatura}" alt="">`:'<div class="vz"></div>'}<div class="ln"><b>${esc(v.clienteNome||'')}</b><br>COMPRADOR(A)${v.clienteCpf?' · CPF '+fmtCpf(v.clienteCpf):''}</div></div>
+    <div><div class="vz"></div><div class="ln"><b>${emp}</b><br>VENDEDORA${v.lojaNome?' · '+esc(v.lojaNome):''}</div></div></div>
+  ${v.assinadoEm?`<div class="reg"><b class="t">REGISTRO DA ASSINATURA ELETRÔNICA</b><table>
+    ${linha('Data e hora',fmtDT(v.assinadoEm))}
+    ${linha('Forma',cel?'No celular do(a) comprador(a), por link exclusivo':'Na loja '+esc(v.lojaNome||'')+', com o(a) comprador(a) presente')}
+    ${linha('Identificação','Documento com foto e biometria facial colhidos na venda')}
+    ${linha('Aceites expressos','Cláusulas 5 (aplicativo e restrição de uso) e 6 (proteção de dados)')}
+    ${linha('Nome digitado',d.nomeDigitado?esc(d.nomeDigitado):'')}
+    ${linha('Dispositivo',d.dispositivo?`<span class="mono">${esc(String(d.dispositivo).slice(0,160))}</span>`:'')}
+    ${linha('Código de verificação',d.codigo?`<b>${esc(d.codigo)}</b>`:'')}
+    ${linha('Integridade (SHA-256)',d.hash?`<span class="mono">${esc(d.hash)}</span>`:'')}
+    ${linha('Conferência',d.tk?esc(urlCliente())+'?assinar='+esc(d.tk):'')}
+  </table></div>`:''}
+  <div class="rod">${emp} · Documento assinado eletronicamente (MP 2.200-2/2001 e Lei 14.063/2020)</div>
+  <script>window.onload=()=>{ if(!/[?&]nopr/.test(location.search)) window.print(); }<\/script></body></html>`;
+};
+{ const _ar=assinaturaRemota;
+  assinaturaRemota=async function(v){
+    try{ const tk=v.assinaturaPendente?.tk||v.assinaturaPendente; if(tk&&typeof tk==='string'){ const a=await DB.get('assinaturas',tk).catch(()=>null);
+      if(a&&a.status==='PENDENTE'){ const novo=contratoHTML(v); if(a.contrato!==novo) await DB.set('assinaturas',tk,{contrato:novo}); } } }catch(e){}
+    return _ar(v);
+  };
+}
+
+/* ======================= ESTORNO DE REPASSE (nov/2026) =======================
+   Venda cancelada depois do repasse pago: a loja devolve o valor à NexumCell. O estorno pode ser descontado do próximo
+   repasse da loja (compensação) ou devolvido por PIX; o gerente informa a devolução e o dono/financeiro confirma. */
+const estPend = v => v.status==='CANCELADA' && v.repasse?.status==='PAGO' && !v.repasse?.devolvido;
+const estValor = v => r2(+v.repasse?.valor || repValor(v));
+async function estornosDaLoja(lojaId){ try{ return (await DB.list('vendas',[['lojaId','==',lojaId],['status','==','CANCELADA']])).filter(estPend); }catch(e){ return []; } }
+{ const _cv=cancelarVenda;
+  cancelarVenda=async function(id){
+    const antes=await DB.get('vendas',id).catch(()=>null); await _cv(id);
+    const v=await DB.get('vendas',id).catch(()=>null);
+    if(antes?.status!=='CANCELADA'&&v?.status==='CANCELADA'&&v.repasse?.status==='PAGO'&&!v.repasse?.devolvido){
+      await DB.set('vendas',id,{estorno:{status:'PENDENTE',valor:estValor(v),em:Date.now(),por:S.me.nome}}).catch(()=>{});
+      await log('Estorno de repasse gerado',id,`nº ${v.numero} · ${v.lojaNome||''} · ${brl(estValor(v))}`);
+      alert(`Esta venda já tinha sido repassada à loja.\n\nFoi gerado um ESTORNO de ${brl(estValor(v))}: a loja ${v.lojaNome||''} precisa devolver esse valor à NexumCell.\n\nEle aparece em Repasses e será descontado do próximo repasse da loja, se não for devolvido antes.`);
+    }
+  };
+  Object.assign(ACT,{ cancelarVenda:d=>cancelarVenda(d.id) });
+}
+{ const _rp=repPagar;
+  repPagar=async function(){
+    await _rp(); const ok=$('#rpOk'); if(!ok) return;
+    const ids=[...document.querySelectorAll('[data-rep]:checked')].map(c=>c.dataset.rep), vs=(S._repLista||[]).filter(v=>ids.includes(v.id));
+    const lojas=[...new Set(vs.map(v=>v.lojaId))], ests=(await Promise.all(lojas.map(estornosDaLoja))).flat();
+    if(!ests.length) return;
+    const bruto=r2(vs.reduce((s,v)=>s+repValor(v),0)), porLoja={};
+    vs.forEach(v=>{ porLoja[v.lojaId]=(porLoja[v.lojaId]||0)+repValor(v); });
+    // desconta os estornos de cada loja até o limite do que ela tem a receber neste pagamento
+    const usar=[]; const saldo={...porLoja}; ests.sort((a,b)=>(a.canceladoEm||0)-(b.canceladoEm||0)).forEach(e=>{ if(saldo[e.lojaId]>=estValor(e)){ saldo[e.lojaId]=r2(saldo[e.lojaId]-estValor(e)); usar.push(e); } });
+    const desc=r2(usar.reduce((s,e)=>s+estValor(e),0)), resto=ests.filter(e=>!usar.includes(e));
+    ok.insertAdjacentHTML('beforebegin',`<div class="card mt" style="border-color:#F2C9C9;background:#FDF6F6;width:100%"><b>Estornos pendentes da loja: ${brl(r2(ests.reduce((s,e)=>s+estValor(e),0)))}</b>
+      <div class="small muted" style="margin:4px 0 8px">Vendas canceladas depois do repasse. ${usar.length?`Dá para descontar ${usar.length} estorno(s) deste pagamento.`:'O valor deste pagamento não cobre nenhum estorno inteiro.'}${resto.length?` ${resto.length} continuará(ão) pendente(s).`:''}</div>
+      ${usar.map(e=>`<div class="small">· nº ${e.numero} · ${esc(e.clienteNome||'')} · ${esc(e.lojaNome||'')} · <b>${brl(estValor(e))}</b></div>`).join('')}
+      ${usar.length?`<label class="check mt"><input type="checkbox" id="rpEst" checked> <span>Descontar ${brl(desc)} deste repasse (a loja recebe <b>${brl(r2(bruto-desc))}</b>)</span></label>`:''}</div>`);
+    const nv=ok.cloneNode(true); ok.replaceWith(nv);
+    const atual=()=>{ nv.textContent='Confirmar '+brl($('#rpEst')?.checked?r2(bruto-desc):bruto); }; atual(); $('#rpEst')?.addEventListener('change',atual);
+    nv.onclick=async()=>{ const d=$('#rpData').value, fo=$('#rpForma').value, ob=$('#rpObs').value.trim(), comp=!!$('#rpEst')?.checked; if(!d) return toast('Informe a data','err');
+      nv.disabled=true; const agora=Date.now(), lojasN=[...new Set(vs.map(v=>v.lojaNome))];
+      const ops=vs.map(v=>({c:'vendas',id:v.id,data:{repasse:{status:'PAGO',valor:repValor(v),pagoEm:d,forma:fo,obs:ob,por:S.me.nome,em:agora}}}));
+      if(comp&&usar.length){ const ref=`Descontado do repasse de ${fmtD(d)} (${vs.map(v=>'nº '+v.numero).join(', ').slice(0,80)})`;
+        usar.forEach(e=>ops.push({c:'vendas',id:e.id,data:{repasse:{...e.repasse,devolvido:{em:agora,por:S.me.nome,obs:ref,compensado:true}},estorno:{...(e.estorno||{}),status:'COMPENSADO',valor:estValor(e),baixadoEm:agora}}})); }
+      await DB.batch(ops);
+      await log('Repasse às lojas registrado',lojasN.join(', '),`${vs.length} venda(s) · ${brl(bruto)}${comp&&desc?` · estornos descontados ${brl(desc)} · líquido ${brl(r2(bruto-desc))}`:''} · ${fo}${ob?' · '+ob:''}`);
+      toast(`Repasse registrado${comp&&desc?` com ${brl(desc)} de estorno descontado`:''}`,'ok'); closeModal(); render(); };
+  };
+  Object.assign(ACT,{ repPagar:()=>repPagar() });
+}
+async function estInformar(id){
+  const v=await DB.get('vendas',id); const ob=prompt(`Informar à NexumCell que a loja devolveu ${brl(estValor(v))} da venda nº ${v.numero}.\n\nComo e quando devolveu? (ex.: PIX em 28/11, ID do comprovante)`); if(!ob) return;
+  await DB.set('vendas',id,{estornoInformado:{em:Date.now(),por:S.me.nome,obs:ob}}); await log('Loja informou devolução do estorno',id,ob); toast('Informado. A NexumCell confere e dá baixa.','ok'); render();
+}
+{ const _rd=repDevolvido;
+  repDevolvido=async function(id){ await _rd(id); const v=await DB.get('vendas',id).catch(()=>null); if(v?.repasse?.devolvido&&v.estorno?.status!=='DEVOLVIDO') await DB.set('vendas',id,{estorno:{...(v.estorno||{}),status:'DEVOLVIDO',valor:estValor(v),baixadoEm:Date.now()}}).catch(()=>{}); };
+}
+Object.assign(ACT,{ estInformar:d=>estInformar(d.id), repDevolvido:d=>repDevolvido(d.id) });
+{ const _pr=PAGES.repasses;
+  PAGES.repasses=async()=>{ await _pr(); const tb=[...document.querySelectorAll('#view h2')].find(h=>/canceladas depois do repasse/.test(h.textContent)); if(!tb) return;
+    tb.textContent='Estornos à NexumCell: vendas canceladas depois do repasse';
+    tb.insertAdjacentHTML('afterend','<p class="small muted" style="padding:4px 16px 0">A loja devolve o valor por PIX (informe aqui) ou ele é descontado do próximo repasse.</p>');
+    const vs=await loadVendas().catch(()=>[]);
+    tb.closest('.card').querySelectorAll('tr').forEach(tr=>{ const m=tr.textContent.match(/nº (\d+)/); if(!m) return; const v=vs.find(x=>String(x.numero)===m[1]); if(!v) return; const td=tr.lastElementChild;
+      if(v.estornoInformado) td.insertAdjacentHTML('afterbegin',`<span class="small" style="color:var(--warn,#b45309)">Loja informou: ${esc(v.estornoInformado.obs)} (${fmtD(isoDate(new Date(v.estornoInformado.em)))})</span><br>`);
+      else if(can('GERENTE')) td.insertAdjacentHTML('beforeend',`<button class="btn sm gold" data-act="estInformar" data-id="${v.id}">Informar devolução</button>`); });
+  };
+}
+{ const _ini=PAGES.inicio;
+  PAGES.inicio=async()=>{ await _ini(); if(!can('GERENTE')||!$('#view')) return;
+    const l=await estornosDaLoja(S.me.lojaId); if(!l.length) return; const tot=r2(l.reduce((s,v)=>s+estValor(v),0)), inf=l.filter(v=>v.estornoInformado).length;
+    $('#view').insertAdjacentHTML('afterbegin',`<div class="card mb" style="border-color:#F2C9C9;background:#FDF6F6;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>Estorno a devolver à NexumCell: ${brl(tot)}</b><div class="small muted">${l.length} venda(s) cancelada(s) depois do repasse${inf?` · ${inf} devolução(ões) informada(s), aguardando conferência`:''}. Se não for devolvido, o valor é descontado do próximo repasse.</div></div><button class="btn gold" data-act="go" data-tab="repasses">Ver estornos</button></div>`); };
+}
+
+/* ======================= SIMULADOR DE BALCÃO: proposta com número e protocolo, impressão e WhatsApp (nov/2026) ======================= */
+function simAtual(){
+  const x=S._simCat?.[+$('#sbItem')?.value]; if(!x) return null;
+  const acs=[...document.querySelectorAll('[data-sbacs]:checked')].map(i=>S._simAcs[+i.dataset.sbacs]).filter(Boolean);
+  const total=r2(x.preco+acs.reduce((s,a)=>s+a.preco,0)), pct=Number(S.cfg.entradaPct)||30, e=+$('#sbEnt').value||r2(total*pct/100), j=jurosDo(x), jq=jurosQDo(x);
+  const men=opsFreq('MENSAL').map(n=>({n,v:parcelaPlano(total,e,j,n)})), qui=quinzenalAtivo()?opsFreq('QUINZENAL').map(n=>({n,v:parcelaPlano(total,e,jq,n)})):[];
+  return {ap:`${x.marca} ${x.modelo} ${x.capacidade}`.trim(),acs:acs.map(a=>({nome:a.nome,preco:a.preco})),preco:x.preco,total,entrada:e,pct,men,qui,desc:+S.cfg.descontoAntecipadoPct||5};
+}
+const simChave=d=>JSON.stringify([d.ap,d.acs,d.entrada,d.men]);
+async function simRegistrar(){
+  const d=simAtual(); if(!d){ toast('Escolha o aparelho','err'); return null; }
+  const nome=$('#sbCli')?.value.trim()||'', tel=onlyDig($('#sbTel')?.value||'');
+  if(S._simProp&&S._simProp.chave===simChave(d)&&S._simProp.nome===nome&&S._simProp.tel===tel) return S._simProp;
+  const agora=Date.now(), dt=new Date(agora), p2=n=>String(n).padStart(2,'0');
+  const numero=`${String(dt.getFullYear()).slice(2)}${p2(dt.getMonth()+1)}${p2(dt.getDate())}-${String(Math.floor(1000+Math.random()*9000))}`;
+  const protocolo='SB'+agora.toString(36).toUpperCase()+Math.floor(Math.random()*36).toString(36).toUpperCase();
+  const validade=isoDate(new Date(agora+(+S.cfg.propostaValidadeDias||3)*864e5));
+  const prop={numero,protocolo,validade,em:agora,nome,tel,chave:simChave(d),...d,lojaId:S.me.lojaId||'',lojaNome:S.lojas?.find(l=>l.id===S.me.lojaId)?.nome||S.me.lojaNome||'',vendedor:S.me.nome,vendedorUid:S.me.uid||''};
+  try{ await DB.set('simulacoes',protocolo,{numero,protocolo,validade,em:agora,clienteNome:nome,clienteTel:tel,aparelho:d.ap,acessorios:d.acs,total:d.total,entrada:d.entrada,mensal:d.men,quinzenal:d.qui,lojaId:prop.lojaId,lojaNome:prop.lojaNome,vendedor:prop.vendedor,vendedorUid:prop.vendedorUid}); }catch(e){ console.warn('simulacao',e); }
+  log('Proposta de balcão gerada',protocolo,`nº ${numero} · ${d.ap} · ${nome||'cliente não informado'}`).catch?.(()=>{});
+  S._simProp=prop; const el=$('#sbNum'); if(el) el.innerHTML=`Proposta nº <b>${numero}</b> · Protocolo <b>${protocolo}</b> · válida até ${fmtD(validade)}`;
+  return prop;
+}
+function simDocumento(p){
+  const emp=esc(S.cfg.empresa||'NexumCell'), tab=(l,t)=>l.length?`<h3>${t}</h3><table><tr><th>Plano</th><th>Valor da parcela</th><th>Total a prazo</th></tr>${l.map(o=>`<tr><td>${o.n}x</td><td><b>${brl(o.v)}</b></td><td>${brl(r2(p.entrada+o.n*o.v))}</td></tr>`).join('')}</table>`:'';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${p.numero} · ${emp}</title><style>
+  @page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:12.5px/1.5 system-ui,-apple-system,'Segoe UI',Arial,sans-serif;color:#14171f;max-width:760px;margin:0 auto;padding:24px}
+  .cab{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0B1F4B;padding-bottom:12px}.marca{font-weight:800;font-size:22px;color:#0B1F4B}.marca small{display:block;font-weight:500;font-size:11px;color:#5b6475}
+  .ids{text-align:right;font-size:11px;color:#5b6475}.ids b{color:#0B1F4B;font-size:13px}
+  h1{font-size:16px;margin:18px 0 4px;color:#0B1F4B;letter-spacing:.3px}h3{font-size:12.5px;margin:16px 0 6px;color:#0B1F4B;text-transform:uppercase;letter-spacing:.4px}
+  .bx{border:1px solid #d6dbe6;border-radius:8px;padding:10px 12px;margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}.bx div span{display:block;font-size:10.5px;color:#5b6475;text-transform:uppercase;letter-spacing:.3px}
+  table{border-collapse:collapse;width:100%}th,td{border:1px solid #d6dbe6;padding:6px 9px;text-align:left}th{background:#F3F6FB;font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:#3b4252}
+  .ent{font-size:14px;margin-top:12px}.ent b{font-size:17px;color:#0B1F4B}.obs{margin-top:16px;font-size:10.5px;color:#5b6475;border-top:1px solid #e3e6ee;padding-top:10px}
+  .ass{display:flex;gap:40px;margin-top:46px;font-size:11px;text-align:center}.ass div{flex:1;border-top:1px solid #14171f;padding-top:5px}
+  </style></head><body>
+  <div class="cab"><div class="marca">${emp}<small>${esc(p.lojaNome||'')}${S.cfg.cnpj?' · CNPJ '+esc(S.cfg.cnpj):''}</small></div><div class="ids">Proposta nº<br><b>${p.numero}</b><br>Protocolo <b>${p.protocolo}</b></div></div>
+  <h1>PROPOSTA COMERCIAL · SIMULAÇÃO DE CREDIÁRIO</h1><div style="color:#5b6475;font-size:11.5px">Emitida em ${fmtDT(p.em)} · válida até ${fmtD(p.validade)}</div>
+  <div class="bx"><div><span>Cliente</span>${esc(p.nome||'Não informado')}</div><div><span>WhatsApp</span>${p.tel?String(p.tel).replace(/^(\d{2})(\d{4,5})(\d{4})$/,'($1) $2-$3'):'Não informado'}</div>
+    <div><span>Aparelho</span><b>${esc(p.ap)}</b></div><div><span>Valor à vista</span>${brl(p.total)}</div>
+    ${p.acs.length?`<div style="grid-column:1/-1"><span>Acessórios incluídos</span>${p.acs.map(a=>esc(a.nome)+' ('+brl(a.preco)+')').join(', ')}</div>`:''}</div>
+  <div class="ent">Entrada: <b>${brl(p.entrada)}</b> <span style="color:#5b6475;font-size:11.5px">(mínimo de ${p.pct}%)</span></div>
+  ${tab(p.men,'Parcelamento mensal')}${tab(p.qui,'Parcelamento quinzenal (a cada 15 dias)')}
+  <p style="margin-top:12px">Pagando até a data do vencimento, o cliente tem <b>${p.desc}% de desconto</b> em cada parcela.</p>
+  <div class="obs"><b>Condições:</b> esta proposta é uma simulação e não constitui contrato nem aprovação de crédito. A compra está sujeita à análise de crédito, à conferência do documento com foto e à biometria facial. Os valores podem mudar após a validade ou conforme o resultado da análise. As taxas de juros, o IOF e o Custo Efetivo Total (CET) são informados de forma detalhada no contrato, antes da assinatura. Atendimento: ${esc(p.vendedor)} · ${esc(p.lojaNome||'')}.</div>
+  <div class="ass"><div>${esc(p.vendedor)}<br>Consultor(a) de vendas</div><div>${esc(p.nome||'Cliente')}<br>Ciente da simulação</div></div>
+  <script>window.onload=()=>window.print()<\/script></body></html>`;
+}
+async function simImprimir(){ const p=await simRegistrar(); if(!p) return; const w=window.open('','_blank'); if(!w) return toast('Permita pop-ups para imprimir','err'); w.document.write(simDocumento(p)); w.document.close(); }
+async function simWhats(){
+  const tel0=onlyDig($('#sbTel')?.value||''); if(tel0&&tel0.length<10) return toast('Confira o WhatsApp do cliente (com DDD)','err');
+  const p=await simRegistrar(); if(!p) return;
+  const L=[`*${S.cfg.empresa||'NexumCell'} · Proposta de crediário*`,`Proposta nº *${p.numero}*`,`Protocolo: *${p.protocolo}*`,'',
+    `${p.nome?`Olá, ${p.nome.split(' ')[0]}. `:'Olá. '}Conforme o seu atendimento${p.lojaNome?` na loja ${p.lojaNome}`:''}, segue a simulação solicitada:`,'',
+    `*Aparelho:* ${p.ap}${p.acs.length?` + ${p.acs.map(a=>a.nome).join(', ')}`:''}`,`*Valor à vista:* ${brl(p.total)}`,`*Entrada:* ${brl(p.entrada)}`,'',
+    '*Parcelamento mensal*',...p.men.map(o=>`${o.n}x de ${brl(o.v)}`),...(p.qui.length?['','*Parcelamento quinzenal*',...p.qui.map(o=>`${o.n}x de ${brl(o.v)}`)]:[]),'',
+    `Pagando até o vencimento, você tem ${p.desc}% de desconto em cada parcela.`,'',
+    `Proposta válida até ${fmtD(p.validade)}. Sujeita à análise de crédito; não constitui contrato. Taxas e CET são apresentados no contrato antes da assinatura.`,'',
+    `Atendimento: ${p.vendedor}`];
+  const txt=encodeURIComponent(L.join('\n')), tel=tel0?(tel0.startsWith('55')?tel0:'55'+tel0):'';
+  window.open(tel?`https://wa.me/${tel}?text=${txt}`:`https://wa.me/?text=${txt}`,'_blank');
+}
+Object.assign(ACT,{ simImprimir:()=>simImprimir(), simWhats:()=>simWhats() });
+{ const _sbb=PAGES.simulador;
+  PAGES.simulador=async()=>{ await _sbb(); const r=$('#sbRes'); if(!r) return; S._simProp=null;
+    const ini=document.querySelector('#view .card > p.muted'); if(ini&&/Nada é salvo/.test(ini.textContent)) ini.textContent='Mostre as parcelas ao cliente sem fazer cadastro.';
+    const esc2=()=>document.querySelectorAll('[data-act="sbLink"],[data-act="sbCopiar"]').forEach(b=>b.style.display='none'); esc2(); new MutationObserver(esc2).observe(r,{childList:true,subtree:true});
+    r.insertAdjacentHTML('beforebegin',`<div class="card mt" style="border-color:#D4DEF5;background:#F7F9FE"><h2 style="margin:0 0 4px">Proposta de balcão</h2>
+      <p class="small muted" style="margin:0 0 10px">Gera uma proposta com número e protocolo para imprimir ou mandar no WhatsApp do cliente. Não faz cadastro nem análise.</p>
+      <div class="grid g3"><label>Nome do cliente (opcional)<input id="sbCli" maxlength="80" placeholder="ex.: Maria Souza"></label><label>WhatsApp do cliente<input id="sbTel" inputmode="tel" maxlength="16" placeholder="(45) 99999-9999"></label>
+      <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap"><button class="btn" data-act="simImprimir">Imprimir proposta</button><button class="btn gold" data-act="simWhats">Enviar no WhatsApp</button></div></div>
+      <div id="sbNum" class="small muted mt">O número da proposta e o protocolo são gerados ao imprimir ou enviar.</div></div>`);
+  };
 }
 
 </script>

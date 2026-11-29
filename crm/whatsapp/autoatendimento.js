@@ -22,12 +22,12 @@ const linkPagar = (tk) => URL_CLIENTE + '?pagar=' + encodeURIComponent(tk);
 const linkContrato = (tk) => URL_CLIENTE + '?contrato=' + encodeURIComponent(tk) + '&pdf=1';
 
 export const GUIA = [
-  ['Entre no app NexumCell', 'Use CPF, data de nascimento e os 4 últimos dígitos do celular. Pelo link de pagamento você já cai direto nas parcelas.'],
-  ['Toque em "Pagar com PIX"', 'A parcela do mês aparece primeiro, com o valor de hoje.'],
-  ['Toque em "Copiar código PIX"', 'O código fica copiado no seu celular.'],
-  ['Pague no app do seu banco', 'Abra o banco, entre em Pix, escolha "Pix Copia e Cola", cole o código e confirme.'],
-  ['Pronto: pagamento confirmado', 'Confirma sozinho em até 1 minuto, e o celular libera se estava travado.'],
-  ['Atrasou? Veja tudo em Faturas', 'Em Faturas você vê o que falta, baixa recibos e pode pedir acordo do atraso.'],
+  ['Acesse o aplicativo NexumCell', 'Informe o CPF, a data de nascimento e os 4 últimos dígitos do celular. Pelo link de pagamento, o acesso é direto às parcelas.'],
+  ['Selecione "Pagar com PIX"', 'A parcela do mês é exibida primeiro, com o valor atualizado.'],
+  ['Selecione "Copiar código PIX"', 'O código será copiado automaticamente para o seu celular.'],
+  ['Conclua no aplicativo do seu banco', 'Acesse a área Pix, escolha "Pix Copia e Cola", cole o código e confirme o pagamento.'],
+  ['Pagamento confirmado', 'A confirmação é automática em até 1 minuto e, se o aparelho estiver bloqueado, ele é liberado.'],
+  ['Consulte a seção Faturas', 'Em Faturas você acompanha os valores em aberto, baixa os recibos e pode solicitar acordo para parcelas em atraso.'],
 ].map(([t, s], i) => ({ url: URL_CLIENTE + `ajuda/pagar-${i + 1}.png`, legenda: `*Passo ${i + 1} de 6 · ${t}*\n${s}` }));
 
 export function valorHoje(p, ap) {
@@ -65,16 +65,16 @@ export async function contratosDe(db, numero, cpf) {
   return { cpf, lista: out.sort((a, b) => (+b.venda.numero || 0) - (+a.venda.numero || 0)) };
 }
 
-const SEM_CONTRATO = 'Não encontrei um contrato NexumCell ligado a este número de WhatsApp. Para eu achar, envie numa mensagem só o *CPF do titular* e a *data de nascimento*, assim:\n123.456.789-00 10/05/1990';
+const SEM_CONTRATO = 'Não localizamos um contrato vinculado a este número de WhatsApp.\n\nPara identificarmos o seu cadastro, envie em uma única mensagem o *CPF do titular* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990';
 const nomeAp = (c) => [c.ap.marca, c.ap.modelo].filter(Boolean).join(' ') || 'celular';
 
 function textoPagar(c) {
   const ap = c.ap, h = hoje(), ab = (ap.parcelas || []).filter((p) => !p.pago).sort((a, b) => a.venc.localeCompare(b.venc)), atr = ab.filter((p) => p.venc < h);
-  if (encerrado(ap) || !ab.length) return `*Contrato nº ${ap.vendaNumero}* (${nomeAp(c)}): está quitado, não há parcelas para pagar.`;
+  if (encerrado(ap) || !ab.length) return `*Contrato nº ${ap.vendaNumero}* · ${nomeAp(c)}\nEste contrato está quitado. Não há parcelas em aberto.`;
   const linhas = [`*Contrato nº ${ap.vendaNumero}* · ${nomeAp(c)}`];
-  if (atr.length) linhas.push(`${atr.length} parcela(s) em atraso: *${brl(atr.reduce((s, p) => s + valorHoje(p, ap), 0))}* hoje (com multa e juros).`);
-  else linhas.push(`Próxima parcela: ${ab[0].n}ª de ${ab.length + (ap.parcelas || []).filter((p) => p.pago).length}, *${brl(valorHoje(ab[0], ap))}*${ab[0].venc === h ? ' (vence hoje)' : ` (vence ${fmtD(ab[0].venc)})`}${ab[0].venc > h && +ap.descontoPct ? `, já com ${+ap.descontoPct}% de desconto por pagar antes` : ''}.`);
-  linhas.push(`Pague pelo PIX neste link (abre direto, sem senha):\n${linkPagar(c.tk)}`);
+  if (atr.length) linhas.push(`Parcelas em atraso: *${atr.length}*\nValor atualizado para hoje: *${brl(atr.reduce((s, p) => s + valorHoje(p, ap), 0))}* (com multa e juros)`);
+  else linhas.push(`Próxima parcela: *${ab[0].n}ª de ${ab.length + (ap.parcelas || []).filter((p) => p.pago).length}*\nValor: *${brl(valorHoje(ab[0], ap))}*${ab[0].venc > h && +ap.descontoPct ? ` (já com ${+ap.descontoPct}% de desconto por antecipação)` : ''}\nVencimento: *${ab[0].venc === h ? 'hoje' : fmtD(ab[0].venc)}*`);
+  linhas.push(`\nPara pagar via PIX, acesse o link seguro abaixo:\n${linkPagar(c.tk)}`);
   return linhas.join('\n');
 }
 
@@ -84,53 +84,53 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
   const msgs = [], estado = cpfAchado && !cpf ? { cpf: cpfAchado, cliente: true } : {};
   const ativos = lista.filter((c) => !encerrado(c.ap)), h = hoje();
   if (acao === 'guia') {
-    msgs.push({ texto: 'Veja como pagar sua parcela e usar o app NexumCell, passo a passo:' });
+    msgs.push({ texto: '*Guia de pagamento e uso do aplicativo NexumCell*\nConfira abaixo o passo a passo:' });
     GUIA.forEach((g) => msgs.push({ imagem: g }));
     const c = ativos[0];
-    msgs.push({ texto: c ? `Seu link para pagar agora:\n${linkPagar(c.tk)}\n\nO app completo fica em ${URL_CLIENTE} (no Android, toque em "Instalar" ou "Adicionar à tela inicial").` : `O app fica em ${URL_CLIENTE} (no Android, toque em "Instalar" ou "Adicionar à tela inicial").` });
+    msgs.push({ texto: c ? `Link para pagamento:\n${linkPagar(c.tk)}\n\nAplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` : `Aplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` });
     return { msgs, estado };
   }
   if (!lista.length) return { msgs: [{ texto: SEM_CONTRATO }], estado: { ...estado, aguardandoCpf: acao } };
   if (acao === 'pagar') {
     (ativos.length ? ativos : lista).slice(0, 3).forEach((c) => msgs.push({ texto: textoPagar(c) }));
-    if (ativos.length) msgs.push({ texto: 'Pagou? O app confirma sozinho e o celular libera em até 1 minuto. Quer ver como pagar com imagens? Responda *3*. Menu: *0*.' });
+    if (ativos.length) msgs.push({ texto: 'Após o pagamento, a confirmação é automática e, se o aparelho estiver bloqueado, a liberação ocorre em até 1 minuto.\n\nPara ver o passo a passo com imagens, responda *3*. Para voltar ao menu, digite *0*.' });
   } else if (acao === 'contrato') {
-    lista.slice(0, 3).forEach((c) => msgs.push({ texto: `*Contrato nº ${c.ap.vendaNumero}* · ${nomeAp(c)} · ${c.ap.lojaNome || 'NexumCell'}\nAbra e toque em *Salvar como PDF* (ou Imprimir):\n${linkContrato(c.tk)}` }));
-    msgs.push({ texto: 'Os recibos das parcelas pagas ficam no app, em *Faturas*.' });
+    lista.slice(0, 3).forEach((c) => msgs.push({ texto: `*Segunda via do contrato*\nContrato nº ${c.ap.vendaNumero} · ${nomeAp(c)} · ${c.ap.lojaNome || 'NexumCell'}\n\nAcesse o link e selecione *Salvar como PDF* ou *Imprimir*:\n${linkContrato(c.tk)}` }));
+    msgs.push({ texto: 'Os recibos das parcelas pagas estão disponíveis no aplicativo, na seção *Faturas*.' });
   } else if (acao === 'acordo') {
     const c = ativos.find((x) => (x.ap.parcelas || []).some((p) => !p.pago && p.venc < h)) || ativos[0];
-    if (!c) { msgs.push({ texto: 'Seus contratos estão quitados. Não há nada para renegociar.' }); return { msgs, estado }; }
+    if (!c) { msgs.push({ texto: 'Todos os seus contratos estão quitados. Não há valores a renegociar.' }); return { msgs, estado }; }
     const ap = c.ap, atr = (ap.parcelas || []).filter((p) => !p.pago && p.venc < h), q = quitacao(ap);
     const tAtr = r2(atr.reduce((s, p) => s + valorHoje(p, ap), 0)), sMulta = r2(atr.reduce((s, p) => s + (+p.valor || 0), 0));
     const max = Math.min(12, Math.max(2, +cfg.acordoMaxParcelas || 4));
-    const t = [`*Renegociação · contrato nº ${ap.vendaNumero}* (${nomeAp(c)})`];
-    if (atr.length) t.push(`Em atraso: ${atr.length} parcela(s), *${brl(tAtr)}* hoje com multa e juros.`);
-    else t.push('Você não tem parcelas em atraso.');
-    t.push(`Quitar o contrato inteiro hoje: *${brl(q.total)}*${q.desconto > 0 ? ` (desconto de ${brl(q.desconto)} nos juros)` : ''}.`);
-    t.push(`Pagar à vista pelo PIX (atraso ou quitação):\n${linkPagar(c.tk)}`);
+    const t = [`*Renegociação · Contrato nº ${ap.vendaNumero}*\nAparelho: ${nomeAp(c)}\n`];
+    if (atr.length) t.push(`Parcelas em atraso: *${atr.length}*\nValor atualizado para hoje: *${brl(tAtr)}* (com multa e juros)`);
+    else t.push('Não há parcelas em atraso neste contrato.');
+    t.push(`Quitação total do contrato hoje: *${brl(q.total)}*${q.desconto > 0 ? ` (desconto de ${brl(q.desconto)} nos juros)` : ''}`);
+    t.push(`\nPara pagamento à vista via PIX (atraso ou quitação):\n${linkPagar(c.tk)}`);
     if (atr.length && cfg.acordoCliente !== 'nao' && !(ap.acordoPedidoEm && Date.now() - ap.acordoPedidoEm < 30 * 864e5)) {
-      t.push(`\n*Parcelar o atraso:* responda com o número de vezes, de *1 a ${max}* (o atraso sem multa é ${brl(sMulta)}; a loja confirma os valores finais).${cfg.acordoLiberar !== 'nao' && !ap.roubo ? ` Ao pedir, o celular é liberado por ${Math.min(120, Math.max(0, +cfg.acordoLiberarHoras || 48))} h enquanto a loja formaliza.` : ''}`);
+      t.push(`\n*Parcelamento do atraso*\nResponda com a quantidade de parcelas desejada, de *1* a *${max}*.\nValor do atraso sem encargos: ${brl(sMulta)}. Os valores finais serão confirmados pelo setor financeiro.${cfg.acordoLiberar !== 'nao' && !ap.roubo ? `\nAo solicitar, o aparelho será liberado por ${Math.min(120, Math.max(0, +cfg.acordoLiberarHoras || 48))} horas enquanto o acordo é formalizado.` : ''}`);
       estado.aguardandoAcordo = { tk: c.tk, max, ate: Date.now() + 2 * 3600e3 };
-    } else if (atr.length && ap.acordoPedidoEm) t.push('\nVocê já pediu um acordo este mês: a loja vai entrar em contato por aqui.');
+    } else if (atr.length && ap.acordoPedidoEm) t.push('\nJá existe uma solicitação de acordo neste mês. Nossa equipe entrará em contato por esta conversa.');
     msgs.push({ texto: t.join('\n') });
   } else if (acao === 'liberar') {
     const c = ativos.find((x) => (x.ap.parcelas || []).some((p) => !p.pago)) || null;
-    if (!c) { msgs.push({ texto: 'Não encontrei parcela em aberto. Se o celular está travado mesmo assim, responda *10* para falar com o Suporte.' }); return { msgs, estado }; }
+    if (!c) { msgs.push({ texto: 'Não há parcelas em aberto neste contrato. Caso o aparelho permaneça bloqueado, responda *10* para falar com o Suporte.' }); return { msgs, estado }; }
     const r = await liberar20(db, c);
     msgs.push({ texto: r.ok
-      ? `Pronto! Liberei o seu ${nomeAp(c)} por *20 minutos* para você pagar a parcela ${r.parcela} (${r.usadas}ª de 2 liberações desta parcela). Pode levar até 1 minuto para destravar com internet ligada.\n\n${textoPagar(c)}`
-      : `${r.erro}\n\nVocê ainda pode pagar por outro celular ou computador:\n${linkPagar(c.tk)}\n\nPara falar com o Suporte, responda *10*.` });
+      ? `*Liberação temporária concedida*\nO seu ${nomeAp(c)} foi liberado por *20 minutos* para o pagamento da parcela ${r.parcela} (${r.usadas}ª de 2 liberações disponíveis para esta parcela).\nCom a internet ligada, a liberação ocorre em até 1 minuto.\n\n${textoPagar(c)}`
+      : `${r.erro}\n\nO pagamento também pode ser feito por outro celular ou computador:\n${linkPagar(c.tk)}\n\nPara falar com o Suporte, responda *10*.` });
   } else if (acao === 'vencimento') {
     const c = ativos[0];
-    if (!c) { msgs.push({ texto: 'Seus contratos estão quitados.' }); return { msgs, estado }; }
+    if (!c) { msgs.push({ texto: 'Todos os seus contratos estão quitados.' }); return { msgs, estado }; }
     const ab = (c.ap.parcelas || []).filter((p) => !p.pago).sort((a, b) => a.venc.localeCompare(b.venc));
-    msgs.push({ texto: `*Mudar o dia do vencimento · contrato nº ${c.ap.vendaNumero}*\nHoje suas parcelas vencem todo dia *${+String(ab[0]?.venc || '').slice(8, 10) || '—'}*.\nResponda com o *novo dia* (de 1 a 28). A loja confere e confirma por aqui; pode haver ajuste proporcional na próxima parcela.` });
+    msgs.push({ texto: `*Alteração da data de vencimento · Contrato nº ${c.ap.vendaNumero}*\nVencimento atual: todo dia *${+String(ab[0]?.venc || '').slice(8, 10) || '—'}*.\n\nResponda com o *novo dia* desejado (de 1 a 28). A solicitação será analisada e confirmada por esta conversa, podendo haver ajuste proporcional na parcela seguinte.` });
     estado.aguardandoVenc = { tk: c.tk, ate: Date.now() + 2 * 3600e3 };
   } else if (acao === 'roubo') {
     const c = ativos.find((x) => !(x.ap.roubo && !x.ap.roubo.liberadoEm)) || ativos[0];
-    if (!c) { msgs.push({ texto: 'Não encontrei contrato ativo para travar. Responda *10* para falar com o Suporte.' }); return { msgs, estado }; }
-    if (c.ap.roubo && !c.ap.roubo.liberadoEm) { msgs.push({ texto: `O ${nomeAp(c)} (contrato nº ${c.ap.vendaNumero}) já está com o comunicado de ${String(c.ap.roubo.tipo || 'roubo').toLowerCase()} ativo e travado. Responda *10* se precisar falar com o Suporte.` }); return { msgs, estado }; }
-    msgs.push({ texto: `*Celular roubado, furtado ou perdido · ${nomeAp(c)} (contrato nº ${c.ap.vendaNumero})*\nO aparelho será *travado* assim que se conectar à internet, para ninguém usar. As parcelas continuam valendo.\n\nResponda numa mensagem só: *o que aconteceu* (roubo, furto ou perda) e *onde* (bairro e cidade).\nEx.: Roubo, Centro, Foz do Iguaçu` });
+    if (!c) { msgs.push({ texto: 'Não localizamos contrato ativo para bloqueio. Responda *10* para falar com o Suporte.' }); return { msgs, estado }; }
+    if (c.ap.roubo && !c.ap.roubo.liberadoEm) { msgs.push({ texto: `O aparelho ${nomeAp(c)} (contrato nº ${c.ap.vendaNumero}) já possui comunicado de ${String(c.ap.roubo.tipo || 'roubo').toLowerCase()} registrado e está bloqueado. Caso precise de ajuda, responda *10* para falar com o Suporte.` }); return { msgs, estado }; }
+    msgs.push({ texto: `*Comunicado de roubo, furto ou perda*\nAparelho: ${nomeAp(c)} · Contrato nº ${c.ap.vendaNumero}\n\nApós o registro, o aparelho será *bloqueado* assim que se conectar à internet, impedindo o uso por terceiros. As parcelas do contrato permanecem válidas.\n\nInforme em uma única mensagem *o ocorrido* (roubo, furto ou perda) e *o local* (bairro e cidade).\nExemplo: Roubo, Centro, Foz do Iguaçu` });
     estado.aguardandoRoubo = { tk: c.tk, passo: 1, ate: Date.now() + 2 * 3600e3 };
   } else if (acao === 'pedidos') {
     const nomes = { ACORDO: 'Acordo do atraso', VENCIMENTO: 'Troca do vencimento', ASSISTENCIA: 'Assistência técnica', PROTECAO: 'Proteção do aparelho', DADOS: 'Atualização de cadastro', COMPROVANTE: 'Conferência de comprovante', TROCA: 'Troca do aparelho' };
@@ -138,23 +138,23 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
     let peds = [];
     for (const c of lista.slice(0, 3)) { try { (await db.collection('pedidos').where('token', '==', c.tk).get()).docs.forEach((d) => peds.push(d.data())); } catch (e) { } }
     peds = peds.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 5);
-    msgs.push({ texto: peds.length ? '*Seus pedidos*\n' + peds.map((p) => `• ${nomes[p.tipo] || p.tipo} · contrato nº ${p.vendaNumero} · ${new Date(p.criadoEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: *${st[p.status] || String(p.status || '').toLowerCase()}*${p.resposta ? `\n  Resposta: ${String(p.resposta).slice(0, 200)}` : ''}`).join('\n') : 'Você não tem pedidos abertos.' });
+    msgs.push({ texto: peds.length ? '*Suas solicitações*\n' + peds.map((p) => `• ${nomes[p.tipo] || p.tipo} · contrato nº ${p.vendaNumero} · ${new Date(p.criadoEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: *${st[p.status] || String(p.status || '').toLowerCase()}*${p.resposta ? `\n  Retorno: ${String(p.resposta).slice(0, 200)}` : ''}`).join('\n') : 'Não há solicitações em andamento.' });
     const quit = lista.filter((c) => encerrado(c.ap) && c.ap.status !== 'CANCELADO' && (c.ap.parcelas || []).every((p) => p.pago));
-    if (quit.length) msgs.push({ texto: '*Declaração de quitação*\n' + quit.slice(0, 3).map((c) => `Contrato nº ${c.ap.vendaNumero} · ${nomeAp(c)}: abra e toque em Salvar como PDF\n${linkQuitacao(c.tk)}`).join('\n\n') });
-    else if (ativos.length) msgs.push({ texto: 'A declaração de quitação fica disponível aqui quando o contrato for quitado. Para quitar agora com desconto, responda *4*.' });
+    if (quit.length) msgs.push({ texto: '*Declaração de quitação*\n' + quit.slice(0, 3).map((c) => `Contrato nº ${c.ap.vendaNumero} · ${nomeAp(c)}\nAcesse o link e selecione *Salvar como PDF*:\n${linkQuitacao(c.tk)}`).join('\n\n') });
+    else if (ativos.length) msgs.push({ texto: 'A declaração de quitação será disponibilizada após a quitação do contrato. Para quitar antecipadamente com desconto, responda *4*.' });
   } else if (acao === 'comprar') {
     const c = lista[0], ap = c.ap, pre = lista.map((x) => x.ap.preAprovado).find(Boolean);
     let vit = {}; try { vit = (await db.collection('publico').doc('vitrine').get()).data() || {}; } catch (e) { }
     const t = [];
-    if (pre) t.push(`*Você tem crédito pré-aprovado para trocar de celular${pre.valor ? ` até ${brl(pre.valor)}` : ''}!* É só ir numa loja NexumCell com documento.`);
-    else t.push('*Quer um celular novo?* Faça a pré-análise grátis pelo celular, sem compromisso:');
+    if (pre) t.push(`*Crédito pré-aprovado*\nVocê possui crédito pré-aprovado para um novo aparelho${pre.valor ? ` de até *${brl(pre.valor)}*` : ''}. Basta comparecer a uma loja NexumCell com documento oficial com foto.`);
+    else t.push('*Novo aparelho*\nRealize sua pré-análise de crédito gratuitamente e sem compromisso pelo link abaixo:');
     t.push(URL_CLIENTE + 'seja-cliente.html' + (ap.lojaId ? '?l=' + encodeURIComponent(ap.lojaId) : ''));
     try { const lj = ap.lojaId ? (await db.collection('lojas').doc(ap.lojaId).get()).data() || {} : {};
       if (lj.cidade) { const q = (await db.collection('lojas').where('cidade', '==', lj.cidade).get()).docs.map((d) => d.data()).filter((l) => !l.encerrada).slice(0, 4);
-        if (q.length) t.push(`\n*Lojas NexumCell em ${lj.cidade}:*\n` + q.map((l) => `• ${l.nome}${l.endereco ? ' · ' + l.endereco : ''}${l.telefone ? ' · ' + l.telefone : ''}`).join('\n')); } } catch (e) { }
+        if (q.length) t.push(`\n*Lojas NexumCell em ${lj.cidade}*\n` + q.map((l) => `• ${l.nome}${l.endereco ? ' · ' + l.endereco : ''}${l.telefone ? ' · ' + l.telefone : ''}`).join('\n')); } } catch (e) { }
     msgs.push({ texto: t.join('\n') });
     const tag = nxTag(ap.vendaNumero), link = URL_CLIENTE + 'seja-cliente.html?ind=' + tag + (ap.lojaId ? '&l=' + encodeURIComponent(ap.lojaId) : '');
-    msgs.push({ texto: `*Indique e ganhe*${+vit.indicacaoValor ? `: ${brl(vit.indicacaoValor)} de desconto na sua parcela` : ': desconto na sua parcela'} por amigo que comprar.\nMande este link para os amigos:\n${link}\nNa loja, o amigo também pode dizer o código *NXC-${ap.vendaNumero}*.` });
+    msgs.push({ texto: `*Programa de indicação*\nA cada indicação que resultar em compra, você recebe ${+vit.indicacaoValor ? `*${brl(vit.indicacaoValor)}* de desconto` : 'desconto'} na sua parcela.\n\nCompartilhe o link:\n${link}\n\nNa loja, a pessoa indicada também pode informar o código *NXC-${ap.vendaNumero}*.` });
   }
   return { msgs, estado };
 }
@@ -165,7 +165,7 @@ export async function pedirVencimento(db, pend, dia) {
   const ap = (await db.collection('aparelhos').doc(pend.tk).get()).data() || {};
   await db.collection('pedidos').add({ tipo: 'VENCIMENTO', token: pend.tk, vendaId: ap.vendaId || '', vendaNumero: ap.vendaNumero || 0, lojaId: ap.lojaId || '', lojaNome: ap.lojaNome || '', clienteNome: ap.clienteNome || '',
     marca: ap.marca || '', modelo: ap.modelo || '', imei: ap.imei || '', descricao: `Novo dia: ${dia} · pedido pelo WhatsApp`, status: 'ABERTO', criadoEm: Date.now(), novoDia: dia, origem: 'whatsapp' });
-  return `Pedido registrado: vencimento para todo dia *${dia}* no contrato nº ${ap.vendaNumero}. A loja confere e confirma por aqui. Para acompanhar, responda *8*.`;
+  return `*Solicitação registrada*\nAlteração do vencimento para todo dia *${dia}* · Contrato nº ${ap.vendaNumero}.\nA confirmação será enviada por esta conversa. Para acompanhar, responda *8*.`;
 }
 // roubo/furto/perda: passo 1 (o que e onde) → passo 2 (CONFIRMO) → trava
 export async function passoRoubo(db, pend, texto) {
@@ -173,15 +173,15 @@ export async function passoRoubo(db, pend, texto) {
   if (pend.passo === 1) {
     const tipo = /furt/i.test(t) ? 'Furto' : /perd|perdi/i.test(t) ? 'Perda' : /roub|assalt/i.test(t) ? 'Roubo' : '';
     const local = t.replace(/^\s*(roubo|furto|perda|perdi|fui roubad[oa]|assalto)\s*[,.:;-]?\s*/i, '').slice(0, 120);
-    if (!tipo || local.length < 3) return { resposta: 'Me diga numa mensagem só o que aconteceu (roubo, furto ou perda) e onde. Ex.: Roubo, Centro, Foz do Iguaçu', pend };
-    return { resposta: `Confirma que o celular *não está com você* e quer que ele seja *travado*?\n${tipo} · ${local}\n\nResponda *CONFIRMO* para travar agora, ou *0* para cancelar.`, pend: { ...pend, passo: 2, tipo, local } };
+    if (!tipo || local.length < 3) return { resposta: 'Por favor, informe em uma única mensagem o ocorrido (roubo, furto ou perda) e o local.\nExemplo: Roubo, Centro, Foz do Iguaçu', pend };
+    return { resposta: `*Confirmação de bloqueio*\nOcorrência: ${tipo} · ${local}\n\nConfirma que o aparelho *não está em sua posse* e autoriza o *bloqueio*?\nResponda *CONFIRMO* para bloquear agora ou *0* para cancelar.`, pend: { ...pend, passo: 2, tipo, local } };
   }
-  if (!/^confirmo\b/i.test(t)) return { resposta: 'Para travar, responda *CONFIRMO*. Para cancelar, responda *0*.', pend };
+  if (!/^confirmo\b/i.test(t)) return { resposta: 'Para confirmar o bloqueio, responda *CONFIRMO*. Para cancelar, responda *0*.', pend };
   const ref = db.collection('aparelhos').doc(pend.tk), ap = (await ref.get()).data() || {};
   const roubo = { tipo: pend.tipo, data: hoje(), local: pend.local, bo: '', relato: 'Comunicado pelo WhatsApp', em: Date.now(), via: 'WHATSAPP', localizar: false };
   await ref.set({ roubo }, { merge: true });
   await db.collection('logs').add({ em: Date.now(), acao: 'Roubo/perda comunicado pelo WhatsApp', alvo: pend.tk, detalhe: `nº ${ap.vendaNumero} · ${ap.clienteNome || ''} · ${pend.tipo} · ${pend.local}`, nome: 'Assistente NexumCell (WhatsApp)', role: 'IA' }).catch(() => {});
-  return { resposta: `Pronto. O ${[ap.marca, ap.modelo].filter(Boolean).join(' ')} (contrato nº ${ap.vendaNumero}) será *travado* assim que se conectar à internet. A loja e o Suporte já foram avisados.\n\n*Agora faça isto:*\n1. Registre o boletim de ocorrência (na delegacia ou pela Delegacia Online da Polícia Civil).\n2. Peça à operadora o bloqueio do chip.\n3. Troque as senhas do e-mail, banco e redes sociais.\nQuando tiver o número do B.O., mande aqui.`, pend: null, fila: 'suporte' };
+  return { resposta: `*Comunicado registrado*\nO aparelho ${[ap.marca, ap.modelo].filter(Boolean).join(' ')} (contrato nº ${ap.vendaNumero}) será *bloqueado* assim que se conectar à internet. A loja e o Suporte já foram notificados.\n\n*Próximos passos recomendados:*\n1. Registre o boletim de ocorrência (na delegacia ou pela Delegacia Online da Polícia Civil).\n2. Solicite à operadora o bloqueio do chip.\n3. Altere as senhas de e-mail, aplicativos bancários e redes sociais.\n\nAssim que tiver o número do boletim de ocorrência, envie nesta conversa.`, pend: null, fila: 'suporte' };
 }
 
 // comprovante (foto): a IA lê, confere com a parcela e o recebedor, e libera 24 h enquanto o financeiro dá baixa
@@ -212,13 +212,13 @@ export async function conferirComprovante(db, { numero, cpf, dataUrl, arquivo, l
     descricao: `Comprovante pelo WhatsApp: ${j.tipo || 'PIX'} de ${brl(valor)}${data ? ' em ' + fmtD(data) : ''}${j.pagador ? ' · pagador ' + j.pagador : ''}${id ? ' · ID ' + id : ''} · parcela ${par.n}. ${ok ? `Conferido pela IA${libera ? `; celular liberado ${horas} h` : ''}. Falta dar a baixa no CRM.` : 'Conferir: ' + problemas.join('; ') + '.'}${arquivo?.url ? ' Foto: ' + arquivo.url : ''}`,
     comprovante: { valor, data, id, pagador: j.pagador || '', recebedor: j.recebedor || '', n: par.n, ok, problemas } });
   return { ok, texto: ok
-    ? `Recebi o seu comprovante de *${brl(valor)}* (${fmtD(data)}), parcela ${par.n} do contrato nº ${ap.vendaNumero}. Está tudo certo.${libera ? ` Liberei o celular por *${horas} horas* enquanto o financeiro confirma a baixa.` : ''} Obrigado!`
-    : `Recebi o seu comprovante. Vou passar para o *financeiro* conferir (${problemas[0]}). Eles respondem por aqui. Se pagou pelo link da NexumCell, a baixa e a liberação são automáticas em até 1 minuto.` };
+    ? `*Comprovante recebido*\nValor: *${brl(valor)}* · Data: ${fmtD(data)}\nParcela ${par.n} · Contrato nº ${ap.vendaNumero}\n\nAs informações conferem.${libera ? ` O aparelho foi liberado por *${horas} horas* enquanto o setor financeiro confirma a baixa.` : ' O setor financeiro fará a confirmação da baixa.'}\nAgradecemos o pagamento.`
+    : `*Comprovante recebido*\nSeu comprovante foi encaminhado ao *setor financeiro* para conferência (${problemas[0]}). O retorno será dado por esta conversa.\n\nPagamentos realizados pelo link oficial da NexumCell são confirmados automaticamente em até 1 minuto.` };
 }
 
 async function liberar20(db, c) {
   const ref = db.collection('aparelhos').doc(c.tk), ap = (await ref.get()).data() || {}, agora = Date.now(), h = hoje();
-  if (ap.roubo) return { erro: 'Este aparelho está com bloqueio especial. Responda *10* para falar com o Suporte.' };
+  if (ap.roubo) return { erro: 'Este aparelho possui um bloqueio de segurança. Responda *10* para falar com o Suporte.' };
   const parc = (ap.parcelas || []).filter((p) => !p.pago).sort((a, b) => a.venc.localeCompare(b.venc))[0];
   if (!parc) return { erro: 'Não há parcela em aberto neste contrato.' };
   const usos = { ...(ap.lib20Parcelas || {}) }, ja = +usos[parc.n] || 0;
@@ -234,7 +234,7 @@ export async function pedirAcordo(db, pend, n, cfg = {}) {
   const ref = db.collection('aparelhos').doc(pend.tk), ap = (await ref.get()).data() || {}, h = hoje(), agora = Date.now();
   const atraso = (ap.parcelas || []).filter((p) => !p.pago && p.venc < h);
   if (!atraso.length) return 'Não há mais parcelas em atraso neste contrato. Obrigado!';
-  if (ap.acordoPedidoEm && agora - ap.acordoPedidoEm < 30 * 864e5) return 'Você já pediu um acordo este mês. A loja vai entrar em contato por aqui.';
+  if (ap.acordoPedidoEm && agora - ap.acordoPedidoEm < 30 * 864e5) return 'Já existe uma solicitação de acordo neste mês. Nossa equipe entrará em contato por esta conversa.';
   const valor = r2(atraso.reduce((s, p) => s + (+p.valor || 0), 0)), horas = Math.min(120, Math.max(0, +cfg.acordoLiberarHoras || 48));
   const libera = cfg.acordoLiberar !== 'nao' && horas > 0 && !ap.roubo;
   await db.collection('pedidos').add({ tipo: 'ACORDO', token: pend.tk, vendaId: ap.vendaId || '', vendaNumero: ap.vendaNumero || 0, lojaId: ap.lojaId || '', lojaNome: ap.lojaNome || '',
@@ -242,7 +242,7 @@ export async function pedirAcordo(db, pend, n, cfg = {}) {
     descricao: `Quer acertar ${atraso.length} parcela(s) em atraso (${brl(valor)}) em ${n}x. Pedido pelo WhatsApp.`,
     acordo: { parcelas: n, valorAtraso: valor, qtdAtraso: atraso.length, liberadoAte: libera ? agora + horas * 3600e3 : 0 } });
   await ref.set({ acordoPedidoEm: agora, ...(libera ? { liberadoAte: Math.max(+ap.liberadoAte || 0, agora + horas * 3600e3), modoPor: 'Pedido de acordo pelo WhatsApp', modoMotivo: `Liberado ${horas} h enquanto a loja formaliza o acordo` } : {}) }, { merge: true });
-  return `Pedido de acordo registrado: *${atraso.length} parcela(s)* em atraso (${brl(valor)}) em *${n}x*.${libera ? ` Seu celular foi liberado por ${horas} horas.` : ''}\nO financeiro da NexumCell confere e confirma os valores com você por aqui.`;
+  return `*Solicitação de acordo registrada*\nParcelas em atraso: *${atraso.length}* (${brl(valor)})\nForma solicitada: *${n}x*${libera ? `\nO aparelho foi liberado por ${horas} horas.` : ''}\n\nO setor financeiro confirmará os valores com você por esta conversa.`;
 }
 
 // intenção pela mensagem livre do cliente
@@ -267,7 +267,7 @@ export function intencao(t) {
 export async function conferirCpf(db, texto) {
   const t = String(texto || ''), cpf = so((t.match(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/) || [''])[0]);
   const d = t.replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/, '').match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
-  if (cpf.length !== 11 || !d) return { erro: 'Envie numa mensagem só o CPF e a data de nascimento, assim:\n123.456.789-00 10/05/1990' };
+  if (cpf.length !== 11 || !d) return { erro: 'Envie em uma única mensagem o CPF e a data de nascimento, conforme o exemplo:\n123.456.789-00 10/05/1990' };
   const ano = d[3].length === 2 ? (+d[3] > 30 ? '19' : '20') + d[3] : d[3], nasc = `${ano}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}`;
   try {
     const vs = (await db.collection('vendas').where('clienteCpf', '==', cpf).get()).docs.map((x) => x.data());
@@ -275,7 +275,7 @@ export async function conferirCpf(db, texto) {
     if (!ok) { const c = (await db.collection('clientes').doc(cpf).get()).data() || {}; ok = String(c.nasc || '').slice(0, 10) === nasc; }
     if (ok) return { cpf, nome: vs[0]?.clienteNome || '' };
   } catch (e) { console.error('cpf', e.message); }
-  return { erro: 'CPF e data de nascimento não conferem com nenhum contrato NexumCell. Confira e envie de novo, ou responda *10* para falar com o Suporte.' };
+  return { erro: 'Não localizamos contrato com o CPF e a data de nascimento informados. Verifique os dados e envie novamente, ou responda *10* para falar com o Suporte.' };
 }
 
 // espanhol: clientes do Paraguai e da Argentina

@@ -155,6 +155,17 @@ export async function liberarBot(token, pedido) {
   return { ok: false, pendente: true, sugestao };
 }
 
+// biometria facial colhida na venda: o próprio cliente vê a foto no portal (autenticado pelo token do aparelho)
+export async function biometria(token) {
+  const as = await db.collection('aparelhos').doc(String(token)).get();
+  if (!as.exists) throw erro('Contrato não encontrado', 404);
+  const ap = as.data(); if (!ap.vendaId) return { ok: true, selfie: '' };
+  const [d, v] = await Promise.all([db.collection('docs').doc(ap.vendaId).get(), db.collection('vendas').doc(ap.vendaId).get()]);
+  const doc = d.data() || {}, venda = v.data() || {};
+  return { ok: true, selfie: String(doc.selfie || '').startsWith('data:image') || /^https:/.test(doc.selfie || '') ? doc.selfie : '', apagada: !!doc.apagadoEm,
+    em: doc.criadoEm || venda.criadoEm || 0, confianca: venda.biometria?.confianca ?? venda.face?.confianca ?? null, loja: venda.lojaNome || '', numero: venda.numero || '' };
+}
+
 export default async function handler(req, res) {
   if (cors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
@@ -165,6 +176,7 @@ export default async function handler(req, res) {
     if (b.acao === 'prazo') return res.status(200).json(await prazoBot(b.token));
     if (b.acao === 'liberar') return res.status(200).json(await liberarBot(b.token, b.pedido));
     if (b.acao === 'recompra') return res.status(200).json(await recompraBot(b.token));
+    if (b.acao === 'biometria') return res.status(200).json(await biometria(b.token));
     if (b.acao === 'roubo') return res.status(200).json(await rouboBot(b.token, b.tipo, b.relato, b.bo));
     throw erro('ação desconhecida');
   } catch (e) { return res.status(e.status || 500).json({ erro: e.status ? e.message : 'Não foi possível agora. Tente de novo.' }); }
