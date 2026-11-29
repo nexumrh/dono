@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.6';
+const VERSAO = '1.7';
 import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
@@ -121,6 +121,15 @@ async function recebida(m) {
   }
   const txt = texto.trim(), aberto = !c.fila || c.fim;
   if (!msg.audioMessage && !midia && txt.length > 3) { const es = ehEspanhol(txt) ? 'es' : (/^(oi|ola|olá|bom dia|boa tarde|boa noite|quero|preciso|obrigad)/i.test(txt) ? 'pt' : ''); if (es && es !== (c.idioma || 'pt')) { dados.idioma = es; idioma.set(numero, es); } }
+  // venda do comercial: o cliente responde ACEITO à oferta → fica confirmada e o comercial transfere para a instalação
+  if (/^\s*aceito\b/i.test(txt)) {
+    try { const tel = numero.replace(/^55(?=\d{10,11}$)/, ''), vs = (await db.collection('vendas').where('canal', '==', 'COMERCIAL').where('remota.tel', '==', tel).get()).docs
+        .map((d) => ({ id: d.id, ...d.data() })).filter((v) => v.comercial?.etapa === 'OFERTA' && !v.comercial?.aceiteEm && v.status === 'APROVADA');
+      if (vs.length) { const v = vs[0]; await db.collection('vendas').doc(v.id).set({ comercial: { ...v.comercial, aceiteEm: agora } }, { merge: true });
+        await db.collection('logs').add({ em: agora, acao: 'Venda do comercial: cliente aceitou a oferta (WhatsApp)', alvo: v.id, detalhe: `nº ${v.numero}`, nome: 'Cliente', role: 'CLIENTE' }).catch(() => {});
+        await enviarTexto(numero, `*Proposta confirmada*\n\nObrigado, ${String(v.clienteNome || '').split(' ')[0]}. A sua proposta foi confirmada.\nEm instantes o nosso Comercial confirma com você o endereço e o dia da entrega.`, true);
+        await ref.set({ ...dados, fila: 'comercial', aguardandoMenu: false, naoLido: true, verificadoEm: agora, cpf: v.clienteCpf || dados.cpf || null }, { merge: true }); return; } } catch (e) { console.error('aceite', e.message); }
+  }
   // identificação: antes do atendimento automático, confirma o CPF e a data de nascimento do titular (vale 24 horas)
   const emAtendimento = c.fila && !c.fim, verificado = (c.verificadoEm || 0) > agora - 24 * 3600e3 || c.naoCliente;
   if (robo && !emAtendimento && !verificado && !c.aguardandoRoubo) {

@@ -3202,6 +3202,130 @@ async function crmBloqPessoa(u, bloquear) {
 /* Central de guias: links prontos para mandar à loja */
 { const G = 'https://nexumrh.github.io/guia/'; [['Central de guias', G], ['Guia do Vendedor', G + 'guia-do-vendedor.html'], ['Resolve Rápido', G + 'resolve-rapido.html'], ['Perguntas frequentes', G + 'faq.html'], ['Códigos de erro', G + 'codigos.html'],
   ['Guia: instalar a trava', G + 'guia-do-vendedor.html#trava'], ['Guia: passo a passo da venda', G + 'guia-do-vendedor.html#venda'], ['Resolve: pagou e continua bloqueado', G + 'resolve-rapido.html#pagou']].forEach(l => { if (!LINKS_PADRAO.some(x => x[0] === l[0])) LINKS_PADRAO.unshift(l); }); }
+/* ===================== CRM v16 (nov/2026): VENDAS DO COMERCIAL =====================
+   O comercial vende a distância (WhatsApp ou site de vendas) para cliente negativado ou que quer facilitar o crédito:
+   1) cria a venda e o robô manda o link (dados, documento, biometria) · 2) a proposta vai para a análise (sistema ou dono)
+   3) aprovada: o comercial monta a oferta (aparelho do catálogo com desconto maior) e o robô manda ao cliente
+   4) cliente responde ACEITO · 5) o comercial transfere para a loja: entrega no endereço, contrato, entrada e trava. */
+const podeVCom = () => dono() || ['comercial', 'suporte'].includes(C.papel);
+const VCOM = { lista: [], f: 'andamento', cat: null, cfg: null };
+function etapaVCom(v) {
+  const o = v.comercial || {};
+  if (v.status === 'CANCELADA') return ['fim', 'Cancelada', '#6B7280'];
+  if (v.status === 'REPROVADA') return ['fim', 'Crédito reprovado', '#B91C1C'];
+  if (v.status === 'REMOTA') return ['link', 'Aguardando o cliente enviar documentos e biometria', '#B45309'];
+  if (v.status === 'ANALISE') return ['analise', 'Em análise de crédito', '#B45309'];
+  if (v.status === 'ATIVA' || v.status === 'QUITADA') return ['fim', 'Concluída: trava instalada', '#15803D'];
+  if (o.etapa === 'INSTALACAO') return ['inst', 'Com a loja: entrega, contrato e trava', '#1D4ED8'];
+  if (o.oferta) return ['oferta', o.aceiteEm ? 'Cliente aceitou: transferir para a instalação' : 'Oferta enviada ao cliente', o.aceiteEm ? '#15803D' : '#1D4ED8'];
+  if (v.status === 'APROVADA') return ['aprov', 'Aprovada: montar a oferta', '#15803D'];
+  return ['andamento', v.status, '#6B7280'];
+}
+async function carregarVCom() {
+  const l = await DB.list('vendas', [['canal', '==', 'COMERCIAL']]).catch(e => { toast('Não foi possível ler as vendas: ' + (e.code || e.message), 'err'); return []; });
+  VCOM.lista = l.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+  if (!VCOM.cfg) { const s = await DB.get('config', 'sistema').catch(() => null) || {}; VCOM.cfg = { ...s, descontoComercialMax: s.descontoComercialMax ?? C.cfg.descontoComercialMax ?? 10 }; }
+}
+function vVendasComercial(el) {
+  el.innerHTML = topoKb('Vendas comercial', `<button class="btn" id="vcNova">${I('mais')}Nova venda</button>`) + `<div id="vcC" style="flex:1;overflow:auto;padding:18px 20px;display:block"><div class="rs-load">${I('relogio')}Carregando…</div></div>`;
+  ligaMenu(el); $('#vcNova').onclick = () => novaVendaCom();
+  carregarVCom().then(pintarVCom);
+}
+function pintarVCom() {
+  const box = $('#vcC'); if (!box) return;
+  const L = VCOM.lista, g = { andamento: L.filter(v => ['link', 'analise', 'aprov', 'oferta'].includes(etapaVCom(v)[0])), inst: L.filter(v => etapaVCom(v)[0] === 'inst'), fim: L.filter(v => etapaVCom(v)[0] === 'fim'), todas: L };
+  const kp = [['Aguardando o cliente', L.filter(v => etapaVCom(v)[0] === 'link').length], ['Em análise', L.filter(v => etapaVCom(v)[0] === 'analise').length], ['Aprovadas sem oferta', L.filter(v => etapaVCom(v)[0] === 'aprov').length], ['Oferta enviada', L.filter(v => etapaVCom(v)[0] === 'oferta').length], ['Com a loja', g.inst.length], ['Concluídas', L.filter(v => ['ATIVA', 'QUITADA'].includes(v.status)).length]];
+  const l = g[VCOM.f] || L;
+  box.innerHTML = `<p class="hint" style="margin:0 0 12px">Venda a distância para cliente negativado ou que quer facilitar o crédito. O robô manda o link de dados, documento e biometria; a análise é do sistema ou do dono; aprovada, você monta a oferta com desconto e transfere para a loja fazer a entrega, o contrato e a trava.</p>
+    <div class="vc-top" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:14px">${kp.map(([t, n]) => `<div><b>${n}</b><span>${t}</span></div>`).join('')}</div>
+    <div class="tabs" style="margin-bottom:12px">${[['andamento', 'Em andamento'], ['inst', 'Com a loja'], ['fim', 'Encerradas'], ['todas', 'Todas']].map(([k, t]) => `<button data-vcf="${k}" class="${VCOM.f === k ? 'on' : ''}">${t} (${g[k].length})</button>`).join('')}</div>
+    <div style="display:grid;gap:8px">${l.map(v => { const [k, t, c] = etapaVCom(v), o = v.comercial || {}; return `<div class="loc-i" data-vc="${v.id}" style="border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px 14px;cursor:pointer;display:flex;gap:12px;align-items:center">
+      <div class="ib" style="background:${c}1A;color:${c};border:0">${I('bolsa')}</div><div style="flex:1;min-width:0"><b>${esc(v.clienteNome || 'Cliente')}</b> <span class="hint">nº ${v.numero} · ${o.origem === 'SITE' ? 'site de vendas' : 'WhatsApp'} · ${esc(v.lojaNome || '')}</span><br><span style="color:${c};font-weight:600;font-size:13px">${esc(t)}</span>${o.oferta ? `<span class="hint"> · ${esc(o.oferta.marca + ' ' + o.oferta.modelo)} · ${brl(o.oferta.preco)}</span>` : ''}</div>
+      <span class="hint">${quando(v.criadoEm)}${o.nome ? '<br>' + esc(o.nome.split(' ')[0]) : ''}</span></div>`; }).join('') || '<div class="vazio">Nenhuma venda aqui.</div>'}</div>`;
+  $$('[data-vcf]', box).forEach(b => b.onclick = () => { VCOM.f = b.dataset.vcf; pintarVCom(); });
+  $$('[data-vc]', box).forEach(b => b.onclick = () => abrirVCom(b.dataset.vc));
+}
+async function novaVendaCom(pre = {}) {
+  const lojas = (LOC.lojas || await DB.list('lojas').catch(() => [])).filter(l => !l.bloqueada && l.ativa !== false); LOC.lojas = LOC.lojas || lojas;
+  const m = modal('Nova venda do comercial', `<p class="hint" style="margin:0 0 10px">O robô manda ao cliente, pelo WhatsApp da NexumCell, o link para informar os dados, enviar o documento e fazer a biometria facial. A proposta vai sozinha para a análise.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="hint">Nome do cliente<input class="inp" id="ncN" value="${esc(pre.nome || '')}"></label><label class="hint">WhatsApp do cliente<input class="inp" id="ncT" inputmode="tel" value="${esc(pre.tel || '')}" placeholder="(45) 99999-0000"></label>
+    <label class="hint">CPF (opcional)<input class="inp" id="ncC" inputmode="numeric"></label><label class="hint">Origem<select class="inp" id="ncO"><option value="WHATSAPP">WhatsApp</option><option value="SITE">Site de vendas</option></select></label>
+    <label class="hint">Loja da entrega e da trava<select class="inp" id="ncL">${lojas.map(l => `<option value="${l.id}">${esc(l.nome)}${l.cidade ? ' · ' + esc(l.cidade) : ''}</option>`).join('')}</select></label><label class="hint">Quem instala a trava<select class="inp" id="ncI"><option value="">A loja define</option></select></label></div>`,
+    `<button class="btn sec" data-x>Cancelar</button><button class="btn" id="ncOk">${I('wa')}Criar e enviar o link</button>`, true);
+  const inst = async () => { const lid = $('#ncL').value, us = (await DB.list('users', [['lojaId', '==', lid]]).catch(() => [])).filter(u => ['VENDEDOR', 'GERENTE'].includes(u.role) && u.ativo !== false);
+    $('#ncI').innerHTML = '<option value="">A loja define</option>' + us.map(u => `<option value="${u.id}">${esc(u.nome)} (${u.role === 'GERENTE' ? 'gerente' : 'vendedor'})</option>`).join(''); };
+  $('#ncL').onchange = inst; inst(); $('[data-x]', m).onclick = fechar;
+  $('#ncOk').onclick = async () => { const b = $('#ncOk'); b.disabled = true;
+    try { const r = await api('comercial', { acao: 'criar', nome: $('#ncN').value.trim(), tel: $('#ncT').value, cpf: $('#ncC').value, origem: $('#ncO').value, lojaId: $('#ncL').value, instaladorUid: $('#ncI').value });
+      fechar(); toast(`Venda nº ${r.numero} criada. O link foi enviado pelo WhatsApp.`); C.view = 'vcom'; desenhar(); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; } };
+}
+async function abrirVCom(id) {
+  const v = await DB.get('vendas', id); if (!v) return; const o = v.comercial || {}, [k, t, c] = etapaVCom(v), cli = v.cliente || {};
+  const docs = await DB.get('docs', id).catch(() => null), mot = v.motor || {}, an = v.analise || {}, ct = an.contraproposta || {};
+  const img = (s, l) => s ? `<figure style="margin:0"><img src="${s}" style="width:100%;max-height:220px;object-fit:contain;background:#0b1020;border-radius:10px;cursor:zoom-in" onclick="window.open().document.write('<img src=&quot;'+this.src+'&quot; style=&quot;max-width:100%&quot;>')"><figcaption class="hint">${l}</figcaption></figure>` : '';
+  const m = modal(`Venda do comercial nº ${v.numero}`, `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px"><b style="color:${c}">${esc(t)}</b><span class="hint">· ${esc(v.clienteNome || '')} · ${esc(v.lojaNome || '')}${o.instaladorNome ? ' · instala: ' + esc(o.instaladorNome) : ''}</span></div>
+    ${v.clienteCpf ? `<div class="kv" style="margin-bottom:10px"><span>CPF</span><b>${fmtCpf(v.clienteCpf)}</b><span>Nascimento</span><b>${esc(String(cli.nasc || '').split('-').reverse().join('/') || '—')}</b><span>WhatsApp</span><b>${esc((cli.telefones || [])[0] || v.remota?.tel || '—')}</b><span>Renda</span><b>${cli.renda ? brl(cli.renda) : '—'}</b><span>Profissão</span><b>${esc(cli.profissao || '—')}</b><span>Endereço</span><b>${esc([cli.endereco, cli.bairro, cli.cidade, cli.uf].filter(Boolean).join(', ') || '—')}</b></div>` : '<p class="hint">O cliente ainda não enviou os dados pelo link.</p>'}
+    ${docs ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">${img(docs.selfie, 'Biometria (selfie)')}${img(docs.frente, 'Documento: frente')}${img(docs.verso, 'Documento: verso')}</div><p class="hint" style="margin:0 0 10px">Prova de vida: ${v.verificacao?.vida?.ok === true ? '<b style="color:#15803D">confirmada</b>' : v.verificacao?.vida?.ok === false ? '<b style="color:#B91C1C">não confirmada</b>' : 'foto por arquivo, confira com atenção'}.</p>` : ''}
+    ${mot.resultado ? `<div class="ret" style="margin-bottom:10px">Sistema: <b>${{ APROVAR: 'aprovar', REPROVAR: 'reprovar', MANUAL: 'análise do dono' }[mot.resultado] || mot.resultado}</b>${mot.limite ? ' · limite ' + brl(mot.limite) : ''}${mot.faixa ? ' · faixa ' + esc(mot.faixa) : ''}</div>` : ''}
+    ${an.resultado ? `<div class="ret" style="margin-bottom:10px;border-color:#BBF7D0;background:#F0FDF4">Análise: <b>${esc(an.resultado)}</b> por ${esc(an.porNome || '')}${an.limite ? ' · limite ' + brl(an.limite) : ''}${ct.entradaPct ? ' · entrada mínima ' + ct.entradaPct + '%' : ''}${ct.limite ? ' · financiado até ' + brl(ct.limite) : ''}</div>` : ''}
+    ${o.oferta ? `<div class="ret" style="margin-bottom:10px;border-color:#BFDBFE;background:#EFF6FF">Oferta: <b>${esc(o.oferta.marca + ' ' + o.oferta.modelo + ' ' + o.oferta.capacidade)}</b> · ${brl(o.oferta.preco)}${o.oferta.desconto ? ` (−${o.oferta.desconto}%)` : ''} · entrada ${brl(o.oferta.entrada)} · ${o.oferta.n}x ${brl(o.oferta.parcela)}${o.aceiteEm ? ` · <b style="color:#15803D">aceita pelo cliente ${quando(o.aceiteEm)}</b>` : ''}</div>` : ''}
+    ${['link', 'analise', 'aprov'].includes(k) ? `<label class="hint">Parecer do comercial (vai para a análise de crédito)<textarea class="inp" id="vcPar" rows="2">${esc(o.parecer || '')}</textarea></label><button class="btn sec sm" id="vcParOk" style="margin-top:6px">Salvar parecer</button>` : ''}`,
+    `<button class="btn sec" data-x>Fechar</button>${k === 'link' ? '<button class="btn sec" id="vcRe">Reenviar link</button>' : ''}${['link', 'analise', 'aprov', 'oferta'].includes(k) ? '<button class="btn sec" id="vcCan" style="color:#B91C1C">Cancelar</button>' : ''}${k === 'aprov' || (k === 'oferta' && !o.aceiteEm) ? `<button class="btn${k === 'aprov' ? '' : ' sec'}" id="vcOf">${o.oferta ? 'Refazer oferta' : 'Montar oferta'}</button>` : ''}${k === 'oferta' ? '<button class="btn" id="vcTr">Transferir para a instalação</button>' : ''}`, true);
+  $('[data-x]', m).onclick = fechar;
+  $('#vcRe') && ($('#vcRe').onclick = async () => { try { await api('comercial', { acao: 'reenviar', vendaId: id }); toast('Link reenviado pelo WhatsApp'); } catch (e) { toast(e.message, 'err'); } });
+  $('#vcParOk') && ($('#vcParOk').onclick = async () => { try { await api('comercial', { acao: 'parecer', vendaId: id, texto: $('#vcPar').value.trim() }); toast('Parecer salvo'); } catch (e) { toast(e.message, 'err'); } });
+  $('#vcCan') && ($('#vcCan').onclick = async () => { fechar(); await crmCancelarVenda(v, document.createElement('div')); await carregarVCom(); pintarVCom(); });
+  $('#vcOf') && ($('#vcOf').onclick = () => ofertaVCom(v));
+  $('#vcTr') && ($('#vcTr').onclick = () => transferirVCom(v));
+}
+async function ofertaVCom(v) {
+  await carregarVCom(); if (!VCOM.cat) VCOM.cat = (await DB.list('catalogo').catch(() => [])).filter(x => x.ativo !== false && x.preco > 0 && !x.semTrava).sort((a, b) => (a.marca + a.modelo).localeCompare(b.marca + b.modelo));
+  const cfg = VCOM.cfg, an = v.analise || {}, ct = an.contraproposta || {}, entPct = Math.max(+cfg.entradaPct || 30, +ct.entradaPct || 0), lim = +(ct.limite || an.limite) || 0, maxD = +cfg.descontoComercialMax || 10;
+  const ops = String(cfg.parcelasOpcoes || '6,10,12').split(',').map(x => +x.trim()).filter(Boolean), vc = new Date(Date.now() + 30 * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);
+  const m = modal('Oferta para o cliente', `<p class="hint" style="margin:0 0 10px">Entrada mínima ${entPct}%${lim ? ` · financiado até ${brl(lim)}` : ''} · desconto do comercial até ${maxD}%.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="hint" style="grid-column:1/-1">Aparelho<select class="inp" id="ofA">${VCOM.cat.map(x => `<option value="${x.id}">${esc(x.marca + ' ' + x.modelo + ' ' + (x.capacidade || ''))} · ${brl(x.preco)}</option>`).join('')}</select></label>
+    <label class="hint">Desconto (%)<input class="inp" id="ofD" type="number" min="0" max="${maxD}" step="0.5" value="0"></label><label class="hint">Entrada (R$)<input class="inp" id="ofE" type="number" min="0" step="0.01"></label>
+    <label class="hint">Parcelas<select class="inp" id="ofN">${ops.map(n => `<option>${n}</option>`).join('')}</select></label><label class="hint">1º vencimento<input class="inp" id="ofV" type="date" value="${vc}"></label></div>
+    <div class="ret" id="ofR" style="margin-top:12px"></div>`, `<button class="btn sec" data-x>Cancelar</button><button class="btn" id="ofOk">${I('wa')}Enviar oferta ao cliente</button>`, true);
+  const calc = (mudouAp) => { const x = VCOM.cat.find(c => c.id === $('#ofA').value); if (!x) return; const d = Math.min(maxD, Math.max(0, +$('#ofD').value || 0)), preco = Math.round(x.preco * (1 - d / 100) * 100) / 100, j = x.juros != null && x.juros !== '' ? +x.juros : +cfg.jurosFinanciamentoPct || 0;
+    const minE = Math.max(Math.round(preco * entPct) / 100, lim ? preco - lim : 0); if (mudouAp || !(+$('#ofE').value >= minE)) $('#ofE').value = Math.ceil(minE);
+    const e = +$('#ofE').value || 0, n = +$('#ofN').value, p = Math.round(((preco * (1 + j / 100) - e) / n) * 100) / 100;
+    $('#ofR').innerHTML = `<b>${esc(x.marca + ' ' + x.modelo)}</b> · ${d ? `<s>${brl(x.preco)}</s> ` : ''}<b>${brl(preco)}</b> · entrada ${brl(e)} · <b>${n}x ${brl(p)}</b> · total ${brl(e + p * n)}`; };
+  $$('#ofE,#ofN', m).forEach(x => x.oninput = () => calc(false)); $('#ofD').oninput = () => calc(true); $('#ofA').onchange = () => calc(true); calc(true); $('[data-x]', m).onclick = fechar;
+  $('#ofOk').onclick = async () => { const b = $('#ofOk'); b.disabled = true;
+    try { await api('comercial', { acao: 'oferta', vendaId: v.id, catalogoId: $('#ofA').value, desconto: +$('#ofD').value || 0, entrada: +$('#ofE').value || 0, n: +$('#ofN').value, venc: $('#ofV').value }); fechar(); toast('Oferta enviada ao cliente pelo WhatsApp'); await carregarVCom(); pintarVCom(); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; } };
+}
+function transferirVCom(v) {
+  const c = v.cliente || {}, am = new Date(Date.now() + 864e5 - 3 * 3600e3).toISOString().slice(0, 10);
+  const m = modal('Transferir para a instalação', `<p class="hint" style="margin:0 0 10px">A loja ${esc(v.lojaNome || '')} recebe a entrega agendada. Na entrega, ${esc(v.comercial?.instaladorNome || 'quem instala')} confere o documento, colhe a assinatura do contrato, recebe a entrada e instala a trava, com as condições da oferta.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="hint" style="grid-column:1/-1">Endereço da entrega<input class="inp" id="trE" value="${esc(c.endereco || '')}"></label><label class="hint">Bairro<input class="inp" id="trB" value="${esc(c.bairro || '')}"></label><label class="hint">Cidade<input class="inp" id="trC" value="${esc(c.cidade || '')}"></label>
+    <label class="hint" style="grid-column:1/-1">Ponto de referência<input class="inp" id="trR"></label><label class="hint">Data<input class="inp" id="trD" type="date" min="${am}" value="${am}"></label><label class="hint">Período<select class="inp" id="trP">${['Manhã (8h–12h)', 'Tarde (13h–18h)', 'Noite (18h–21h)'].map(p => `<option>${p}</option>`).join('')}</select></label>
+    <label class="hint" style="grid-column:1/-1">Entrada<select class="inp" id="trF">${['PIX antes de sair', 'Na entrega (dinheiro)', 'Na entrega (cartão)'].map(p => `<option>${p}</option>`).join('')}</select></label></div>`,
+    `<button class="btn sec" data-x>Cancelar</button><button class="btn" id="trOk">Transferir e avisar o cliente</button>`, true);
+  $('[data-x]', m).onclick = fechar;
+  $('#trOk').onclick = async () => { const b = $('#trOk'); b.disabled = true;
+    try { await api('comercial', { acao: 'transferir', vendaId: v.id, entrega: { endereco: $('#trE').value, bairro: $('#trB').value, cidade: $('#trC').value, referencia: $('#trR').value, data: $('#trD').value, periodo: $('#trP').value, formaEntrada: $('#trF').value } });
+      fechar(); toast('Transferida: a loja recebeu a entrega e o cliente foi avisado'); await carregarVCom(); pintarVCom(); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; } };
+}
+{ const _dn16 = desenharNav; desenharNav = function () { _dn16(); const el = $('#nav'); if (!el || !podeVCom() || $('[data-vw="vcom"]', el)) return;
+  const ref = $('[data-vw="clientes"]', el) || $('[data-vw="inbox"]', el); if (!ref) return;
+  ref.insertAdjacentHTML('beforebegin', `<button data-vw="vcom" class="${C.view === 'vcom' ? 'on' : ''}">${I('bolsa')}<span>Vendas comercial</span></button>`);
+  $('[data-vw="vcom"]', el).onclick = () => { C.view = 'vcom'; el.classList.remove('aberto'); desenhar(); }; }; }
+{ const _ds16 = desenhar; desenhar = function () { if (C.me && $('#app') && C.view === 'vcom') { if (!podeVCom()) { C.view = 'inbox'; return _ds16(); } if (!$('#kb')) $('#app').innerHTML = `<nav class="nav" id="nav"></nav><section class="kb" id="kb"></section>`; desenharNav(); return vVendasComercial($('#kb')); } return _ds16(); }; }
+// atalho na conversa: "Enviar" → iniciar a venda do comercial para este contato
+if (typeof ENVIOS !== 'undefined') ENVIOS.push(['Comercial', [['vendaCom', 'Iniciar venda (link de análise)', 'Cria a venda do comercial e o robô manda o link de dados, documento e biometria', 'bolsa']]]);
+{ const _er = envioRapido; envioRapido = async function (i, k) { if (k !== 'vendaCom') return _er(i, k); if (!podeVCom()) return toast('Só o comercial, o suporte e o dono iniciam vendas', 'err'); fechar(); return novaVendaCom({ nome: i.nome && !/^Contato do WhatsApp/.test(i.nome) ? i.nome : '', tel: i.raw?.lid ? '' : soD(i.tel || i.raw?.numero || '').replace(/^55(?=\d{10,11}$)/, '') }); }; }
+// Ajustes (dono): desconto máximo do comercial
+{ const _vcf16 = vConfig; vConfig = function (el) { _vcf16(el); if (!dono()) return; const g = el.querySelector('div[style*="grid-template-columns"]'); if (!g || $('#cfDescCom', el)) return;
+  g.insertAdjacentHTML('afterbegin', `<section class="cfg-c" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--sh)"><h3 style="margin:0 0 4px;font-size:15px">Vendas do comercial</h3>
+    <p class="hint" style="margin:0 0 10px">Desconto máximo que o comercial pode dar no preço do aparelho, nas vendas a distância.</p>
+    <label class="hint" style="margin:0">Desconto máximo (%)<input class="inp" id="cfDescCom" type="number" min="0" max="50" step="0.5" value="${C.cfg.descontoComercialMax ?? 10}" style="margin-top:4px"></label>
+    <button class="btn sm" id="cfDescComOk" style="margin-top:8px">${I('ok')}Salvar</button></section>`);
+  $('#cfDescComOk', el).onclick = async () => { const v = Math.max(0, Math.min(50, +$('#cfDescCom', el).value || 0)); await DB.set('config', 'crm', { descontoComercialMax: v }); C.cfg.descontoComercialMax = v; VCOM.cfg = null; toast(`Desconto máximo do comercial: ${v}%`); }; }; }
+
 /* ---------- início ---------- */
 (async () => {
   if (!CFG.apiKey) { $('#root').innerHTML = '<div class="vazio">Configuração do Firebase não encontrada (nexumcell-config.js).</div>'; return; }

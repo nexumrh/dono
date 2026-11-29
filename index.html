@@ -1720,7 +1720,7 @@ async function salvarAparelho(btn){
   if(x.semTrava) return salvarProdutoSemTrava(x,btn);
   if(fb&&!can('DONO')){ try{ const lc=await apiServ('saas',{acao:'licSaldo',lojaId:S.me.lojaId||w.lojaId||''}), prec=Math.max(1,Math.ceil(n/12));
       if(lc.obrigatoria&&lc.saldo<prec){ openModal(`<h2>Loja sem licenças</h2><p>Esta venda em ${n}x usa <b>${prec} licença(s)</b> e a loja tem <b>${Math.max(0,lc.saldo)}</b> de saldo.</p><p class="muted">${can('GERENTE')?'Compre mais licenças no menu <b>Licenças</b> e continue a venda.':'Avise o gerente da loja: ele compra mais licenças no menu Licenças e você continua esta venda de onde parou.'}</p>`); return; } }catch(e){ console.warn('licenças',e); toast('Não foi possível conferir as licenças da loja. Tente de novo em instantes. Código 1013','err'); return; } }
-  const acs=await acessoriosEscolhidos(), acessValor=r2(acs.reduce((s,a)=>s+a.preco,0)), valorTotal=r2(x.preco+acessValor);
+  const acs=await acessoriosEscolhidos(), acessValor=r2(acs.reduce((s,a)=>s+a.preco,0)), valorTotal=r2((S.w._oferta&&S.w._oferta.catalogoId===x.id?S.w._oferta.preco:x.preco)+acessValor);
   if(w.sel.usado&&w.sel.usado.valor>entrada) return toast('O valor do usado é maior que a entrada: aumente a entrada','err');
   if(acessValor>x.preco*0.5) return toast('Os acessórios passam de 50% do valor do aparelho','err');
   if(!imeiOk(imei)) return toast('IMEI 1 inválido: o número não existe ou foi digitado errado (confira no *#06#)','err');
@@ -12501,6 +12501,11 @@ function detalheErro(t){
   <p>§ 1º Para qualquer dúvida, reclamação ou pedido, o(a) COMPRADOR(A) dispõe dos canais de atendimento da VENDEDORA${sacTxt?`: ${sacTxt}`:telSup||emailSup?`: ${[telSup,emailSup].filter(Boolean).join(' · ')}`:', informados no aplicativo'}, que responderão em até 5 (cinco) dias úteis. Recomenda-se o uso desses canais para a solução amigável, sem prejuízo dos direitos do consumidor perante os órgãos de defesa do consumidor e o Poder Judiciário.</p>
   ${cfg.scdNome?`<p>§ 2º A operação de crédito é concedida por ${esc(cfg.scdNome)}${cfg.scdCnpj?`, CNPJ ${esc(cfg.scdCnpj)}`:''}, atuando a VENDEDORA como correspondente${cfg.scdResolucao?`, ${esc(cfg.scdResolucao)}`:''}.</p>`:''}
 
+  ${v.canal==='COMERCIAL'||v.remota?.enviadoEm?`${cl('DA CONTRATAÇÃO A DISTÂNCIA, DA DESISTÊNCIA E DA MULTA')}
+  <p>Este contrato foi negociado a distância, com entrega do aparelho no endereço do(a) COMPRADOR(A), que declara ter recebido antes a proposta com o preço, a entrada, o número e o valor das parcelas e o Custo Efetivo Total.</p>
+  <p>§ 1º Fica assegurado ao(à) COMPRADOR(A) o direito de arrependimento no prazo de 7 (sete) dias contados do recebimento do aparelho (CDC, art. 49), mediante a devolução do aparelho completo, com a caixa e os acessórios, sem sinais de uso indevido, com a devolução dos valores pagos.</p>
+  ${D(`§ 2º Decorrido o prazo do § 1º, o presente contrato é irretratável e irrevogável. A desistência, o pedido de cancelamento ou a devolução do aparelho por iniciativa do(a) COMPRADOR(A), sem justa causa, não o(a) desobriga do pagamento: implicam o vencimento antecipado de todo o saldo devedor (parcelas vencidas e vincendas, com o abatimento proporcional dos juros ainda não decorridos), acrescido de multa compensatória de ${+cfg.multaDesistenciaPct||10}% (${+cfg.multaDesistenciaPct||10} por cento) sobre o valor financiado, a título de ressarcimento dos custos de análise, logística, entrega e instalação.`)}
+  <p>§ 3º A devolução do aparelho, quando aceita pela VENDEDORA, não quita o contrato: o valor do aparelho devolvido, conforme o seu estado, será abatido do saldo devedor.</p>`:''}
   ${cl('DAS DISPOSIÇÕES GERAIS')}
   <p>§ 1º Este contrato obriga as partes e seus sucessores e constitui o acordo integral entre elas sobre o seu objeto, substituindo entendimentos anteriores.</p>
   <p>§ 2º A eventual nulidade de qualquer cláusula não prejudica a validade das demais (CDC, art. 51, § 2º).</p>
@@ -13014,6 +13019,7 @@ if(QS_ROSTO){
       <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>Origem da proposta</b>${badge(rem.enviadoEm?'A distância':pres.length?'Pré-análise online':'Na loja','blue')}</div>
       <div class="small" style="margin-top:4px">${origem}${rem.enviadoEm?` · enviada em ${fmtDT(rem.enviadoEm)}${rem.ip?' · IP '+esc(rem.ip):''}`:''}</div>
       ${vidaTx?`<div class="mt">${badge(vidaTx[0],vidaTx[1])}</div>`:''}
+      ${v.canal==='COMERCIAL'?`<div class="mt small" style="padding:8px 10px;border:1px solid #BFDBFE;border-radius:8px;background:#EFF6FF"><b>Venda do comercial</b> ${esc(v.comercial?.nome||'')} · ${v.comercial?.origem==='SITE'?'site de vendas':'WhatsApp'}${v.comercial?.parecer?`<br>Parecer: ${esc(v.comercial.parecer)}`:''}</div>`:''}
       ${pres.length?`<div class="mt"><b class="small">Pré-análise online</b>${pres.slice(0,3).map(p=>`<div class="small" style="margin-top:4px;padding:6px 8px;border:1px solid #E4E8F0;border-radius:8px;background:#fff">${fmtDT(p.criadoEm)} · ${esc(p.status||'')} · renda informada ${brl(p.renda||0)}${p.aparelho?' · quer '+esc(p.aparelho):''}${p.limite?' · limite '+brl(p.limite):''}${p.resposta?`<br><span class="muted">${esc(String(p.resposta).slice(0,220))}</span>`:''}</div>`).join('')}</div>`:''}
       <div class="small muted mt">Confira se o rosto da selfie é o mesmo da foto do documento e se os dados batem. Toque nas imagens para ampliar.</div></div>`);
     mb.querySelectorAll('.docs-grid img').forEach(im=>{ im.style.cursor='zoom-in'; im.onclick=()=>{ const w=window.open(''); if(w){ w.document.write(`<title>Documento</title><body style="margin:0;background:#111;display:grid;place-items:center;min-height:100vh"><img src="${im.src}" style="max-width:100%;max-height:100vh"></body>`); w.document.close(); } }; });
@@ -13036,6 +13042,20 @@ Object.assign(ACT,{ abrirGuias:()=>window.open(URL_GUIAS,'_blank','noopener') })
     const b=document.createElement('button'); b.dataset.act='abrirGuias'; b.title='Guia do Vendedor, Resolve Rápido, perguntas frequentes e códigos de erro';
     b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20v5H6.5A2.5 2.5 0 0 1 4 19.5z"/></svg><span>Central de guias</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;margin-left:auto;opacity:.6"><path d="M7 17 17 7M8 7h9v9"/></svg>';
     const m=nav.querySelector('[data-act="abrirMetasApp"]'); m?m.after(b):nav.prepend(b); } }catch(e){}
+  return r; }; }
+
+/* ======================= VENDA DO COMERCIAL NO PORTAL (nov/2026) =======================
+   A venda que o comercial fez a distância chega para a loja com a oferta combinada (aparelho, desconto, entrada e parcelas)
+   e a entrega agendada. Na entrega, o instalador informa o IMEI, colhe a assinatura do contrato, recebe a entrada e instala a trava. */
+{ const _pa=passoAparelho; passoAparelho=async function(...a){
+  let v=null; try{ v=await DB.get('vendas',S.w.vendaId); }catch(e){}
+  const o=v?.comercial?.oferta; S.w._oferta=o||null;
+  if(o&&!S.w._ofIni){ S.w._ofIni=v.id; S.w.sel={...(S.w.sel||{}),marca:o.marca,itemId:o.catalogoId,preco:o.preco,juros:o.juros,entrada:o.entrada,n:o.n,venc:o.venc}; }
+  const r=await _pa.apply(this,a);
+  if(o){ const e=$('#nEntrada'), n=$('#nParc'), vc=$('#nVenc'); if(e&&!+e.value) e.value=o.entrada; if(n) n.value=String(o.n); if(vc&&o.venc>hoje()) vc.value=o.venc;
+    $('#wz')?.insertAdjacentHTML('afterbegin',`<div class="card mb" style="border-left:4px solid #1D4ED8;background:#F7F9FE"><b>Venda do comercial ${esc(v.comercial?.nome||'')}</b><div class="small" style="margin-top:4px">Condições combinadas com o cliente: <b>${esc(o.marca+' '+o.modelo+' '+(o.capacidade||''))}</b> por <b>${brl(o.preco)}</b>${o.desconto?` (${o.desconto}% de desconto sobre ${brl(o.precoTabela)})`:''} · entrada ${brl(o.entrada)} · ${o.n}x ${brl(o.parcela)} · 1º vencimento ${fmtD(o.venc)}.</div>
+      ${v.comercial?.entrega?`<div class="small muted" style="margin-top:4px">Entrega: ${esc(v.comercial.entrega.endereco||'')}, ${esc(v.comercial.entrega.bairro||'')} · ${fmtD(v.comercial.entrega.data)} ${esc(v.comercial.entrega.periodo||'')}</div>`:''}
+      <div class="small muted" style="margin-top:4px">Escolha o mesmo modelo e informe o IMEI do aparelho entregue. O preço com desconto é aplicado sozinho.</div></div>`); }
   return r; }; }
 
 </script>
