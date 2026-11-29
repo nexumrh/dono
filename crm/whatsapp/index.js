@@ -13,8 +13,8 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.8';
-import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
+const VERSAO = '1.9';
+import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE, ofertaCompra, acharPreanalise, resumoPreanalise } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
 if (!fs.existsSync(arqConta)) { console.error('Falta o arquivo conta-servico.json nesta pasta. Veja o LEIA-ME.'); process.exit(1); }
@@ -53,6 +53,15 @@ const AUTO_OPC = { '1': 'pagar', '2': 'contrato', '3': 'guia', '4': 'acordo', '5
 let _cfg = null;
 async function cfgSistema() { if (_cfg && _cfg.em > Date.now() - 300e3) return _cfg.d; let d = {}; try { d = (await db.collection('config').doc('sistema').get()).data() || {}; } catch (e) { } _cfg = { em: Date.now(), d }; return d; }
 const NOME_FILA = { suporte: 'Suporte', financeiro: 'Financeiro', comercial: 'Comercial' };
+/** CPF + nascimento não encontrados: na 1ª vez pede de novo; na 2ª, oferece a compra de um celular (venda pelo link). */
+async function semCadastro(numero, ref, dados, c, r) {
+  if (!r.naoAchou) return false;
+  const falhas = (c.idFalhas || 0) + 1;
+  if (falhas < 2) { await ref.set({ ...dados, idFalhas: falhas }, { merge: true }); return false; }
+  await enviarTexto(numero, await ofertaCompra(db, numero), true);
+  await ref.set({ ...dados, idFalhas: 0, aguardandoId: false, aguardandoCpf: null, naoCliente: true, aguardandoMenu: true, fila: null, aguardandoCompra: { ate: Date.now() + 72 * 3600e3 } }, { merge: true });
+  return true;
+}
 /** Nota da pesquisa (1 a 5) em qualquer forma comum de resposta; 0 se não for uma nota. */
 function notaDe(t) {
   const s = String(t || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -157,11 +166,24 @@ async function recebida(m) {
         await enviarTexto(numero, `*Proposta confirmada*\n\nObrigado, ${String(v.clienteNome || '').split(' ')[0]}. A sua proposta foi confirmada.\nEm instantes o nosso Comercial confirma com você o endereço e o dia da entrega.`, true);
         await ref.set({ ...dados, fila: 'comercial', aguardandoMenu: false, naoLido: true, verificadoEm: agora, cpf: v.clienteCpf || dados.cpf || null }, { merge: true }); return; } } catch (e) { console.error('aceite', e.message); }
   }
+  // venda para quem não é cliente: respondeu PRONTO (ou mandou o print) depois da pré-análise pelo link
+  if (robo && c.aguardandoCompra && c.aguardandoCompra.ate > agora && (/^(pronto|prontinho|enviei|mandei|fiz|terminei|preenchi|conclu[ií]|j[aá] (fiz|enviei|mandei|preenchi))\b/i.test(txt) || extra.arquivo)) {
+    const p = await acharPreanalise(db, numero).catch((e) => { console.error('preanalise', e.message); return null; });
+    if (!p && !extra.arquivo) {
+      await enviarTexto(numero, 'Ainda não encontramos a sua pré-análise com este número de WhatsApp.\n\nConfira se você terminou o cadastro e se informou *este mesmo número*. Se preferir, envie aqui o *print da tela final* da pré-análise que o nosso Comercial confere.\n\nPara falar com uma pessoa, responda *12*.', true);
+      await ref.set(dados, { merge: true }); return;
+    }
+    if (p) await db.collection('preanalises').doc(p.id).set({ waNumero: numero, encaminhadoComercialEm: agora }, { merge: true }).catch(() => {});
+    await enviarTexto(numero, (p ? resumoPreanalise(p) + '\n' : '') + 'Recebemos! A sua conversa foi encaminhada ao nosso *Comercial*, que vai dar continuidade à sua compra por aqui mesmo em instantes.', true);
+    await ref.collection('msgs').add({ de: 'robo', t: p ? `[Venda pelo WhatsApp] Pré-análise ${p.status} · ${p.nome} · CPF ${p.cpf} · ${p.aparelho || 'aparelho não informado'}${p.limite ? ' · limite ' + p.limite : ''} · id ${p.id}` : '[Venda pelo WhatsApp] O cliente enviou o print da pré-análise para conferir.', em: agora, por: 'Autoatendimento' });
+    await ref.set({ ...dados, fila: 'comercial', aguardandoMenu: false, aguardandoCompra: null, naoLido: true, ...(p ? { preanaliseId: p.id, cpf: p.cpf, nome: p.nome || dados.nome } : {}) }, { merge: true }); return;
+  }
   // identificação: antes do atendimento automático, confirma o CPF e a data de nascimento do titular (vale 24 horas)
   const emAtendimento = c.fila && !c.fim, verificado = (c.verificadoEm || 0) > agora - 24 * 3600e3 || c.naoCliente;
   if (robo && !emAtendimento && !verificado && !c.aguardandoRoubo) {
     if (/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(txt)) {
       const r = await conferirCpf(db, txt);
+      if (r.erro && await semCadastro(numero, ref, dados, c, r)) return;
       if (r.erro) { await enviarTexto(numero, r.erro, true); await ref.set({ ...dados, aguardandoId: true }, { merge: true }); return; }
       const pend = c.aguardandoCpf || null;
       Object.assign(dados, { cpf: r.cpf, cliente: true, verificadoEm: agora, aguardandoId: false, aguardandoCpf: null, aguardandoMenu: true, fila: null, ...(r.nome ? { nome: r.nome } : {}) });
@@ -171,8 +193,8 @@ async function recebida(m) {
       await enviarTexto(numero, MENU, true); return;
     }
     if (/(n[aã]o sou cliente|nao tenho contrato|n[aã]o tenho cadastro|quero (comprar|ser cliente)|ser cliente)/i.test(txt)) {
-      Object.assign(dados, { naoCliente: true, aguardandoId: false, aguardandoMenu: true, fila: null }); await ref.set(dados, { merge: true });
-      await enviarTexto(numero, `*Seja bem-vindo(a) à NexumCell*\n\nPara comprar o seu celular parcelado, faça a pré-análise de crédito gratuitamente e sem compromisso:\n${URL_CLIENTE}seja-cliente.html\n\nSe preferir falar com a nossa equipe:\n*10* – Suporte\n*12* – Seja uma loja parceira (Comercial)`, true); return;
+      Object.assign(dados, { naoCliente: true, aguardandoId: false, aguardandoCpf: null, aguardandoMenu: true, fila: null, aguardandoCompra: { ate: agora + 72 * 3600e3 } }); await ref.set(dados, { merge: true });
+      await enviarTexto(numero, await ofertaCompra(db, numero), true); return;
     }
     // 1.8: o MENU vem primeiro. CPF e data de nascimento só são pedidos quando a opção usa o contrato
     // (parcela, PDF, acordo, liberação, vencimento, roubo, pedidos). Guia, compra e falar com um setor não pedem.
@@ -217,6 +239,7 @@ async function recebida(m) {
   // o cliente mandou CPF + nascimento para achar o contrato
   if (c.aguardandoCpf && /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(txt)) {
     const r = await conferirCpf(db, txt);
+    if (r.erro && await semCadastro(numero, ref, dados, c, r)) return;
     if (r.erro) { await enviarTexto(numero, r.erro, true); await ref.set(dados, { merge: true }); return; }
     Object.assign(dados, { cpf: r.cpf, cliente: true, aguardandoCpf: null, ...(r.nome && !c.nome ? { nome: r.nome } : {}) });
     await ref.set(dados, { merge: true }); await autoatender(numero, c.aguardandoCpf, { ...c, ...dados }); return;
