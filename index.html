@@ -10036,7 +10036,7 @@ async function sincronizarFila(itens,docs){
   if(Date.now()-(S._filaSync||0)<5*60000) return; S._filaSync=Date.now();
   const ops=[], vivos=new Set();
   itens.forEach(i=>{ const v=i.v; if(!v.lojaId) return; vivos.add(v.id); const p=(i.atr[0]||i.lembrete[0]||{});
-    ops.push({c:'filaCobranca',id:v.id,data:{vendaId:v.id,lojaId:v.lojaId,numero:v.numero||0,clienteNome:v.clienteNome||'',tel:(v.cliente?.telefones||[])[0]||v.cliente?.tel||'',aparelho:apNome(v),dias:i.dias||0,valor:r2(i.valor||p.valor||0),venc:p.venc||'',lembrete:!i.atr.length,ativo:true,atualizadoEm:Date.now()}}); });
+    ops.push({c:'filaCobranca',id:v.id,data:{vendaId:v.id,lojaId:v.lojaId,numero:v.numero||0,clienteNome:v.clienteNome||'',tel:(v.cliente?.telefones||[])[0]||v.cliente?.tel||'',aparelho:apNome(v),tk:v.aparelhoToken||'',dias:i.dias||0,valor:r2(i.valor||p.valor||0),venc:p.venc||'',lembrete:!i.atr.length,ativo:true,atualizadoEm:Date.now()}}); });
   docs.filter(d=>d.ativo&&!vivos.has(d.id)&&(can('DONO','FINANCEIRO','SUPORTE')||d.lojaId===S.me.lojaId)).forEach(d=>ops.push({c:'filaCobranca',id:d.id,data:{ativo:false,atualizadoEm:Date.now()}}));
   for(let k=0;k<ops.length;k+=400) await DB.batch(ops.slice(k,k+400)).catch(e=>console.warn('sync fila',e.message));
 }
@@ -12743,6 +12743,190 @@ Object.assign(ACT,{ simImprimir:()=>simImprimir(), simWhats:()=>simWhats() });
       <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap"><button class="btn" data-act="simImprimir">Imprimir proposta</button><button class="btn gold" data-act="simWhats">Enviar no WhatsApp</button></div></div>
       <div id="sbNum" class="small muted mt">O número da proposta e o protocolo são gerados ao imprimir ou enviar.</div></div>`);
   };
+}
+
+/* ======================= FICHA DA VENDA: layout profissional (nov/2026) ======================= */
+document.head.insertAdjacentHTML('beforeend',`<style id="vvProCss">
+.mbox.vv-pro{max-width:980px;padding:0;overflow:hidden auto}
+.mbox.vv-pro .vv-cab{margin:0!important}
+.mbox.vv-pro #mbody{padding:0!important;overflow:auto;margin:0}
+.mbox.vv-pro>.x{position:absolute;right:16px;top:16px;z-index:6;background:rgba(255,255,255,.14);color:#fff;border:0}
+.vv-cab{background:linear-gradient(135deg,#0B1F4B,#13306E);color:#fff;padding:22px 64px 20px 28px;display:flex;gap:24px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.vv-cab .k{font:700 11px/1 system-ui,sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#9FB6E8}
+.vv-cab h2{margin:6px 0 4px;font-size:22px;color:#fff;letter-spacing:-.2px}
+.vv-cab .m{font-size:13px;color:#C9D6F2;line-height:1.6}
+.vv-cab .vv-apn{margin-top:8px;font-size:13.5px;color:#fff}.vv-cab .vv-apn span{float:none;display:inline;color:#9FB6E8;font-family:ui-monospace,Consolas,monospace;font-size:12px;margin-left:6px}
+.vv-prog{min-width:250px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px 14px}
+.vv-prog .vv-pt{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;color:#C9D6F2}
+.vv-prog .vv-pt b{color:#fff;font-size:15px}
+.vv-bar{height:7px;border-radius:9px;background:rgba(255,255,255,.18);margin:9px 0 8px;overflow:hidden}.vv-bar i{display:block;height:100%;background:#4ADE80;border-radius:9px}
+.vv-prog .vv-pv{display:flex;justify-content:space-between;font-size:12px;color:#C9D6F2}.vv-prog .vv-pv b{color:#fff}
+.vv-st{display:inline-block;padding:4px 10px;border-radius:99px;font:700 11.5px system-ui,sans-serif;letter-spacing:.3px;margin-left:10px;vertical-align:middle}
+.vv-st.g{background:#DCFCE7;color:#166534}.vv-st.a{background:#FEF3C7;color:#92400E}.vv-st.r{background:#FEE2E2;color:#991B1B}.vv-st.n{background:#E5E7EB;color:#374151}.vv-st.b{background:#DBEAFE;color:#1E40AF}
+.vv-kpi{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid #E4E8F0;background:#F8FAFD}
+.vv-kpi div{padding:14px 18px;border-right:1px solid #E4E8F0}.vv-kpi div:last-child{border-right:0}
+.vv-kpi small{display:block;font:600 10.5px system-ui,sans-serif;letter-spacing:.6px;text-transform:uppercase;color:#6B7280;margin-bottom:5px}
+.vv-kpi b{font-size:15.5px;color:#0B1F4B;font-variant-numeric:tabular-nums}.vv-kpi b.r{color:#B91C1C}
+.mbox.vv-pro .gx-tabs{padding:0 28px;margin:0;border-bottom:1px solid #E4E8F0;background:#fff;position:sticky;top:0;z-index:2}
+.mbox.vv-pro [data-gxpane]{padding:20px 28px 8px}
+.mbox.vv-pro [data-gxpane] h3{font:700 11.5px system-ui,sans-serif;letter-spacing:.8px;text-transform:uppercase;color:#0B1F4B;margin:0 0 10px;padding-bottom:8px;border-bottom:2px solid #0B1F4B;display:inline-block}
+.mbox.vv-pro [data-gxpane]>.grid>div,.mbox.vv-pro [data-gxpane]>.vv-sec{border:1px solid #E4E8F0;border-radius:12px;padding:16px 18px;background:#fff}
+.mbox.vv-pro dl.kv{display:grid;grid-template-columns:150px 1fr;gap:0;margin:0}
+.mbox.vv-pro dl.kv dt,.mbox.vv-pro dl.kv dd{padding:7px 0;border-bottom:1px solid #F1F3F7;margin:0;font-size:13.5px}
+.mbox.vv-pro dl.kv dt{color:#6B7280}.mbox.vv-pro dl.kv dd{color:#111827;font-weight:600}
+.mbox.vv-pro dl.kv dt:nth-last-child(2),.mbox.vv-pro dl.kv dd:last-child{border-bottom:0}
+.mbox.vv-pro table{font-size:13px}.mbox.vv-pro table th{background:#F3F6FB;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:#4B5563}
+.mbox.vv-pro table tr:nth-child(even) td{background:#FAFBFD}
+.mbox.vv-pro .gx-acts{position:sticky;bottom:0;background:#fff;border-top:1px solid #E4E8F0;padding:12px 28px;margin:12px 0 0;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;z-index:2}
+.mbox.vv-pro .vv-x{position:absolute;right:16px;top:14px}
+@media (max-width:760px){ .vv-kpi{grid-template-columns:repeat(2,1fr)} .vv-kpi div{border-bottom:1px solid #E4E8F0} .mbox.vv-pro dl.kv{grid-template-columns:120px 1fr} .vv-cab{padding:18px} .mbox.vv-pro [data-gxpane]{padding:16px} }
+</style>`);
+{ const _vvp=verVenda;
+  verVenda=async function(id,...r){ const x=await _vvp.call(this,id,...r);
+    try{ const b=$('#mbody'), vh=b?.querySelector('.gx-vh'); if(!vh||b.querySelector('.vv-cab')) return x;
+      const v=await DB.get('vendas',id); if(!v) return x;
+      const ps=v.parcelas||[], pagas=ps.filter(p=>p.pago), ab=ps.filter(p=>!p.pago).sort((a,c)=>String(a.venc).localeCompare(String(c.venc))), atr=ab.filter(p=>p.venc<hoje());
+      const pago=r2(pagas.reduce((s,p)=>s+(+p.valorPago||+p.valor||0),0)), aberto=r2(ab.reduce((s,p)=>s+(+p.valor||0),0)), pct=ps.length?Math.round(pagas.length/ps.length*100):0;
+      const stB=vh.querySelector('.badge'), stT=stB?.textContent||v.status, cls=/Ativa|Quitada/i.test(stT)?'g':/Cancel|Reprov/i.test(stT)?'r':/Análise|Aguard|Instal|Aprov/i.test(stT)?'a':'b';
+      const imei=v.aparelho?.imei||'', totPrazo=r2((+v.entradaPaga?.valor||+v.entrada||0)+ps.reduce((s,p)=>s+(+p.valor||0),0));
+      vh.outerHTML=`<div class="vv-cab"><div style="flex:1;min-width:260px"><div class="k">Contrato nº ${v.numero}<span class="vv-st ${cls}">${esc(stT)}</span></div>
+        <h2>${esc(v.clienteNome||'')}</h2><div class="m">${v.clienteCpf?'CPF '+fmtCpf(v.clienteCpf)+' · ':''}${esc(v.lojaNome||'')} · vendedor ${esc(v.vendedorNome||'')}${v.criadoEm?' · '+fmtDT(v.criadoEm):''}</div>
+        <div class="vv-apn">${esc(apNome(v)||'Aparelho não definido')}${imei?`<span>IMEI ${esc(imei)}</span>`:''}</div></div>
+        ${ps.length?`<div class="vv-prog"><div class="vv-pt">Parcelas pagas <b>${pagas.length} de ${ps.length}</b></div><div class="vv-bar"><i style="width:${pct}%"></i></div><div class="vv-pv"><span>Pago <b>${brl(pago)}</b></span><span>Em aberto <b>${brl(aberto)}</b></span></div></div>`:''}</div>`;
+      const vk=b.querySelector('.gx-vk');
+      if(vk) vk.outerHTML=`<div class="vv-kpi"><div><small>Valor do aparelho</small><b>${brl(v.valor)}</b></div><div><small>Entrada</small><b>${brl(v.entradaPaga?.valor??v.entrada)}</b></div>
+        <div><small>Plano</small><b>${ps.length?`${v.nParcelas||ps.length}x ${brl(v.valorParcela)}`:'—'}</b></div><div><small>Total a prazo</small><b>${ps.length?brl(totPrazo):'—'}</b></div>
+        <div><small>${atr.length?'Em atraso':'Próximo vencimento'}</small><b class="${atr.length?'r':''}">${atr.length?`${atr.length} parcela(s)`:ab[0]?fmtD(ab[0].venc):'—'}</b></div></div>`;
+      $('#mboxEl')?.classList.add('vv-pro');
+    }catch(e){ console.warn('ficha pro',e); }
+    return x; };
+}
+
+/* ======================= FILA DE COBRANÇA DO VENDEDOR: contato com mensagens prontas (nov/2026) ======================= */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.fc-item{display:flex;gap:14px;align-items:center;padding:14px 18px;border-bottom:1px solid #EEF1F6}.fc-item:last-child{border-bottom:0}
+.fc-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:#EEF2FA;color:#1E3A8A;flex-shrink:0}
+.fc-av.r{background:#FEE2E2;color:#991B1B}.fc-av.a{background:#FEF3C7;color:#92400E}
+.fc-i{flex:1;min-width:0}.fc-i b{font-size:14.5px}.fc-i .s{font-size:12.5px;color:#6B7280;margin-top:2px}
+.fc-chip{display:inline-block;padding:3px 9px;border-radius:99px;font:700 11px system-ui,sans-serif;margin-right:6px}
+.fc-chip.r{background:#FEE2E2;color:#991B1B}.fc-chip.a{background:#FEF3C7;color:#92400E}.fc-chip.b{background:#DBEAFE;color:#1E40AF}.fc-chip.g{background:#DCFCE7;color:#166534}
+.fc-v{text-align:right;min-width:110px}.fc-v b{font-size:15px;color:#0B1F4B}.fc-v small{display:block;color:#6B7280;font-size:11.5px}
+.fc-mod{display:grid;grid-template-columns:260px 1fr;gap:18px}.fc-card{border:1px solid #E4E8F0;border-radius:12px;padding:14px 16px;background:#F8FAFD}
+.fc-card dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:8px 0 0;font-size:13px}.fc-card dt{color:#6B7280}.fc-card dd{margin:0;font-weight:600}
+.fc-tpl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.fc-tpl button{border:1px solid #D6DCE8;background:#fff;border-radius:99px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+.fc-tpl button.on{background:#0B1F4B;color:#fff;border-color:#0B1F4B}
+.fc-mod textarea{width:100%;min-height:200px;font-size:13.5px;line-height:1.5}
+@media (max-width:760px){ .fc-mod{grid-template-columns:1fr} .fc-item{flex-wrap:wrap} }
+</style>`);
+const FC_TPL=[
+  ['lembrete','Lembrete de vencimento',(d,x)=>`Olá, ${x.n}. Aqui é ${x.vend}, da ${x.loja}.\n\nLembramos que a parcela do seu ${x.ap} (contrato nº ${d.numero}), no valor de ${brl(d.valor)}, vence *${d.venc===hoje()?'hoje':'amanhã'}*.\n\nPagando até o vencimento, você tem desconto na parcela. Para pagar via PIX, acesse:\n${x.link}\n\nCaso o pagamento já tenha sido feito, desconsidere esta mensagem.`],
+  ['leve','Atraso recente',(d,x)=>`Olá, ${x.n}. Aqui é ${x.vend}, da ${x.loja}.\n\nIdentificamos que a parcela do seu ${x.ap} (contrato nº ${d.numero}) está em aberto há ${d.dias} dia(s), no valor de ${brl(d.valor)} (sem os encargos de atraso).\n\nPara regularizar via PIX, com o valor atualizado, acesse:\n${x.link}\n\nSe já realizou o pagamento, por favor desconsidere. Estou à disposição para ajudar.`],
+  ['moderado','Atraso: evitar bloqueio',(d,x)=>`Olá, ${x.n}. Aqui é ${x.vend}, da ${x.loja}.\n\nA parcela do seu ${x.ap} (contrato nº ${d.numero}) está em aberto há ${d.dias} dias, no valor de ${brl(d.valor)} (sem os encargos de atraso).\n\nPara evitar a restrição de uso do aparelho prevista no contrato, pedimos que regularize o quanto antes pelo link:\n${x.link}\n\nSe estiver com alguma dificuldade, responda esta mensagem que buscamos uma solução juntos.`],
+  ['acordo','Proposta de acordo',(d,x)=>`Olá, ${x.n}. Aqui é ${x.vend}, da ${x.loja}.\n\nSabemos que imprevistos acontecem. O contrato nº ${d.numero} (${x.ap}) está com ${d.dias} dias de atraso, e podemos ajudar você a regularizar.\n\nÉ possível parcelar o valor em atraso em condições especiais. Responda esta mensagem informando quanto consegue pagar e em quantas vezes, que encaminhamos a proposta ao financeiro.\n\nSe preferir pagar à vista, acesse:\n${x.link}`],
+  ['bloqueado','Aparelho bloqueado',(d,x)=>`Olá, ${x.n}. Aqui é ${x.vend}, da ${x.loja}.\n\nO seu ${x.ap} (contrato nº ${d.numero}) está com o uso restrito por causa da parcela em aberto (${brl(d.valor)}, sem encargos).\n\nAssim que o pagamento é feito, a liberação é automática em até 1 minuto. Pague via PIX por outro celular ou computador:\n${x.link}\n\nEm caso de dúvida, responda esta mensagem.`],
+];
+const fcSugerida=d=>d.lembrete?'lembrete':d.dias>=16?'acordo':d.dias>=6?'moderado':'leve';
+function fcCtx(d){ const loja=lojaNome(S.me.lojaId)||S.cfg.empresa||MARCA, base=String(urlCliente()).replace(/\/?$/,'/');
+  return {n:primeiroNome(d.clienteNome||'cliente'),vend:primeiroNome(S.me.nome),loja,ap:d.aparelho||'celular',link:d.tk?base+'?pagar='+encodeURIComponent(d.tk):base}; }
+const fcIni=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
+filaVendedor=async function(){
+  const docs=(await filaDocs()).filter(d=>d.ativo!==false); S._filaDocs=docs;
+  const f=S.filtro.filaV||'cobrar', grp={cobrar:docs.filter(d=>!d.lembrete&&!travaAtiva(d)),lembrar:docs.filter(d=>d.lembrete&&!travaAtiva(d)),feitos:docs.filter(travaAtiva)};
+  const l=(grp[f]||[]).sort((a,b)=>(b.dias||0)-(a.dias||0)||(b.valor||0)-(a.valor||0)); S._fcLista=l.map(d=>d.id);
+  const chip=d=>d.lembrete?`<span class="fc-chip b">Vence ${d.venc===hoje()?'hoje':'amanhã'}</span>`:`<span class="fc-chip ${d.dias>=6?'r':'a'}">${d.dias} dia(s) de atraso</span>`;
+  const ult=d=>{ const c=(d.contatos||[]).slice(-1)[0]; return c?`Último contato: ${esc(primeiroNome(c.por))} · ${relT(c.em)} · ${esc(c.resultado||c.canal||'')}${c.promessa?' para '+fmtD(c.promessa):''}`:'Sem contato registrado'; };
+  $('#view').innerHTML=`<div class="gx-h"><div><h2>Fila de cobrança da loja</h2><p>Escolha o cliente, confira a mensagem pronta e envie pelo WhatsApp. Depois registre o resultado do contato. Quem cobra trava o cliente por <b>24 horas</b> para a equipe não repetir a cobrança.</p></div>
+      ${l.length&&f!=='feitos'?`<button class="btn gold" data-act="fcSeq">Cobrar em sequência (${l.length})</button>`:''}</div>
+    <div class="gx-kpis"><div class="gx-kpi bad"><small>Para cobrar</small><b>${grp.cobrar.length}</b><span>${brl(grp.cobrar.reduce((s,d)=>s+(+d.valor||0),0))} em atraso</span></div><div class="gx-kpi"><small>Lembretes</small><b>${grp.lembrar.length}</b><span>vencem hoje ou amanhã</span></div><div class="gx-kpi ok"><small>Já contatados</small><b>${grp.feitos.length}</b><span>nas últimas 24 horas</span></div></div>
+    <div class="gx-seg mb">${[['cobrar','Para cobrar'],['lembrar','Lembretes'],['feitos','Já contatados']].map(([k,t])=>`<button data-act="filtro" data-k="filaV" data-v="${k}" class="${f===k?'on':''}">${t}<i>${grp[k].length}</i></button>`).join('')}</div>
+    <div class="card" style="padding:0">${l.map(d=>`<div class="fc-item"><div class="fc-av ${d.lembrete?'':d.dias>=6?'r':'a'}">${esc(fcIni(d.clienteNome))}</div>
+      <div class="fc-i"><b>${esc(d.clienteNome)}</b><div class="s">Contrato nº ${d.numero} · ${esc(d.aparelho||'')}</div><div class="s">${chip(d)} ${ult(d)}</div></div>
+      <div class="fc-v"><b>${brl(d.valor)}</b><small>${d.lembrete?'parcela':'sem encargos'}</small></div>
+      <div class="row" style="gap:6px;justify-content:flex-end;min-width:200px">${travaAtiva(d)&&d.travaMsg.porUid!==S.me.uid?lockHtml(d):`<button class="btn sm gold" data-act="fcAbrir" data-id="${d.id}">Cobrar</button>${d.tel?`<a class="btn sm" data-gxmsg="${d.id}" data-canal="Ligação" href="tel:${onlyDig(d.tel)}">Ligar</a>`:''}`}</div></div>`).join('')||'<div class="empty" style="padding:28px">Nenhum cliente nesta lista agora.</div>'}</div>
+    <p class="hint">A lista é atualizada pela ${MARCA} ao longo do dia. Se o cliente informar que já pagou, registre em "Resultado do contato" que o gerente confere.</p>`;
+};
+function fcAbrir(id,seq){
+  const d=(S._filaDocs||[]).find(x=>x.id===id); if(!d) return;
+  if(travaAtiva(d)&&d.travaMsg.porUid!==S.me.uid) return toast('Outra pessoa da equipe já falou com este cliente. Aguarde as 24 horas.','err');
+  const x=fcCtx(d), sug=fcSugerida(d), tpls=FC_TPL.filter(t=>d.lembrete?t[0]==='lembrete':t[0]!=='lembrete');
+  const pos=seq?(S._fcLista||[]).indexOf(id):-1, prox=seq&&pos>=0?(S._fcLista||[])[pos+1]:null;
+  openModal(`<h2>Cobrança · ${esc(d.clienteNome)}</h2><p class="muted" style="margin-top:-6px">${seq&&pos>=0?`Cliente ${pos+1} de ${S._fcLista.length} · `:''}Confira a mensagem antes de enviar.</p>
+    <div class="fc-mod"><div class="fc-card"><b>${d.lembrete?'Parcela a vencer':'Parcela em atraso'}</b><dl><dt>Contrato</dt><dd>nº ${d.numero}</dd><dt>Aparelho</dt><dd>${esc(d.aparelho||'—')}</dd>
+      <dt>${d.lembrete?'Vencimento':'Atraso'}</dt><dd>${d.lembrete?(d.venc===hoje()?'hoje':'amanhã'):d.dias+' dia(s)'}</dd><dt>Valor</dt><dd>${brl(d.valor)}</dd><dt>WhatsApp</dt><dd>${d.tel?esc(d.tel):'não informado'}</dd></dl>
+      ${(d.contatos||[]).length?`<div class="small muted" style="margin-top:10px"><b>Contatos anteriores</b><br>${d.contatos.slice(-3).reverse().map(c=>`${fmtDT(c.em)} · ${esc(primeiroNome(c.por))} · ${esc(c.resultado||c.canal)}`).join('<br>')}</div>`:''}</div>
+      <div><div class="fc-tpl">${tpls.map(t=>`<button type="button" data-fctpl="${t[0]}" class="${t[0]===sug?'on':''}">${t[1]}</button>`).join('')}</div>
+        <textarea id="fcTxt">${esc(FC_TPL.find(t=>t[0]===sug)[2](d,x))}</textarea>
+        <div class="row mt" style="gap:8px;flex-wrap:wrap"><button class="btn green" id="fcWa" ${d.tel?'':'disabled'}>Enviar no WhatsApp</button><button class="btn" id="fcCp">Copiar mensagem</button>${d.tel?`<a class="btn" href="tel:${onlyDig(d.tel)}" id="fcTel">Ligar</a>`:''}</div></div></div>
+    <div class="card mt" style="background:#F8FAFD"><b>Resultado do contato</b><div class="grid g3 mt"><label>Resultado<select id="fcRes"><option>Mensagem enviada</option><option>Prometeu pagar</option><option>Não respondeu / não atendeu</option><option>Cliente diz que já pagou</option><option>Pediu acordo</option><option>Número errado</option></select></label>
+      <label id="fcPromL" hidden>Pagará até<input type="date" id="fcProm" min="${hoje()}"></label><label>Observação<input id="fcObs" maxlength="140" placeholder="opcional"></label></div>
+      <div class="row mt" style="justify-content:flex-end;gap:8px"><button class="btn" data-act="closeModal">Fechar</button><button class="btn gold" id="fcSalvar">Registrar${prox?' e ir para o próximo':''}</button></div></div>`,true);
+  document.querySelectorAll('[data-fctpl]').forEach(b=>b.onclick=()=>{ document.querySelectorAll('[data-fctpl]').forEach(z=>z.classList.toggle('on',z===b)); $('#fcTxt').value=FC_TPL.find(t=>t[0]===b.dataset.fctpl)[2](d,x); });
+  $('#fcRes').onchange=e=>{ $('#fcPromL').hidden=e.target.value!=='Prometeu pagar'; };
+  let enviado=false;
+  $('#fcWa').onclick=async()=>{ const ok=await marcarMensagem(id,'WhatsApp'); if(ok===false) return toast('Outra pessoa da equipe já falou com este cliente.','err'); enviado=true;
+    window.open(`https://wa.me/${telWa(d.tel)}?text=${encodeURIComponent($('#fcTxt').value)}`,'_blank'); toast('WhatsApp aberto. Depois registre o resultado.','ok'); };
+  $('#fcCp').onclick=()=>navigator.clipboard?.writeText($('#fcTxt').value).then(()=>toast('Mensagem copiada','ok'));
+  $('#fcTel')&&($('#fcTel').onclick=()=>{ marcarMensagem(id,'Ligação'); enviado=true; });
+  $('#fcSalvar').onclick=async()=>{ const res=$('#fcRes').value, prom=$('#fcProm').value, obs=$('#fcObs').value.trim();
+    if(res==='Prometeu pagar'&&!prom) return toast('Informe a data prometida','err');
+    const fd=(S._filaDocs||[]).find(z=>z.id===id)||d, agora=Date.now();
+    if(!enviado&&!travaAtiva(fd)){ const ok=await marcarMensagem(id,'WhatsApp'); if(ok===false) return toast('Outra pessoa da equipe já falou com este cliente.','err'); }
+    const atual=await DB.get('filaCobranca',id).catch(()=>fd)||fd;
+    const contatos=[...(atual.contatos||[]).slice(-9)]; const ul=contatos[contatos.length-1];
+    const novo={em:agora,por:S.me.nome,porUid:S.me.uid,canal:ul?.canal||'WhatsApp',resultado:res,...(prom?{promessa:prom}:{}),...(obs?{obs}:{})};
+    if(ul&&ul.porUid===S.me.uid&&agora-ul.em<15*60e3&&ul.resultado==='Mensagem enviada') contatos[contatos.length-1]=novo; else contatos.push(novo);
+    try{ await DB.set('filaCobranca',id,{contatos,atualizadoEm:agora}); await log('Cobrança: resultado do contato',id,`${res}${prom?' · até '+prom:''}${obs?' · '+obs:''}`); }catch(e){ return toast('Não foi possível registrar: '+e.message,'err'); }
+    toast('Contato registrado','ok');
+    if(prox){ S._filaDocs=(await filaDocs()).filter(z=>z.ativo!==false); fcAbrir(prox,true); } else { closeModal(); render(); } };
+}
+Object.assign(ACT,{ fcAbrir:d=>fcAbrir(d.id), fcSeq:()=>{ const id=(S._fcLista||[])[0]; if(id) fcAbrir(id,true); } });
+
+/* ======================= MENU DO VENDEDOR ENXUTO E NOTEBOOK (nov/2026) =======================
+   Portal do vendedor: sem Minhas metas, Minha carteira e Comissões. Ajuda e status só no portal do dono.
+   Meu notebook: depois de cadastrado sai do menu; uma vez por dia o sistema pergunta se o notebook está na loja. */
+{ if(PORTAL==='vendedor'){ const fora=['metas','carteira','comissoes']; P.tabs=P.tabs.filter(t=>!fora.includes(t)); NAV_GRUPOS.forEach(g=>{ g[1]=g[1].filter(t=>!fora.includes(t)); }); }
+  if(PORTAL!=='dono'){ P.tabs=P.tabs.filter(t=>t!=='ajuda'); NAV_GRUPOS.forEach(g=>{ g[1]=g[1].filter(t=>t!=='ajuda'); }); }
+  const _rnv=renderNav;
+  renderNav=async function(...a){ const r=await _rnv.apply(this,a);
+    try{ const side=$('#side')||$('#nav');
+      if(PORTAL==='vendedor') document.querySelectorAll('#nav [data-act="abrirMetasApp"], #nav a[href*="/metas"]').forEach(x=>x.remove());
+      if(nbExige()&&_nbCache&&['PENDENTE','APROVADO'].includes(_nbCache.r.st)) side?.querySelector('[data-tab="meuNotebook"]')?.remove();
+      side?.querySelectorAll('.nav-grp,.navg').forEach(g=>{ if(!g.querySelector('[data-tab]')&&!g.querySelector('a')) g.remove(); });
+    }catch(e){}
+    return r; };
+  const _rd=render;
+  render=async function(...a){
+    if(PORTAL==='vendedor'&&['metas','carteira','comissoes'].includes(S.tab)) S.tab=P.tabs[0];
+    if(PORTAL!=='dono'&&S.tab==='ajuda') S.tab=P.tabs[0];
+    const r=await _rd.apply(this,a);
+    if(PORTAL==='vendedor'&&S.tab==='inicio') document.querySelectorAll('#view [data-tab="metas"],#view a[href*="/metas"]').forEach(x=>{ const row=x.closest('.row'); x.remove(); if(row&&!row.children.length) row.closest('.card')?.remove(); });
+    nbPerguntar().catch(()=>{});
+    return r; };
+}
+async function nbPerguntar(){
+  if(!nbExige()||!S.me||$('#nbConfModal')||!$('#modal')?.hidden) return;
+  const k='nxc_nbconf_'+hoje()+'_'+S.me.uid; try{ if(localStorage.getItem(k)) return; }catch(e){ return; }
+  const r=await nbStatus(!S._nbPergOk); S._nbPergOk=true; renderNav();
+  if(r.st!=='APROVADO') return;
+  const d=r.d||{}, loja=lojaNome(S.me.lojaId)||'loja';
+  if(d.confirmadoEm&&isoDate(new Date(d.confirmadoEm))===hoje()&&d.confirmadoUid===S.me.uid){ try{ localStorage.setItem(k,'1'); }catch(e){} return; }
+  openModal(`<div id="nbConfModal"><h2>Confirmação de segurança</h2><p class="muted" style="margin:6px 0 14px">Verificação diária dos notebooks autorizados a vender.</p>
+    <div class="card" style="background:#F8FAFD;display:flex;gap:12px;align-items:center"><div style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:#EEF2FA;color:#1D4ED8">${nbIco()}</div>
+      <div><b>${esc(d.apelido||'Notebook da loja')}</b><div class="small muted">${esc(nbId())} · ${esc(d.so||'')} · ${esc(loja)}</div></div></div>
+    <p style="margin:14px 0 6px"><b>Este notebook está dentro da ${esc(loja)} agora?</b></p>
+    <p class="small muted" style="margin:0">Se ele saiu da loja, foi levado por outra pessoa ou você não reconhece este aparelho, responda "Não" para a NexumCell bloquear as vendas nele.</p>
+    <div class="row mt" style="justify-content:flex-end;gap:8px"><button class="btn red" id="nbNao">Não está na loja</button><button class="btn gold" id="nbSim">Sim, está na loja</button></div></div>`);
+  const fim=()=>{ try{ localStorage.setItem(k,'1'); }catch(e){} closeModal(); };
+  $('#nbSim').onclick=async()=>{ $('#nbSim').disabled=true; let g=null; try{ g=await minhaPosicao(); }catch(e){}
+    const lj=S.lojas.find(l=>l.id===S.me.lojaId), dist=g&&lj&&lj.lat!=null?Math.round(distM(g,lj)):null;
+    await DB.set('dispositivos',nbDocId(),{confirmadoEm:Date.now(),confirmadoPor:S.me.nome,confirmadoUid:S.me.uid,confirmadoDist:dist,confirmacoes:[...(d.confirmacoes||[]).slice(-29),{em:Date.now(),por:S.me.nome,dist}]}).catch(()=>{});
+    await log('Notebook confirmado na loja',nbId(),dist!=null?dist+' m da loja':'sem localização');
+    if(dist!=null&&dist>((+lj?.raio||150)+200)) await DB.add('alertasSeg',{em:Date.now(),tipo:'NOTEBOOK_LONGE',visto:false,lojaId:S.me.lojaId||'',uid:S.me.uid,nome:S.me.nome,det:`${d.apelido||nbId()} confirmado como "na loja" a ${dist} m da ${lj?.nome||'loja'}`}).catch(()=>{});
+    _nbCache=null; fim(); toast('Obrigado. Confirmação registrada.','ok'); };
+  $('#nbNao').onclick=async()=>{ if(!confirm('Confirmar que este notebook NÃO está na loja? As vendas nele serão bloqueadas até o suporte liberar.')) return;
+    await DB.set('dispositivos',nbDocId(),{status:'REVOGADO',motivo:`${S.me.nome} informou em ${fmtDT(Date.now())} que o notebook não está na loja`,revogadoEm:Date.now()}).catch(()=>{});
+    await DB.add('alertasSeg',{em:Date.now(),tipo:'NOTEBOOK_FORA',visto:false,lojaId:S.me.lojaId||'',uid:S.me.uid,nome:S.me.nome,det:`${d.apelido||nbId()}: informado que não está na loja`}).catch(()=>{});
+    await log('Notebook informado fora da loja',nbId(),S.me.nome); _nbCache=null; fim(); toast('Registrado. As vendas neste notebook foram bloqueadas e o suporte foi avisado.','ok'); render(); };
 }
 
 </script>
