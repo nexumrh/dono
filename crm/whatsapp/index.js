@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.5';
+const VERSAO = '1.6';
 import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
@@ -37,9 +37,15 @@ async function enderecoDe(key) {
   const rj = key.remoteJid || '', pn = [key.senderPn, key.remoteJidAlt, key.participantPn].find((x) => /@s\.whatsapp\.net$/.test(x || ''));
   if (!rj.endsWith('@lid')) { const n = so(rj.split('@')[0].split(':')[0]); return { numero: n, jid: n + '@s.whatsapp.net', lid: false }; }
   let tel = pn; if (!tel) try { tel = await sock?.signalRepository?.lidMapping?.getPNForLID?.(rj); } catch (e) { }
-  if (tel && /@s\.whatsapp\.net$/.test(tel)) { const n = so(tel.split('@')[0].split(':')[0]); return { numero: n, jid: n + '@s.whatsapp.net', lid: false, lidJid: rj }; }
+  if (tel && /@s\.whatsapp\.net$/.test(tel)) { const n = so(tel.split('@')[0].split(':')[0]); return { numero: n, jid: rj, lid: false, lidJid: rj, pnJid: n + '@s.whatsapp.net' }; }   // responde no LID: mandar para o telefone gera "Aguardando mensagem"
   return { numero: so(rj.split('@')[0]), jid: rj, lid: true };
 }
+// "Aguardando mensagem" no celular: o WhatsApp pede o reenvio quando a chave de criptografia não bate.
+// Guardamos as mensagens enviadas e entregamos de novo pelo getMessage; o contador de tentativas evita loop.
+const enviadas = new Map();
+function guardar(m) { if (m?.key?.id && m.message) { enviadas.set(m.key.id, m.message); if (enviadas.size > 3000) enviadas.delete(enviadas.keys().next().value); } }
+async function enviarWA(jid, conteudo, opc) { const m = await sock.sendMessage(jid, conteudo, opc); guardar(m); return m; }
+const tentativas = new Map(), retryCache = { get: (k) => tentativas.get(k), set: (k, v) => { tentativas.set(k, v); if (tentativas.size > 5000) tentativas.delete(tentativas.keys().next().value); return true; }, del: (k) => tentativas.delete(k), flushAll: () => tentativas.clear() };
 const MENU = '*NexumCell · Central de Atendimento*\n\nOlá! Seja bem-vindo(a) ao atendimento oficial da NexumCell.\nPara darmos andamento, responda com o *número* da opção desejada:\n\n*PAGAMENTOS*\n*1* – Pagar parcela via PIX\n*4* – Renegociar débitos ou quitar o contrato\n*5* – Liberação temporária do aparelho para pagamento\n\n*CONTRATO*\n*2* – Segunda via do contrato (PDF)\n*6* – Alteração da data de vencimento\n*8* – Acompanhar solicitações e declaração de quitação\n\n*APARELHO*\n*3* – Como pagar e utilizar o aplicativo\n*7* – Comunicar roubo, furto ou perda\n\n*OUTROS ASSUNTOS*\n*9* – Nova compra e programa de indicação\n*10* – Falar com o Suporte\n*11* – Falar com o Financeiro\n*12* – Seja uma loja parceira\n\nRealizou o pagamento por outro meio? Envie a *foto do comprovante* nesta conversa.\nPara retornar a este menu, digite *0*.';
 const MENU_ES = '*NexumCell · Central de Atención*\n\n¡Hola! Bienvenido(a) a la atención oficial de NexumCell.\nPara continuar, responda con el *número* de la opción deseada:\n\n*PAGOS*\n*1* – Pagar cuota por PIX\n*4* – Renegociar deudas o cancelar el contrato\n*5* – Liberación temporal del aparato para pagar\n\n*CONTRATO*\n*2* – Segunda vía del contrato (PDF)\n*6* – Cambio de la fecha de vencimiento\n*8* – Seguimiento de solicitudes y declaración de pago total\n\n*APARATO*\n*3* – Cómo pagar y usar la aplicación\n*7* – Comunicar robo, hurto o pérdida\n\n*OTROS ASUNTOS*\n*9* – Nueva compra y programa de recomendación\n*10* – Hablar con Soporte\n*11* – Hablar con Financiero\n*12* – Sea una tienda asociada\n\n¿Pagó por otro medio? Envíe la *foto del comprobante* en esta conversación.\nPara volver a este menú, escriba *0*.';
 const FILA_OPC = { '10': 'suporte', '11': 'financeiro', '12': 'comercial' };
@@ -181,7 +187,7 @@ async function recebida(m) {
 
 async function enviarTexto(numero, texto, doRobo) {
   if (!sock) throw new Error('WhatsApp desconectado');
-  await sock.sendMessage(await jidDe(numero), { text: await traduz(numero, texto) });
+  await enviarWA(await jidDe(numero), { text: await traduz(numero, texto) });
   if (doRobo) await db.collection('waConversas').doc(so(numero)).collection('msgs').add({ de: 'robo', t: texto, em: Date.now() });
 }
 
@@ -190,21 +196,21 @@ async function enviarItens(numero, itens, por) {
   const conv = db.collection('waConversas').doc(so(numero)).collection('msgs');
   for (const it of itens) {
     if (it.imagem) {
-      try { await sock.sendMessage(await jidDe(numero), { image: { url: it.imagem.url }, caption: await traduz(numero, it.imagem.legenda || '') }); }
-      catch (e) { console.error('imagem', e.message); await sock.sendMessage(await jidDe(numero), { text: (it.imagem.legenda ? it.imagem.legenda + '\n' : '') + it.imagem.url }); }
+      try { await enviarWA(await jidDe(numero), { image: { url: it.imagem.url }, caption: await traduz(numero, it.imagem.legenda || '') }); }
+      catch (e) { console.error('imagem', e.message); await enviarWA(await jidDe(numero), { text: (it.imagem.legenda ? it.imagem.legenda + '\n' : '') + it.imagem.url }); }
       await conv.add({ de: 'robo', t: it.imagem.legenda || '', em: Date.now(), por: por || 'Autoatendimento', arquivo: { nome: it.imagem.url.split('/').pop(), tipo: 'image/png', url: it.imagem.url } });
       await new Promise((r) => setTimeout(r, 1200));
     } else if (it.imagemB64) {
-      try { await sock.sendMessage(await jidDe(numero), { image: Buffer.from(String(it.imagemB64).replace(/^data:[^,]+,/, ''), 'base64'), caption: await traduz(numero, it.legenda || '') }); } catch (e) { console.error('qr', e.message); }
+      try { await enviarWA(await jidDe(numero), { image: Buffer.from(String(it.imagemB64).replace(/^data:[^,]+,/, ''), 'base64'), caption: await traduz(numero, it.legenda || '') }); } catch (e) { console.error('qr', e.message); }
       await conv.add({ de: 'robo', t: it.legenda || '[QR Code PIX]', em: Date.now(), por: por || 'Autoatendimento' });
     } else if (it.pdf) {
-      try { if (it.legenda) await sock.sendMessage(await jidDe(numero), { text: await traduz(numero, it.legenda) });
-        await sock.sendMessage(await jidDe(numero), { document: it.pdf, mimetype: 'application/pdf', fileName: it.nome || 'documento.pdf' });
+      try { if (it.legenda) await enviarWA(await jidDe(numero), { text: await traduz(numero, it.legenda) });
+        await enviarWA(await jidDe(numero), { document: it.pdf, mimetype: 'application/pdf', fileName: it.nome || 'documento.pdf' });
         let arq = null; if (it.pdf.length <= 900000) { const a = await db.collection('crmArquivos').add({ nome: it.nome || 'documento.pdf', tipo: 'application/pdf', data: 'data:application/pdf;base64,' + it.pdf.toString('base64'), em: Date.now(), por: por || 'Autoatendimento', key: 'wa:' + so(numero) }); arq = { nome: it.nome || 'documento.pdf', tipo: 'application/pdf', id: a.id, url: CRM_URL + 'arquivo.html?id=' + a.id }; }
         await conv.add({ de: 'robo', t: it.legenda || it.nome || 'PDF', em: Date.now(), por: por || 'Autoatendimento', ...(arq ? { arquivo: arq } : {}) });
       } catch (e) { console.error('pdf', e.message); }
       await new Promise((r) => setTimeout(r, 900));
-    } else if (it.texto) { await sock.sendMessage(await jidDe(numero), { text: await traduz(numero, it.texto) }); await conv.add({ de: 'robo', t: it.texto, em: Date.now(), por: por || 'Autoatendimento' }); }
+    } else if (it.texto) { await enviarWA(await jidDe(numero), { text: await traduz(numero, it.texto) }); await conv.add({ de: 'robo', t: it.texto, em: Date.now(), por: por || 'Autoatendimento' }); }
   }
 }
 async function autoatender(numero, acao, c, por) {
@@ -220,9 +226,9 @@ async function enviarArquivo(numero, a, texto) {
   if (a.id) { try { const d = (await db.collection('crmArquivos').doc(a.id).get()).data(); const m = String(d?.data || '').match(/^data:([^;]+);base64,(.*)$/); if (m) { tipo = m[1]; buf = Buffer.from(m[2], 'base64'); } } catch (e) { } }
   const fonte = buf || (/\.(png|jpe?g|webp|pdf)(\?|$)/i.test(a.url || '') ? { url: a.url } : null);
   if (!tipo && /\.pdf/i.test(a.url || '')) tipo = 'application/pdf'; if (!tipo && fonte) tipo = 'image/png';
-  if (fonte && /^image\//.test(tipo)) return sock.sendMessage(await jidDe(numero), { image: fonte, caption: texto || '' });
-  if (fonte && /pdf/.test(tipo)) { if (texto) await sock.sendMessage(await jidDe(numero), { text: texto }); return sock.sendMessage(await jidDe(numero), { document: fonte, mimetype: 'application/pdf', fileName: a.nome || 'documento.pdf' }); }
-  return sock.sendMessage(await jidDe(numero), { text: (texto ? texto + '\n' : '') + `${a.nome || 'Arquivo'}: ${a.url}` });
+  if (fonte && /^image\//.test(tipo)) return enviarWA(await jidDe(numero), { image: fonte, caption: texto || '' });
+  if (fonte && /pdf/.test(tipo)) { if (texto) await enviarWA(await jidDe(numero), { text: texto }); return enviarWA(await jidDe(numero), { document: fonte, mimetype: 'application/pdf', fileName: a.nome || 'documento.pdf' }); }
+  return enviarWA(await jidDe(numero), { text: (texto ? texto + '\n' : '') + `${a.nome || 'Arquivo'}: ${a.url}` });
 }
 
 // fila de saída gravada pelo CRM: uma de cada vez; mensagens em massa respeitam o horário (naoAntes) e um intervalo entre elas
@@ -253,7 +259,7 @@ function ouvirSaida() {
 async function conectar() {
   const { state, saveCreds } = await useMultiFileAuthState(path.join(DIR, 'sessao'));
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-  sock = makeWASocket({ auth: state, version, logger: pino({ level: 'silent' }), printQRInTerminal: false, browser: ['NexumCell CRM', 'Chrome', VERSAO] });
+  sock = makeWASocket({ auth: state, version, logger: pino({ level: 'silent' }), printQRInTerminal: false, browser: ['NexumCell CRM', 'Chrome', VERSAO], msgRetryCounterCache: retryCache, getMessage: async (k) => enviadas.get(k.id) || undefined, markOnlineOnConnect: false, syncFullHistory: false });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) { await qrDoc.set({ qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }), em: Date.now() }); await status({ status: 'qr' }); console.log('QR code novo: leia pelo CRM → WhatsApp'); }

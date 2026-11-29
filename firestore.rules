@@ -50,7 +50,10 @@ service cloud.firestore {
                     // o gerente só ativa/desativa vendedor da loja dele, e não mexe em quem o Dono bloqueou
                     || (hasRole(['GERENTE']) && resource.data.role == 'VENDEDOR' && resource.data.lojaId == me().lojaId
                         && resource.data.get('bloqueadoPeloDono', false) != true
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo']));
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo']))
+                    // suporte desativa e reativa gerente e vendedor (e marca a loja desativada no cadastro de cada um)
+                    || (hasRole(['SUPORTE']) && resource.data.role in ['GERENTE', 'VENDEDOR']
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo', 'bloqueadoPeloSuporte', 'bloqueadoPeloDono', 'motivoBloqueio', 'bloqueadoEm', 'bloqueadoPor', 'desbloqueadoEm', 'desbloqueadoPor', 'lojaBloqueada', 'lojaNome']));
       allow delete: if hasRole(['DONO']);
     }
 
@@ -65,6 +68,8 @@ service cloud.firestore {
     match /lojas/{id} {
       allow read: if staff();
       allow write: if hasRole(['DONO']);
+      // suporte desativa e reativa a loja
+      allow update: if hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bloqueada', 'motivoBloqueio', 'bloqueadaEm', 'bloqueadaPor', 'desbloqueadaEm', 'desbloqueadaPor']);
     }
 
     // ---------- Comunicados da Nexum para as lojas (dono publica; toda a equipe lê) ----------

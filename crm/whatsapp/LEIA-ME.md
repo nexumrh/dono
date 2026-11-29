@@ -27,9 +27,10 @@ Programa que liga o WhatsApp da NexumCell ao **CRM NexumCell**. Ele precisa fica
 - A IA do CRM (resposta automática) também manda esses itens sozinha quando o cliente pede.
 - Envia o que a equipe escreve no CRM, inclusive fotos e PDFs como arquivo de verdade.
 
-## Atualizar para a versão 1.5
+## Atualizar para a versão 1.6
 Feche a janela do programa, troque os arquivos **index.js**, **autoatendimento.js**, **pdf.js** e **package.json** desta pasta e abra o
-**iniciar.bat** de novo. Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.5".
+**iniciar.bat** de novo. Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.6".
+- 1.6: corrige o "Aguardando mensagem" no celular do cliente (reenvio automático quando o WhatsApp pede e resposta sempre pelo mesmo endereço da conversa).
 - 1.5: pede CPF e data de nascimento antes de atender; contrato, extrato de parcelas e quitação vão como PDF; parcela vai com QR Code e código PIX (sem link); guias com imagens para instalar a trava e fazer a venda (enviados pelo CRM).
 - 1.4: mensagens do robô reescritas em tom profissional (menu por assunto, avisos e confirmações).
 - 1.3: responde também os clientes com número oculto pelo WhatsApp (código LID); antes a resposta aparecia no CRM mas não chegava.

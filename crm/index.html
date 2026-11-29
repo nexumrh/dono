@@ -995,7 +995,12 @@ document.addEventListener('click', async e => {
     const dados = a === 'travar' ? { modo: 'TRAVAR', liberadoAte: 0 } : a === 'liberar' ? { modo: 'AUTO', liberadoAte: Date.now() + h2 * 3600e3 } : { modo: 'AUTO', liberadoAte: 0 };
     try { await DB.set('aparelhos', tk, { ...dados, modoPor: C.me.nome, modoMotivo: motivo + ' (CRM)', modoEm: Date.now() });
       await DB.add('logs', { em: Date.now(), uid: C.me.uid, nome: C.me.nome, role: C.me.role, acao: a === 'travar' ? 'Travou o aparelho (CRM)' : a === 'liberar' ? `Liberou ${h2} h (CRM)` : 'Aparelho no automático (CRM)', alvo: 'contrato ' + v.numero, detalhe: motivo }).catch(() => { });
-      toast(a === 'travar' ? 'Aparelho travado. Ele bloqueia na próxima conexão.' : a === 'liberar' ? `Liberado por ${h2} h.` : 'Aparelho voltou ao automático.'); } catch (er) { toast('Não foi possível: ' + (er.code || er.message), true); } return; }
+      toast(a === 'travar' ? 'Aparelho travado. Ele bloqueia na próxima conexão.' : a === 'liberar' ? `Liberado por ${h2} h.` : 'Aparelho voltou ao automático.');
+      // o cliente recebe o aviso no WhatsApp
+      const pn = String(v.clienteNome || '').split(' ')[0], apn = [v.aparelho?.marca, v.aparelho?.modelo].filter(Boolean).join(' ') || 'aparelho';
+      if (a === 'travar') mandarAoCliente(v, `*NexumCell · Aviso de bloqueio*\n\nOlá, ${pn}. O seu ${apn} (contrato nº ${v.numero}) foi bloqueado em razão de parcela em atraso, conforme a cláusula 5 do contrato.\n\nPara liberar, regularize o pagamento: responda *1* para receber o código PIX. Após o pagamento, a liberação é automática em até 1 minuto.\n\nAs chamadas de emergência continuam disponíveis.`).catch(() => { });
+      else if (a === 'liberar') mandarAoCliente(v, `*NexumCell · Aparelho liberado*\n\nOlá, ${pn}. O seu ${apn} (contrato nº ${v.numero}) foi liberado por *${h2} horas*.\n\nPara evitar um novo bloqueio, regularize a parcela em aberto: responda *1* para receber o código PIX.`).catch(() => { });
+    } catch (er) { toast('Não foi possível: ' + (er.code || er.message), true); } return; }
 }, true);
 
 /* ---------- ações na ficha do cliente (aparelho e cobrança) ---------- */
@@ -2427,7 +2432,7 @@ const podeTrava = () => dono() || ['SUPORTE', 'FINANCEIRO'].includes(C.me?.role)
 async function contratosDaConversa(i) {
   const r = i.raw, q = i.canal === 'portal' ? (r.contrato?.vendaId ? { vendaId: r.contrato.vendaId } : r.contrato?.aparelhoToken ? { token: r.contrato.aparelhoToken } : null)
     : i.canal === 'app' || i.canal === 'liberacao' ? { token: i.token || r.token || i.id } : i.canal === 'pedido' ? { vendaId: r.vendaId, token: r.token }
-    : i.canal === 'wa' ? { tel: i.tel } : r.cpf ? { cpf: r.cpf } : i.tel ? { tel: i.tel } : null;
+    : i.canal === 'wa' ? (r.cpf ? { cpf: r.cpf } : { tel: i.tel }) : r.cpf ? { cpf: r.cpf } : i.tel ? { tel: i.tel } : null;
   const extra = i._trvBusca; if (!q && !extra) return [];
   const vs = extra ? extra : ((await acharCliente(q).catch(() => ({ vs: [] }))).vs || []);
   return vs.filter(v => v.aparelhoToken && ['ATIVA', 'QUITADA', 'RETOMADA'].includes(v.status)).slice(0, 4);
@@ -3038,7 +3043,7 @@ async function segundaViaContrato(i, v) {
 /* ===================== CRM v13 (nov/2026): envios rápidos ao cliente e à equipe da loja =====================
    PIX da parcela (QR + código + extrato em PDF), contrato em PDF, portal do cliente, guias com imagens
    (pagar, instalar a trava, fazer a venda). No WhatsApp sai pelo programa; no portal e no app, como mensagem com anexo. */
-Object.assign(ICN, { env: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>', chat: '<path d="M4 5h16v11H8l-4 3z"/>' });
+Object.assign(ICN, { env: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>', chat: '<path d="M4 5h16v11H8l-4 3z"/>', check: '<path d="M20 6 9 17l-5-5"/>' });
 const GUIAS_EQ = 'https://nexumrh.github.io/dono/treino/guias/';
 const GUIA_EQ = { guiaTrava: ['Como instalar a trava', ['Instalação pelo QR code', 'Se o QR code não funcionar', 'Instalar pelo computador', 'Trava confirmada', 'Confira e entregue'], 'trava'],
   guiaVenda: ['Como fazer a venda', ['Os 8 passos da venda', 'Biometria facial', 'Contato e renda', 'Proposta aprovada', 'Escolha do aparelho', 'Contrato', 'Entrada', 'Concluir a venda'], 'venda'] };
@@ -3160,6 +3165,38 @@ async function crmLinkAssinatura(v) {
       <div class="row" style="gap:8px;margin-bottom:12px"><button class="btn sm" id="laAb">${I('chat')}Abrir a conversa</button></div><div class="loc-box">${locTimeline(logs.sort((a, b) => (b.em || 0) - (a.em || 0)))}</div>`;
     $('#laAb').onclick = () => abrir(i.key); return; }
   return _la(r);
+}; }
+
+/* ===================== CRM v15 (nov/2026): suporte bloqueia e desbloqueia loja, gerente e vendedor =====================
+   Quem foi bloqueado vê, ao entrar no portal: "Esta loja foi desativada / Seu acesso foi desativado. Fale com o gerente ou com o suporte." */
+const podeBloq = () => dono() || C.papel === 'suporte';
+async function crmBloqLoja(l, bloquear) {
+  const motivo = bloquear ? (prompt(`Desativar a loja ${l.nome}? O gerente e todos os vendedores perdem o acesso na hora.\n\nMotivo:`) || '').trim() : '';
+  if (bloquear && !motivo) return; if (!bloquear && !confirm(`Reativar a loja ${l.nome}?`)) return;
+  const agora = Date.now(), us = await DB.list('users', [['lojaId', '==', l.id]]).catch(() => []);
+  try {
+    await DB.set('lojas', l.id, bloquear ? { bloqueada: true, motivoBloqueio: motivo, bloqueadaEm: agora, bloqueadaPor: C.me.nome } : { bloqueada: false, motivoBloqueio: '', desbloqueadaEm: agora, desbloqueadaPor: C.me.nome });
+    for (const u of us.filter(u => ['GERENTE', 'VENDEDOR'].includes(u.role))) await DB.set('users', u.id, bloquear ? { lojaBloqueada: true, motivoBloqueio: motivo, lojaNome: l.nome } : { lojaBloqueada: false, ...(u.bloqueadoPeloDono || u.bloqueadoPeloSuporte ? {} : { motivoBloqueio: '' }) }).catch(e => console.warn('user', e.message));
+    await DB.add('logs', { em: agora, uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: bloquear ? 'Loja desativada (CRM)' : 'Loja reativada (CRM)', alvo: l.id, detalhe: `${l.nome}${motivo ? ': ' + motivo : ''}` });
+    Object.assign(l, { bloqueada: bloquear }); toast(bloquear ? `${l.nome} desativada. ${us.length} pessoa(s) sem acesso.` : `${l.nome} reativada.`); locAbrir(LOC.sel);
+  } catch (e) { toast('Não foi possível: ' + (e.code || e.message), 'err'); }
+}
+async function crmBloqPessoa(u, bloquear) {
+  const motivo = bloquear ? (prompt(`Desativar o acesso de ${u.nome}?\n\nMotivo:`) || '').trim() : ''; if (bloquear && !motivo) return; if (!bloquear && !confirm(`Reativar o acesso de ${u.nome}?`)) return;
+  const agora = Date.now();
+  try {
+    await DB.set('users', u.id, bloquear ? { ativo: false, bloqueadoPeloSuporte: true, motivoBloqueio: motivo, bloqueadoEm: agora, bloqueadoPor: C.me.nome } : { ativo: true, bloqueadoPeloSuporte: false, bloqueadoPeloDono: false, motivoBloqueio: '', desbloqueadoEm: agora, desbloqueadoPor: C.me.nome });
+    await DB.add('logs', { em: agora, uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: bloquear ? `${u.role === 'GERENTE' ? 'Gerente' : 'Vendedor'} desativado (CRM)` : `${u.role === 'GERENTE' ? 'Gerente' : 'Vendedor'} reativado (CRM)`, alvo: u.id, detalhe: `${u.nome}${motivo ? ': ' + motivo : ''}` });
+    Object.assign(u, { ativo: !bloquear }); toast(bloquear ? `${u.nome} sem acesso.` : `${u.nome} com acesso liberado.`); locAbrir(LOC.sel);
+  } catch (e) { toast('Não foi possível: ' + (e.code || e.message), 'err'); }
+}
+{ const _la2 = locAbrir; locAbrir = async function (r) {
+  const x = await _la2(r); const el = $('#locD'); if (!el || !r || !podeBloq() || !['loja', 'pessoa'].includes(r.k)) return x;
+  const o = r.o, row = el.querySelector('.row'); if (!row || el.querySelector('#lbB')) return x;
+  const bloq = r.k === 'loja' ? !!o.bloqueada : o.ativo === false;
+  row.insertAdjacentHTML('beforeend', `<button class="btn sm" id="lbB" style="${bloq ? '' : 'background:#B91C1C;border-color:#B91C1C'}">${I(bloq ? 'check' : 'x')}${r.k === 'loja' ? (bloq ? 'Reativar loja' : 'Desativar loja') : (bloq ? 'Reativar acesso' : 'Desativar acesso')}</button>${bloq ? `<span class="hint" style="align-self:center;color:#B91C1C">${r.k === 'loja' ? 'Loja desativada' : 'Acesso desativado'}${o.motivoBloqueio ? ' · ' + esc(o.motivoBloqueio) : ''}</span>` : ''}`);
+  $('#lbB').onclick = () => r.k === 'loja' ? crmBloqLoja(o, !bloq) : crmBloqPessoa(o, !bloq);
+  return x;
 }; }
 
 /* ---------- início ---------- */

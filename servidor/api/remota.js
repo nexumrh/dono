@@ -24,7 +24,7 @@ export default async function handler(req, res) {
   try {
     const b = req.body || {};
     const { id, v } = await acharVenda(b.token);
-    if (b.acao === 'ver') return res.status(200).json({ numero: v.numero, nome: v.clienteNome || '', loja: v.lojaNome || '', vendedor: v.vendedorNome || '', status: v.status, enviado: v.status !== 'REMOTA' });
+    if (b.acao === 'ver') return res.status(200).json({ numero: v.numero, nome: v.clienteNome || '', loja: v.lojaNome || '', vendedor: v.vendedorNome || '', status: v.status, enviado: v.status !== 'REMOTA', ...(['APROVADA', 'AGUARDANDO_ENTRADA', 'INSTALANDO', 'ATIVA'].includes(v.status) ? { aprovado: { limite: v.analise?.contraproposta?.limite || v.analise?.limite || null, entradaPct: v.analise?.contraproposta?.entradaPct || null } } : {}), ...(v.status === 'REPROVADA' ? { reprovado: true } : {}) });
     if (b.acao === 'enviar') {
       if (v.status !== 'REMOTA') throw erro('Esta proposta já foi enviada. Aguarde o contato da loja.', 409);
       const d = b.dados || {}, cpf = dig(d.cpf);
