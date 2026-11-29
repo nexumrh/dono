@@ -253,6 +253,10 @@ service cloud.firestore {
                         && !(resource.data.status == 'ANALISE' && request.resource.data.status != 'ANALISE' && request.resource.data.status != 'CANCELADA'))
                     // suporte só registra as confirmações por WhatsApp
                     || (hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmacaoDados', 'confirmacaoEntrada']))
+                    // suporte cancela a venda com problema (pelo protocolo no CRM) e reenvia o link de assinatura do contrato
+                    || (hasRole(['SUPORTE']) && resource.data.status != 'CANCELADA' && request.resource.data.status == 'CANCELADA'
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))
+                    || (hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assinaturaPendente']))
                     // vendedor: escolher aparelho (preço do catálogo, entrada mínima)
                     || (minhaVenda() && resource.data.status == 'APROVADA' && request.resource.data.status == 'APROVADA'
                         && semMexer(['analise', 'cliente', 'clienteCpf', 'vendedorUid', 'lojaId', 'vip'])
@@ -455,6 +459,8 @@ service cloud.firestore {
                   || (hasRole(['GERENTE']) && resource.data.get('lojaDestino', '') == me().lojaId);
       allow create: if hasRole(['DONO']) || (hasRole(['GERENTE']) && request.resource.data.lojaId == me().lojaId);
       allow update: if hasRole(['DONO', 'FINANCEIRO'])
+                    // suporte: venda cancelada pelo CRM devolve o aparelho ao estoque
+                    || (hasRole(['SUPORTE']) && request.resource.data.status == 'DISPONIVEL' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'vendaId', 'vendidoEm', 'obs', 'atualizadoEm']))
                     || (hasRole(['GERENTE']) && resource.data.lojaId == me().lojaId && request.resource.data.lojaId == me().lojaId)
                     // transferência: o gerente da loja de destino confirma o recebimento
                     || (hasRole(['GERENTE']) && resource.data.status == 'EM_TRANSITO' && resource.data.lojaDestino == me().lojaId && request.resource.data.lojaId == me().lojaId)

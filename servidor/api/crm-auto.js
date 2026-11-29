@@ -90,7 +90,7 @@ export async function crmIaAutomatica() {
     const ver = parseFloat(st.versao || '0'), autoOk = ver >= 1.1; // programa novo sabe montar link, contrato, guia e acordo (1.2: o resto)
     const NOVAS = ['vencimento', 'roubo', 'pedidos', 'comprar'];
     for (const s of wa.slice(0, 25)) {
-      const c = s.data(); if ((c.iaHumano && (c.iaUltimaEm || 0) > agora - 864e5) || c.aguardandoMenu || c.fim || (c.atualizadoEm || 0) > agora - espera) continue;
+      const c = s.data(); if ((c.iaHumano && (c.iaUltimaEm || 0) > agora - 864e5) || c.aguardandoMenu || c.aguardandoId || (!c.verificadoEm && !c.naoCliente) || c.fim || (c.atualizadoEm || 0) > agora - espera) continue;   // o robô identifica (CPF + nascimento) antes; a IA só entra depois
       const msgs = (await s.ref.collection('msgs').get()).docs.map((d) => d.data()).sort((a, b) => a.em - b.em), ult = msgs[msgs.length - 1];
       if (!ult || ult.de !== 'cliente' || ult.em > agora - espera || seguidasIA(msgs, (m) => m.de === 'cliente') >= MAX_SEGUIDAS) continue;
       try {
