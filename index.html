@@ -13028,6 +13028,16 @@ if(QS_ROSTO){
   }catch(e){ console.warn('análise origem',e); }
   return x; }; }
 
+/* ======================= CENTRAL DE GUIAS no menu de todos os portais (nov/2026) ======================= */
+const URL_GUIAS='https://nexumrh.github.io/guia/';
+Object.assign(ACT,{ abrirGuias:()=>window.open(URL_GUIAS,'_blank','noopener') });
+{ const _rng=renderNav; renderNav=async function(...a){ const r=await _rng.apply(this,a);
+  try{ const nav=document.getElementById('nav'); if(nav&&!nav.querySelector('[data-act="abrirGuias"]')&&!document.body.classList.contains('vs-celular')){
+    const b=document.createElement('button'); b.dataset.act='abrirGuias'; b.title='Guia do Vendedor, Resolve Rápido, perguntas frequentes e códigos de erro';
+    b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20v5H6.5A2.5 2.5 0 0 1 4 19.5z"/></svg><span>Central de guias</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;margin-left:auto;opacity:.6"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+    const m=nav.querySelector('[data-act="abrirMetasApp"]'); m?m.after(b):nav.prepend(b); } }catch(e){}
+  return r; }; }
+
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>

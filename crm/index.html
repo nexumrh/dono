@@ -3199,6 +3199,9 @@ async function crmBloqPessoa(u, bloquear) {
   return x;
 }; }
 
+/* Central de guias: links prontos para mandar à loja */
+{ const G = 'https://nexumrh.github.io/guia/'; [['Central de guias', G], ['Guia do Vendedor', G + 'guia-do-vendedor.html'], ['Resolve Rápido', G + 'resolve-rapido.html'], ['Perguntas frequentes', G + 'faq.html'], ['Códigos de erro', G + 'codigos.html'],
+  ['Guia: instalar a trava', G + 'guia-do-vendedor.html#trava'], ['Guia: passo a passo da venda', G + 'guia-do-vendedor.html#venda'], ['Resolve: pagou e continua bloqueado', G + 'resolve-rapido.html#pagou']].forEach(l => { if (!LINKS_PADRAO.some(x => x[0] === l[0])) LINKS_PADRAO.unshift(l); }); }
 /* ---------- início ---------- */
 (async () => {
   if (!CFG.apiKey) { $('#root').innerHTML = '<div class="vazio">Configuração do Firebase não encontrada (nexumcell-config.js).</div>'; return; }

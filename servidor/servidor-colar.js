@@ -1226,6 +1226,7 @@ async function decidir(p, vit, cfg) {
       return { status: "PRE_APROVADO", resposta: `Pr\xE9-aprovado! ${p.aparelho}: entrada de ${brl(ent)} + ${n}x de ${brl(parcela)}.${(p.entrada || 0) < entMin ? ` (A entrada m\xEDnima \xE9 ${brl(entMin)}.)` : ""}${quitou ? " Obrigado por voltar!" : ""} Agende abaixo e traga RG ou CNH.`, auto: { parcela, entrada: ent, n, limite: limite2, parcelaMax } };
   }
   const maisBarato = Math.min(...(vit.aparelhos || []).map((a) => +a.preco).filter((x) => x > 0), Infinity);
+  if (limite2 >= minLim && limite2 >= (isFinite(maisBarato) ? maisBarato : 0)) limite2 = Math.round(Math.min(Number(cfg.limiteAprovMax) || 4e3, Math.max(Number(cfg.limiteAprovMin) || 1700, limite2)) / 50) * 50;
   if (limite2 >= minLim && limite2 >= (isFinite(maisBarato) ? maisBarato : 0)) return { status: "PRE_APROVADO", resposta: `Pr\xE9-aprovado para celulares de at\xE9 ${brl(limite2)}${ap ? ` (o ${p.aparelho} passou do seu limite)` : ""}, com entrada a partir de ${entPct}% e parcelas de at\xE9 ${brl(parcelaMax)}. Agende abaixo e escolha o aparelho na loja.`, auto: { limite: limite2, parcelaMax, n } };
   return { status: "RECUSADA", resposta: "Com a renda informada n\xE3o conseguimos aprovar online agora. Se tiver uma entrada maior, passe na loja para conversar.", auto: { limite: limite2, parcelaMax } };
 }
@@ -2806,8 +2807,11 @@ var MOTOR_PADRAO = {
   entOuroPct: 20,
   entPrataPct: 20,
   entBronzePct: 35,
-  entRiscoPct: 50
+  entRiscoPct: 50,
   // entrada mínima sugerida por faixa de risco
+  limiteAprovMin: 1700,
+  limiteAprovMax: 4e3
+  // faixa do limite pré-aprovado quando o sistema aprova
 };
 function entradaDaFaixa(R, faixa) {
   const m = { Ouro: R.entOuroPct, Prata: R.entPrataPct, Bronze: R.entBronzePct, Risco: R.entRiscoPct };
@@ -3000,6 +3004,7 @@ async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
   }
   const entradaMin = entradaDaFaixa(R, N.faixa);
   const resultado2 = reprova.length ? "REPROVAR" : manual.length ? "MANUAL" : "APROVAR";
+  if (resultado2 === "APROVAR") limite2 = Math.round(Math.min(Number(R.limiteAprovMax) || 4e3, Math.max(Number(R.limiteAprovMin) || 1700, limite2 || 0)) / 50) * 50;
   const parecer = { resultado: resultado2, modo: R.modo, score: N.score, faixa: N.faixa, limite: limite2, entradaMin, parcelaMax, comprometimentoMax: comprMax, reprova, manual, ok: [...ok, ...N.motivos], alertas, em: Date.now() };
   const upd = { motor: parecer, ...alertas.length ? { alertasFraude: alertas } : {}, ...serasa ? { serasa } : {} };
   if (R.modo === "automatico" && resultado2 !== "MANUAL") {
@@ -5259,7 +5264,7 @@ async function handler22(req, res) {
   try {
     const b = req.body || {};
     const { id, v } = await acharVenda(b.token);
-    if (b.acao === "ver") return res.status(200).json({ numero: v.numero, nome: v.clienteNome || "", loja: v.lojaNome || "", vendedor: v.vendedorNome || "", status: v.status, enviado: v.status !== "REMOTA" });
+    if (b.acao === "ver") return res.status(200).json({ numero: v.numero, nome: v.clienteNome || "", loja: v.lojaNome || "", vendedor: v.vendedorNome || "", status: v.status, enviado: v.status !== "REMOTA", ...["APROVADA", "AGUARDANDO_ENTRADA", "INSTALANDO", "ATIVA"].includes(v.status) ? { aprovado: { limite: v.analise?.contraproposta?.limite || v.analise?.limite || null, entradaPct: v.analise?.contraproposta?.entradaPct || null } } : {}, ...v.status === "REPROVADA" ? { reprovado: true } : {} });
     if (b.acao === "enviar") {
       if (v.status !== "REMOTA") throw erro9("Esta proposta j\xE1 foi enviada. Aguarde o contato da loja.", 409);
       const d = b.dados || {}, cpf = dig3(d.cpf);
