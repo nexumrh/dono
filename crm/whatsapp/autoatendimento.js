@@ -11,6 +11,7 @@
 //   liberar  · celular travado: libera 20 minutos para pagar (até 2 vezes por parcela)
 // Usado pelo menu do robô, por palavras-chave e pela fila waSaida ({auto:'pagar'|...}) que a IA e o CRM gravam.
 
+import { pdfDoHtml, pdfExtrato, pdfQuitacao } from './pdf.js';
 const so = (s) => String(s || '').replace(/\D/g, '');
 const r2 = (n) => Math.round(n * 100) / 100;
 const brl = (n) => 'R$ ' + (Number(n) || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -30,6 +31,26 @@ export const GUIA = [
   ['Consulte a seção Faturas', 'Em Faturas você acompanha os valores em aberto, baixa os recibos e pode solicitar acordo para parcelas em atraso.'],
 ].map(([t, s], i) => ({ url: URL_CLIENTE + `ajuda/pagar-${i + 1}.png`, legenda: `*Passo ${i + 1} de 6 · ${t}*\n${s}` }));
 
+// guias com imagens para a equipe das lojas (enviados pelo CRM): instalar a trava e fazer a venda
+const GUIAS_URL = 'https://nexumrh.github.io/dono/treino/guias/';
+export const GUIA_TRAVA = [
+  ["trava-1.jpg", "instalação da trava", "No último passo, instale a trava. Restaure o aparelho de fábrica, toque seis vezes na primeira tela de boas-vindas, conecte no Wi-Fi e leia este QR code. O aparelho baixa e instala o app NexumCell sozinho."],
+  ["trava-2.jpg", "Se o QR não funcionar", "Se o QR code não funcionar no aparelho, use Instalar pelo computador, com o cabo USB. Existe um módulo só sobre isso no treinamento. Nunca entregue o aparelho sem a trava."],
+  ["trava-3.jpg", "3. Baixe o instalador", "No computador, na etapa da trava, abra Instalar pelo computador e toque em Baixar instalador para o computador. O arquivo serve só para aquela venda. Dê dois cliques nele. Se o Windows avisar, clique em Mais informações e em Executar assim mesmo."],
+  ["trava-4.jpg", "Trava confirmada", "Quando o aparelho confirma a trava, esta caixa fica verde: trava instalada e confirmada. Só agora a venda está concluída e você pode entregar o aparelho ao cliente."],
+  ["trava-5.jpg", "6. Confira e entregue", "Tire o cabo, conecte o celular no Wi-Fi e abra o app NexumCell uma vez. Espere a tela da venda ficar verde. Por fim, desligue a depuração USB e entregue o aparelho."]
+].map(([f, t, s], i, a) => ({ url: GUIAS_URL + f, legenda: `*Como instalar a trava · passo ${i + 1} de ${a.length}*\n*${t}*\n${s}` }));
+export const GUIA_VENDA = [
+  ["venda-1.jpg", "Os 8 passos da venda", "Toda venda tem oito passos, que aparecem no alto da tela: documento, biometria, contato, análise, aparelho, contrato, entrada e trava. O sistema só deixa avançar quando o passo atual está completo, e nenhum passo pode ser pulado."],
+  ["venda-2.jpg", "Etapa 2: biometria facial", "No passo dois é feita a biometria. Peça ao cliente para tirar óculos escuros e boné e ficar num lugar iluminado. O rosto precisa ficar dentro do oval."],
+  ["venda-3.jpg", "Etapa 3: contato", "No passo três, cadastre dois telefones do próprio cliente, diferentes entre si. Nunca coloque o seu telefone, de outro vendedor ou de alguém da equipe: o sistema bloqueia e isso é tratado como fraude. A equipe vai confirmar os dados pelo WhatsApp em até três dias."],
+  ["venda-4.jpg", "Proposta aprovada", "Quando aprovada, aparece o valor que o cliente pode financiar. Toque em Vamos escolher o aparelho para seguir. Se for reprovada, explique com educação e informe que ele pode tentar de novo depois de trinta dias."],
+  ["venda-5.jpg", "Etapa 5: escolha do aparelho", "No passo cinco, escolha a marca e o modelo. Só aparecem os aparelhos que estão no estoque da sua loja, com a quantidade disponível de cada memória."],
+  ["venda-6.jpg", "Etapa 6: contrato", "No passo seis aparece o contrato completo. Leia com o cliente os pontos principais: valor, parcelas, juros, e a cláusula do bloqueio do aparelho em caso de atraso. Nunca prometa nada que não esteja no contrato."],
+  ["venda-7.jpg", "Etapa 7: entrada", "No passo sete, receba a entrada. Informe o valor, a forma de pagamento e o comprovante. O aparelho só sai da loja com a entrada paga. Se vender chip ou plano junto, registre aqui também. Marque a confirmação e toque em Confirmar entrada e instalar a trava."],
+  ["venda-8.jpg", "Concluir a venda", "Toque em Concluir venda. Antes de o cliente ir embora, mostre o app NexumCell no celular dele: lá ele vê as faturas, paga por PIX, baixa o contrato e fala com o suporte."]
+].map(([f, t, s], i, a) => ({ url: GUIAS_URL + f, legenda: `*Como fazer a venda · passo ${i + 1} de ${a.length}*\n*${t}*\n${s}` }));
+
 export function valorHoje(p, ap) {
   const d = dias(p.venc, hoje());
   if (d < 0) return r2(p.valor * (1 - (+ap.descontoPct || 0) / 100));
@@ -48,6 +69,25 @@ export function quitacao(ap) {
 }
 const linkQuitacao = (tk) => URL_CLIENTE + '?quitacao=' + encodeURIComponent(tk) + '&pdf=1';
 const encerrado = (ap) => ap.quitado || ['QUITADO', 'CANCELADO', 'CANCELADA', 'REPROVADA'].includes(ap.status);
+
+// PIX copia e cola + QR Code da parcela, gerado pelo servidor (o mesmo do app do cliente)
+let _serv = null;
+async function servidor(db) { if (_serv !== null) return _serv; try { _serv = String((await db.collection('publico').doc('vitrine').get()).data()?.servidor || '').replace(/\/$/, ''); } catch (e) { _serv = ''; } return _serv; }
+export async function pixParcela(db, tk, n) {
+  const sv = await servidor(db); if (!sv.startsWith('https://')) return null;
+  try { const r = await fetch(sv + '/api/pix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tk, n }) }); const j = await r.json(); return r.ok && j.copiaECola ? j : null; } catch (e) { return null; }
+}
+async function itensPix(db, c) {
+  const h = hoje(), ab = (c.ap.parcelas || []).filter((p) => !p.pago).sort((a, b) => a.venc.localeCompare(b.venc)); if (!ab.length) return [];
+  const p = ab[0], pix = await pixParcela(db, c.tk, p.n), out = [];
+  if (pix) {
+    if (pix.qrBase64) out.push({ imagemB64: pix.qrBase64, legenda: `*PIX · parcela ${p.n} · contrato nº ${c.ap.vendaNumero}*\nValor: *${brl(pix.valor ?? valorHoje(p, c.ap))}*\nLeia o QR Code no aplicativo do seu banco ou use o código *Pix Copia e Cola* da próxima mensagem.` });
+    else out.push({ texto: `*PIX · parcela ${p.n} · contrato nº ${c.ap.vendaNumero}*\nValor: *${brl(pix.valor ?? valorHoje(p, c.ap))}*\nCopie o código da próxima mensagem e cole em *Pix Copia e Cola* no aplicativo do seu banco.` });
+    out.push({ texto: pix.copiaECola });
+  } else out.push({ texto: `Para pagar a parcela ${p.n} via PIX, acesse o pagamento seguro:\n${linkPagar(c.tk)}` });
+  if (ab.filter((x) => x.venc < h).length > 1) out.push({ texto: 'Após confirmar este pagamento, responda *1* para receber o PIX da próxima parcela em atraso.' });
+  return out;
+}
 
 // contratos do cliente: pelo CPF da conversa ou pelo número de WhatsApp cadastrado
 export async function contratosDe(db, numero, cpf) {
@@ -74,7 +114,6 @@ function textoPagar(c) {
   const linhas = [`*Contrato nº ${ap.vendaNumero}* · ${nomeAp(c)}`];
   if (atr.length) linhas.push(`Parcelas em atraso: *${atr.length}*\nValor atualizado para hoje: *${brl(atr.reduce((s, p) => s + valorHoje(p, ap), 0))}* (com multa e juros)`);
   else linhas.push(`Próxima parcela: *${ab[0].n}ª de ${ab.length + (ap.parcelas || []).filter((p) => p.pago).length}*\nValor: *${brl(valorHoje(ab[0], ap))}*${ab[0].venc > h && +ap.descontoPct ? ` (já com ${+ap.descontoPct}% de desconto por antecipação)` : ''}\nVencimento: *${ab[0].venc === h ? 'hoje' : fmtD(ab[0].venc)}*`);
-  linhas.push(`\nPara pagar via PIX, acesse o link seguro abaixo:\n${linkPagar(c.tk)}`);
   return linhas.join('\n');
 }
 
@@ -83,19 +122,35 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
   const { cpf: cpfAchado, lista } = await contratosDe(db, numero, cpf);
   const msgs = [], estado = cpfAchado && !cpf ? { cpf: cpfAchado, cliente: true } : {};
   const ativos = lista.filter((c) => !encerrado(c.ap)), h = hoje();
+  if (acao === 'guiaTrava' || acao === 'guiaVenda') {
+    const g = acao === 'guiaTrava' ? GUIA_TRAVA : GUIA_VENDA;
+    msgs.push({ texto: acao === 'guiaTrava' ? '*NexumCell · Guia de instalação da trava*\nSiga o passo a passo abaixo. Em caso de dúvida, responda esta mensagem.' : '*NexumCell · Guia da venda*\nConfira abaixo as etapas da venda no portal. Em caso de dúvida, responda esta mensagem.' });
+    g.forEach((x) => msgs.push({ imagem: x }));
+    return { msgs, estado: {} };
+  }
+  if (acao === 'portal') {
+    const c = ativos[0] || lista[0];
+    msgs.push({ texto: `*Aplicativo NexumCell*\nNo aplicativo você acompanha as parcelas, paga via PIX, baixa recibos e o contrato:\n${c ? URL_CLIENTE + '?pagar=' + encodeURIComponent(c.tk) : URL_CLIENTE}\n\nPara entrar, use o CPF, a data de nascimento e os 4 últimos dígitos do celular cadastrado. No Android, toque em *Instalar* ou *Adicionar à tela inicial*.` });
+    return { msgs, estado };
+  }
   if (acao === 'guia') {
     msgs.push({ texto: '*Guia de pagamento e uso do aplicativo NexumCell*\nConfira abaixo o passo a passo:' });
     GUIA.forEach((g) => msgs.push({ imagem: g }));
     const c = ativos[0];
-    msgs.push({ texto: c ? `Link para pagamento:\n${linkPagar(c.tk)}\n\nAplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` : `Aplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` });
+    msgs.push({ texto: c ? `Para receber o código PIX da sua parcela, responda *1*.\n\nAplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` : `Aplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` });
     return { msgs, estado };
   }
   if (!lista.length) return { msgs: [{ texto: SEM_CONTRATO }], estado: { ...estado, aguardandoCpf: acao } };
   if (acao === 'pagar') {
-    (ativos.length ? ativos : lista).slice(0, 3).forEach((c) => msgs.push({ texto: textoPagar(c) }));
+    const alvo = (ativos.length ? ativos : lista).slice(0, 3);
+    for (const c of alvo) { msgs.push({ texto: textoPagar(c) }); if (!encerrado(c.ap)) { msgs.push(...await itensPix(db, c)); try { msgs.push({ pdf: await pdfExtrato(c.ap, valorHoje, h), nome: `Extrato-contrato-${c.ap.vendaNumero}.pdf`, legenda: `Extrato das parcelas · contrato nº ${c.ap.vendaNumero}` }); } catch (e) { console.error('extrato pdf', e.message); } } }
     if (ativos.length) msgs.push({ texto: 'Após o pagamento, a confirmação é automática e, se o aparelho estiver bloqueado, a liberação ocorre em até 1 minuto.\n\nPara ver o passo a passo com imagens, responda *3*. Para voltar ao menu, digite *0*.' });
   } else if (acao === 'contrato') {
-    lista.slice(0, 3).forEach((c) => msgs.push({ texto: `*Segunda via do contrato*\nContrato nº ${c.ap.vendaNumero} · ${nomeAp(c)} · ${c.ap.lojaNome || 'NexumCell'}\n\nAcesse o link e selecione *Salvar como PDF* ou *Imprimir*:\n${linkContrato(c.tk)}` }));
+    for (const c of lista.slice(0, 3)) {
+      let pdf = null; try { const d = (await db.collection('contratos').doc(c.tk).get()).data(); if (d?.html) pdf = await pdfDoHtml(d.html, `CONTRATO Nº ${c.ap.vendaNumero}`, `${c.ap.lojaNome || 'NexumCell'} · segunda via`); } catch (e) { console.error('contrato pdf', e.message); }
+      if (pdf) msgs.push({ pdf, nome: `Contrato-NexumCell-${c.ap.vendaNumero}.pdf`, legenda: `*Segunda via do contrato*\nContrato nº ${c.ap.vendaNumero} · ${nomeAp(c)} · ${c.ap.lojaNome || 'NexumCell'}` });
+      else msgs.push({ texto: `*Segunda via do contrato*\nContrato nº ${c.ap.vendaNumero} · ${nomeAp(c)}\nO arquivo deste contrato ainda não está disponível para envio automático. Responda *10* para que o Suporte envie a sua via.` });
+    }
     msgs.push({ texto: 'Os recibos das parcelas pagas estão disponíveis no aplicativo, na seção *Faturas*.' });
   } else if (acao === 'acordo') {
     const c = ativos.find((x) => (x.ap.parcelas || []).some((p) => !p.pago && p.venc < h)) || ativos[0];
@@ -107,7 +162,7 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
     if (atr.length) t.push(`Parcelas em atraso: *${atr.length}*\nValor atualizado para hoje: *${brl(tAtr)}* (com multa e juros)`);
     else t.push('Não há parcelas em atraso neste contrato.');
     t.push(`Quitação total do contrato hoje: *${brl(q.total)}*${q.desconto > 0 ? ` (desconto de ${brl(q.desconto)} nos juros)` : ''}`);
-    t.push(`\nPara pagamento à vista via PIX (atraso ou quitação):\n${linkPagar(c.tk)}`);
+    t.push('\nPara pagar as parcelas em atraso via PIX, responda *1*. Para quitar o contrato à vista, responda *10* e o Suporte envia o código PIX da quitação.');
     if (atr.length && cfg.acordoCliente !== 'nao' && !(ap.acordoPedidoEm && Date.now() - ap.acordoPedidoEm < 30 * 864e5)) {
       t.push(`\n*Parcelamento do atraso*\nResponda com a quantidade de parcelas desejada, de *1* a *${max}*.\nValor do atraso sem encargos: ${brl(sMulta)}. Os valores finais serão confirmados pelo setor financeiro.${cfg.acordoLiberar !== 'nao' && !ap.roubo ? `\nAo solicitar, o aparelho será liberado por ${Math.min(120, Math.max(0, +cfg.acordoLiberarHoras || 48))} horas enquanto o acordo é formalizado.` : ''}`);
       estado.aguardandoAcordo = { tk: c.tk, max, ate: Date.now() + 2 * 3600e3 };
@@ -119,7 +174,7 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
     const r = await liberar20(db, c);
     msgs.push({ texto: r.ok
       ? `*Liberação temporária concedida*\nO seu ${nomeAp(c)} foi liberado por *20 minutos* para o pagamento da parcela ${r.parcela} (${r.usadas}ª de 2 liberações disponíveis para esta parcela).\nCom a internet ligada, a liberação ocorre em até 1 minuto.\n\n${textoPagar(c)}`
-      : `${r.erro}\n\nO pagamento também pode ser feito por outro celular ou computador:\n${linkPagar(c.tk)}\n\nPara falar com o Suporte, responda *10*.` });
+      : `${r.erro}\n\nO pagamento pode ser feito por outro celular ou computador: responda *1* para receber o código PIX.\n\nPara falar com o Suporte, responda *10*.` });
   } else if (acao === 'vencimento') {
     const c = ativos[0];
     if (!c) { msgs.push({ texto: 'Todos os seus contratos estão quitados.' }); return { msgs, estado }; }
@@ -140,8 +195,8 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
     peds = peds.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)).slice(0, 5);
     msgs.push({ texto: peds.length ? '*Suas solicitações*\n' + peds.map((p) => `• ${nomes[p.tipo] || p.tipo} · contrato nº ${p.vendaNumero} · ${new Date(p.criadoEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}: *${st[p.status] || String(p.status || '').toLowerCase()}*${p.resposta ? `\n  Retorno: ${String(p.resposta).slice(0, 200)}` : ''}`).join('\n') : 'Não há solicitações em andamento.' });
     const quit = lista.filter((c) => encerrado(c.ap) && c.ap.status !== 'CANCELADO' && (c.ap.parcelas || []).every((p) => p.pago));
-    if (quit.length) msgs.push({ texto: '*Declaração de quitação*\n' + quit.slice(0, 3).map((c) => `Contrato nº ${c.ap.vendaNumero} · ${nomeAp(c)}\nAcesse o link e selecione *Salvar como PDF*:\n${linkQuitacao(c.tk)}`).join('\n\n') });
-    else if (ativos.length) msgs.push({ texto: 'A declaração de quitação será disponibilizada após a quitação do contrato. Para quitar antecipadamente com desconto, responda *4*.' });
+    for (const c of quit.slice(0, 3)) { try { msgs.push({ pdf: await pdfQuitacao(c.ap, h), nome: `Quitacao-contrato-${c.ap.vendaNumero}.pdf`, legenda: `*Declaração de quitação*\nContrato nº ${c.ap.vendaNumero} · ${nomeAp(c)}` }); } catch (e) { msgs.push({ texto: `*Declaração de quitação*\nContrato nº ${c.ap.vendaNumero}: ${linkQuitacao(c.tk)}` }); } }
+    if (!quit.length && ativos.length) msgs.push({ texto: 'A declaração de quitação será disponibilizada após a quitação do contrato. Para quitar antecipadamente com desconto, responda *4*.' });
   } else if (acao === 'comprar') {
     const c = lista[0], ap = c.ap, pre = lista.map((x) => x.ap.preAprovado).find(Boolean);
     let vit = {}; try { vit = (await db.collection('publico').doc('vitrine').get()).data() || {}; } catch (e) { }

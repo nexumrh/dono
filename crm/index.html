@@ -791,7 +791,7 @@ async function locBase() {
 const lojaNome = id => LOC.lojas?.find(l => l.id === id)?.nome || '';
 const ROLE_N = { GERENTE: 'Gerente', VENDEDOR: 'Vendedor' };
 function vClientes(el) {
-  el.innerHTML = topoKb('Localizar') + `<div class="loc"><div class="loc-top"><form id="locF" class="busca loc-q">${I('busca')}<input class="inp" id="locQ" placeholder="Device Tag, CPF, IMEI, telefone, contrato, nome do cliente, loja, gerente ou vendedor" value="${esc(LOC.q)}" autocomplete="off"></form>
+  el.innerHTML = topoKb('Localizar') + `<div class="loc"><div class="loc-top"><form id="locF" class="busca loc-q">${I('busca')}<input class="inp" id="locQ" placeholder="Protocolo, Device Tag, CPF, IMEI, telefone, contrato, nome do cliente, loja, gerente ou vendedor" value="${esc(LOC.q)}" autocomplete="off"></form>
     <div class="tabs loc-t">${[['tudo', 'Tudo'], ['clientes', 'Clientes'], ['lojas', 'Lojas'], ['GERENTE', 'Gerentes'], ['VENDEDOR', 'Vendedores']].map(([k, n]) => `<button data-lt="${k}" class="${LOC.tipo === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     <div class="loc-c"><div class="loc-l" id="locL"><div class="rs-load">${I('relogio')}Carregando…</div></div><div class="loc-d" id="locD"><div class="vazio">${I('busca')}<div>Procure um cliente pela <b>Device Tag</b> (app NexumCell → aba Contrato), CPF, IMEI, telefone ou nome. Ou escolha uma loja, um gerente ou um vendedor.</div></div></div></div></div>`;
   ligaMenu(el);
@@ -2259,7 +2259,7 @@ function vTv(el) {
 }
 { const _ds = desenhar; desenhar = function () { if (C.me && $('#app') && ['tv', 'base'].includes(C.view)) { if (!$('#kb')) $('#app').innerHTML = `<nav class="nav" id="nav"></nav><section class="kb" id="kb"></section>`; desenharNav(); return C.view === 'tv' ? vTv($('#kb')) : vBase($('#kb')); } return _ds(); }; }
 { const _dn = desenharNav; desenharNav = function () { _dn(); const el = $('#nav'); if (!el || $('[data-vw="base"]', el)) return; const cd = $('[data-vw="codigos"]', el), ns = ARTS.filter(a => a.status === 'sugerido').length;
-  cd?.insertAdjacentHTML('afterend', `<button data-vw="base" class="${C.view === 'base' ? 'on' : ''}">${I('livro')}<span>Base de conhecimento</span>${ns && dono() ? `<span class="n">${ns}</span>` : ''}</button><button data-vw="tv" class="${C.view === 'tv' ? 'on' : ''}">${I('tv')}<span>Modo TV</span></button>`);
+  cd?.insertAdjacentHTML('afterend', `<button data-vw="base" class="${C.view === 'base' ? 'on' : ''}">${I('livro')}<span>Base de conhecimento</span>${ns && dono() ? `<span class="n">${ns}</span>` : ''}</button>`);
   $$('[data-vw="base"],[data-vw="tv"]', el).forEach(b => b.onclick = () => { C.view = b.dataset.vw; el.classList.remove('aberto'); desenhar(); }); }; }
 
 /* ---------- Painel: qualidade (IA), pausas e previsão de movimento ---------- */
@@ -3034,6 +3034,133 @@ async function segundaViaContrato(i, v) {
   $$('[data-cta="cad"]', el).forEach(b => { if (b.previousElementSibling?.dataset?.cta === 'via2') return;
     b.insertAdjacentHTML('beforebegin', `<button class="btn sm sec" data-cta="via2" data-vid="${esc(b.dataset.vid)}">${I('pdf')}2ª via do contrato</button>`);
     b.previousElementSibling.onclick = async () => { const vs = await contratosDaConversa(i).catch(() => []); const v = vs.find(x => x.id === b.dataset.vid); if (v) segundaViaContrato(i, v); else toast('Contrato não encontrado', true); }; }); }; }
+
+/* ===================== CRM v13 (nov/2026): envios rápidos ao cliente e à equipe da loja =====================
+   PIX da parcela (QR + código + extrato em PDF), contrato em PDF, portal do cliente, guias com imagens
+   (pagar, instalar a trava, fazer a venda). No WhatsApp sai pelo programa; no portal e no app, como mensagem com anexo. */
+Object.assign(ICN, { env: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>', chat: '<path d="M4 5h16v11H8l-4 3z"/>' });
+const GUIAS_EQ = 'https://nexumrh.github.io/dono/treino/guias/';
+const GUIA_EQ = { guiaTrava: ['Como instalar a trava', ['Instalação pelo QR code', 'Se o QR code não funcionar', 'Instalar pelo computador', 'Trava confirmada', 'Confira e entregue'], 'trava'],
+  guiaVenda: ['Como fazer a venda', ['Os 8 passos da venda', 'Biometria facial', 'Contato e renda', 'Proposta aprovada', 'Escolha do aparelho', 'Contrato', 'Entrada', 'Concluir a venda'], 'venda'] };
+const ENVIOS = [
+  ['Cliente', [['pagar', 'PIX da parcela', 'QR Code, código Pix Copia e Cola e extrato das parcelas em PDF', 'guia'], ['contrato', 'Contrato em PDF', 'Segunda via do contrato assinado, como arquivo', 'doc'],
+    ['guia', 'Guia de pagamento', '6 imagens: como pagar a parcela pelo app', 'guia'], ['portal', 'Portal do cliente', 'Acesso ao aplicativo com parcelas, recibos e contrato', 'link'],
+    ['acordo', 'Renegociação', 'Valor do atraso, quitação e pedido de acordo', 'acordo'], ['liberar', 'Liberar 20 minutos', 'Libera o aparelho travado para o cliente pagar', 'raio']]],
+  ['Equipe da loja', [['guiaTrava', 'Guia: instalar a trava', '5 imagens com o passo a passo da trava', 'guia'], ['guiaVenda', 'Guia: fazer a venda', '8 imagens com as etapas da venda', 'guia'],
+    ['lnkVendedor', 'Link do portal do vendedor', 'Endereço do portal para vender', 'link'], ['lnkGerente', 'Link do portal do gerente', 'Endereço do portal do gerente', 'link']]],
+];
+async function envioRapido(i, k) {
+  const cli = urlClienteCrm().replace(/\/?$/, '/');
+  if (k === 'lnkVendedor' || k === 'lnkGerente') { const u = k === 'lnkVendedor' ? (URLS.vendedor || 'https://nexumrh.github.io/vendedor/') : (URLS.gerente || 'https://nexumrh.github.io/gerente/');
+    const tx = $('#tTxt'); if (tx) { tx.value = (tx.value ? tx.value.trimEnd() + '\n' : '') + `${k === 'lnkVendedor' ? 'Portal do vendedor' : 'Portal do gerente'} NexumCell: ${u}`; tx.dispatchEvent(new Event('input')); tx.focus(); } return; }
+  if (['portal', 'guiaTrava', 'guiaVenda'].includes(k) && ehCanalWa(i) && waOn() && parseFloat(C.wa.versao || '0') < 1.5) return toast('Atualize o programa do WhatsApp para a versão 1.5 para usar este envio', 'err');
+  if (await filaAuto(i, k)) return toast('Enviado pelo WhatsApp');
+  if (ehCanalWa(i)) return toast(waOn() ? 'Atualize o programa do WhatsApp para a versão 1.5 para usar este envio' : 'O WhatsApp da NexumCell está desconectado', 'err');
+  // portal e app: vai como mensagem (com imagem anexada, quando houver)
+  if (k === 'guia') return enviarGuiaPag(i);
+  if (GUIA_EQ[k]) { const [tit, ts, p] = GUIA_EQ[k]; await enviar(i, `NexumCell · ${tit}`); for (const [n, t] of ts.entries()) await enviar(i, `Passo ${n + 1} de ${ts.length} · ${t}`, { nome: `${p}-${n + 1}.jpg`, tipo: 'image/jpeg', url: `${GUIAS_EQ}${p}-${n + 1}.jpg` }); return toast('Guia enviado'); }
+  if (k === 'portal') { await enviar(i, `Aplicativo NexumCell: ${cli}\nEntre com o CPF, a data de nascimento e os 4 últimos dígitos do celular cadastrado.`); return toast('Enviado'); }
+  if (k === 'contrato') { await enviar(i, `Seu contrato assinado está disponível no aplicativo NexumCell, em Meu aparelho → Contrato assinado: ${cli}`); return toast('Enviado'); }
+  if (k === 'pagar') { await enviar(i, `Para pagar a parcela, abra o aplicativo NexumCell em Parcelas → Pagar com PIX: ${cli}`); return toast('Enviado'); }
+  toast('Este envio está disponível só no WhatsApp', 'err');
+}
+function menuEnvios(i) {
+  const wa = ehCanalWa(i);
+  const m = modal('Enviar ao cliente ou à loja', `<p class="hint" style="margin:0 0 12px">${wa ? 'Sai direto no WhatsApp desta conversa, com os dados do contrato do cliente.' : 'Vai como mensagem nesta conversa.'}</p>
+    ${ENVIOS.map(([g, l]) => `<div style="font:700 11px system-ui;letter-spacing:.6px;text-transform:uppercase;color:#6B7280;margin:10px 0 6px">${g}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${l.map(([k, t, d, ic]) => `<button class="btn sec" data-env="${k}" style="justify-content:flex-start;text-align:left;height:auto;padding:10px 12px;gap:10px">${I(ic)}<span><b style="display:block">${t}</b><small style="color:#6B7280;font-weight:400">${d}</small></span></button>`).join('')}</div>`).join('')}`, '<button class="btn sec" data-x>Fechar</button>', true);
+  $$('[data-env]', m).forEach(b => b.onclick = async () => { b.disabled = true; try { await envioRapido(i, b.dataset.env); fechar(); } catch (e) { toast('Não foi possível enviar: ' + e.message, 'err'); b.disabled = false; } });
+  $('[data-x]', m).onclick = fechar;
+}
+{ const _cp = compositor; compositor = function (i) { _cp(i); const t = $('#cp .cp-t'); if (!t || $('#tEnvR')) return;
+  const ref = $('#tLnk', t); const b = document.createElement('button'); b.className = 'ferr'; b.id = 'tEnvR'; b.title = 'PIX, contrato em PDF, portal e guias com imagens'; b.innerHTML = `${I('env')}Enviar`;
+  ref ? ref.before(b) : t.prepend(b); b.onclick = () => menuEnvios(i); }; }
+
+/* ===================== CRM v14 (nov/2026): localizador de protocolo e ações na venda =====================
+   Toda venda tem protocolo (V + data + nº, ex.: V261129-123). Em Localizar, o protocolo da venda, do atendimento
+   (WA-, PD-, AT-…) ou da proposta de balcão (SB…) abre tudo o que foi feito. Pela venda, o suporte cancela
+   e reenvia o link de assinatura do contrato quando a loja não consegue. */
+const protocoloVenda = v => { if (v.protocolo) return v.protocolo; const d = new Date((+v.criadoEm || Date.now()) - 3 * 3600e3).toISOString(); return 'V' + d.slice(2, 4) + d.slice(5, 7) + d.slice(8, 10) + '-' + v.numero; };
+const ST_VD = { ANALISE: ['Em análise', '#B45309'], APROVADA: ['Aprovada', '#1D4ED8'], REPROVADA: ['Reprovada', '#B91C1C'], AGUARDANDO_ENTRADA: ['Aguardando entrada', '#B45309'], INSTALANDO: ['Instalando a trava', '#B45309'], ATIVA: ['Ativa', '#15803D'], QUITADA: ['Quitada', '#15803D'], CANCELADA: ['Cancelada', '#6B7280'], RETOMADA: ['Retomada', '#6B7280'] };
+async function locProtocolo(q) {
+  const P = String(q || '').trim().toUpperCase().replace(/\s+/g, ''), out = []; if (P.length < 4) return out;
+  const mv = P.match(/^V?(\d{6})-(\d{1,7})$/);
+  if (mv) { const vs = await DB.list('vendas', [['numero', '==', +mv[2]]]).catch(() => []); vs.forEach(v => out.push({ k: 'venda', id: v.id, nome: `Venda nº ${v.numero} · ${v.clienteNome || ''}`, sub: `Protocolo ${protocoloVenda(v)} · ${(ST_VD[v.status] || [v.status])[0]} · ${v.lojaNome || ''}`, o: v })); }
+  C.itens.filter(i => String(i.protocolo || '').toUpperCase().replace(/\s+/g, '') === P).forEach(i => out.push({ k: 'atend', id: i.key, nome: `${CANAIS[i.canal]?.[0] || 'Atendimento'} · ${i.nome || ''}`, sub: `Protocolo ${i.protocolo} · ${i.etapa === 'fim' ? 'finalizado' : 'aberto'} · ${quando(i.em)}`, o: i }));
+  if (/^SB[A-Z0-9]{6,}$/.test(P)) { const s = await DB.get('simulacoes', P).catch(() => null); if (s) out.push({ k: 'sim', id: s.id, nome: `Proposta de balcão nº ${s.numero}`, sub: `Protocolo ${s.protocolo} · ${s.aparelho} · ${s.clienteNome || 'cliente não informado'}`, o: s }); }
+  return out;
+}
+{ const _ll = locLista; locLista = async function (enter) {
+  await _ll(enter); const box = $('#locL'); if (!box) return;
+  const res = await locProtocolo(LOC.q); if (!res.length || !$('#locL')) return;
+  box.querySelector('.vazio')?.remove(); box.querySelector('p.hint')?.remove();
+  const cr = { venda: '#B45309', atend: '#0E7490', sim: '#4F46E5' }, ic = { venda: 'cel', atend: 'chat', sim: 'doc' };
+  box.insertAdjacentHTML('afterbegin', res.map((r, n) => `<div class="loc-i" data-lp="${n}"><div class="ib" style="background:${cr[r.k]}1A;color:${cr[r.k]};border:0">${I(ic[r.k])}</div><div style="min-width:0;flex:1"><b>${esc(r.nome)}</b><span>${esc(r.sub)}</span></div></div>`).join(''));
+  $$('[data-lp]', box).forEach(x => x.onclick = () => { $$('.loc-i', box).forEach(y => y.classList.toggle('on', y === x)); LOC.sel = res[+x.dataset.lp]; locAbrir(LOC.sel); });
+  if (enter || res.length === 1) { LOC.sel = res[0]; box.querySelector('[data-lp="0"]')?.classList.add('on'); locAbrir(res[0]); }
+}; }
+function locTimeline(logs) {
+  return `<div class="pf-sec"><h4>Tudo o que foi feito (${logs.length})</h4><div class="hist">${logs.slice(0, 80).map(g => `<div><b>${esc(g.acao || '')}</b> <span class="hint">· ${new Date(g.em).toLocaleString('pt-BR')} · ${esc(g.nome || g.por || '')}</span>${g.detalhe || g.det ? `<br><span class="hint">${esc(String(g.detalhe || g.det).slice(0, 180))}</span>` : ''}</div>`).join('') || '<div class="hint">Nenhum registro.</div>'}</div></div>`;
+}
+async function locVenda(el, v) {
+  v = await DB.get('vendas', v.id).catch(() => v) || v;
+  const [l1, l2] = await Promise.all([DB.list('logs', [['alvo', '==', v.id]]).catch(() => []), v.aparelhoToken ? DB.list('logs', [['alvo', '==', v.aparelhoToken]]).catch(() => []) : []]);
+  const logs = [...l1, ...l2].sort((a, b) => (b.em || 0) - (a.em || 0)), st = ST_VD[v.status] || [v.status, '#6B7280'];
+  const podeCancelar = !['CANCELADA', 'QUITADA', 'REPROVADA'].includes(v.status), podeAss = ['APROVADA', 'AGUARDANDO_ENTRADA'].includes(v.status) && !v.assinadoEm;
+  const ps = v.parcelas || [], pagas = ps.filter(p => p.pago).length, tel = v.cliente?.telefones?.[0] || '';
+  el.innerHTML = `<div class="fx-h"><div class="ib" style="width:56px;height:56px;border-radius:16px;background:#B453091A;color:#B45309;border:0">${I('cel')}</div><div><h3>Venda nº ${v.numero} · ${esc(v.clienteNome || '')}</h3><span class="hint">Protocolo <b class="mono">${protocoloVenda(v)}</b> · <b style="color:${st[1]}">${esc(st[0])}</b> · ${esc(v.lojaNome || '')} · vendedor ${esc(v.vendedorNome || '')}</span></div></div>
+    <div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">${v.clienteCpf ? `<button class="btn sec sm" id="lvCli">${I('user')}Ficha do cliente</button>` : ''}${podeAss ? `<button class="btn sm" id="lvAss">${I('link')}Enviar link de assinatura</button>` : ''}${podeCancelar ? `<button class="btn sm" id="lvCanc" style="background:#B91C1C;border-color:#B91C1C">${I('x')}Cancelar venda</button>` : ''}</div>
+    <div class="vc-top" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px"><div><b>${brl(v.valor || 0)}</b><span>Aparelho</span></div><div><b>${brl(v.entradaPaga?.valor ?? v.entrada ?? 0)}</b><span>Entrada</span></div><div><b>${ps.length ? `${v.nParcelas || ps.length}x ${brl(v.valorParcela || 0)}` : '—'}</b><span>Plano</span></div><div><b>${ps.length ? `${pagas}/${ps.length}` : '—'}</b><span>Parcelas pagas</span></div></div>
+    <div class="loc-box"><div class="pf-sec"><h4>Dados da venda</h4><div class="kv"><span>Cliente</span><b>${esc(v.clienteNome || '')}${v.clienteCpf ? ' · CPF ' + fmtCpf(v.clienteCpf) : ''}</b><span>Telefone</span><b>${esc(tel || '—')}</b><span>Aparelho</span><b>${esc([v.aparelho?.marca, v.aparelho?.modelo, v.aparelho?.armazenamento].filter(Boolean).join(' ') || '—')}${v.aparelho?.imei ? ' · IMEI ' + esc(v.aparelho.imei) : ''}</b>
+      <span>Criada em</span><b>${v.criadoEm ? new Date(v.criadoEm).toLocaleString('pt-BR') : '—'}</b><span>Contrato</span><b>${v.assinadoEm ? 'assinado em ' + new Date(v.assinadoEm).toLocaleString('pt-BR') : v.assinaturaPendente ? 'link de assinatura enviado, aguardando o cliente' : 'não assinado'}</b>${v.status === 'CANCELADA' ? `<span>Cancelamento</span><b>${esc(v.motivoCancelamento || '')} · ${esc(v.canceladoPor || '')}${v.canceladoEm ? ' · ' + new Date(v.canceladoEm).toLocaleString('pt-BR') : ''}</b>` : ''}</div></div>
+      ${locTimeline(logs)}
+      <div class="pf-sec"><h4>Atendimentos ligados a este cliente</h4><div class="hist">${C.itens.filter(i => v.clienteCpf && soD(i.raw?.clienteCpf || i.raw?.cpf || i.cpf || '') === soD(v.clienteCpf)).slice(0, 10).map(x => `<div data-ab="${esc(x.key)}" style="cursor:pointer"><b>${esc(CANAIS[x.canal]?.[0] || '')}</b> <span class="hint">· protocolo ${esc(x.protocolo || '')} · ${quando(x.em)} · ${x.etapa === 'fim' ? 'finalizado' : 'aberto'}</span></div>`).join('') || '<div class="hint">Nenhum atendimento encontrado.</div>'}</div></div></div>`;
+  $$('[data-ab]', el).forEach(x => x.onclick = () => abrir(x.dataset.ab));
+  $('#lvCli') && ($('#lvCli').onclick = () => { LOC.sel = { k: 'cliente', id: soD(v.clienteCpf), o: { p: { cpf: v.clienteCpf } } }; locAbrir(LOC.sel); });
+  $('#lvCanc') && ($('#lvCanc').onclick = () => crmCancelarVenda(v, el));
+  $('#lvAss') && ($('#lvAss').onclick = () => crmLinkAssinatura(v));
+}
+async function crmCancelarVenda(v, el) {
+  const motivo = prompt(`Cancelar a venda nº ${v.numero} (${v.clienteNome || ''})?\n${v.status === 'ATIVA' ? 'ATENÇÃO: a venda está ATIVA. A trava será removida do aparelho.\n' : ''}\nMotivo do cancelamento:`); if (!motivo || !motivo.trim()) return;
+  const agora = Date.now(), pago = v.repasse?.status === 'PAGO' && !v.repasse?.devolvido;
+  try {
+    await DB.set('vendas', v.id, { status: 'CANCELADA', canceladoEm: agora, canceladoPor: C.me.nome, motivoCancelamento: motivo.trim(), canceladoVia: 'CRM', ...(pago ? { estorno: { status: 'PENDENTE', valor: +v.repasse.valor || Math.max(0, (+v.valor || 0) - (+v.entrada || 0)), em: agora, por: C.me.nome } } : {}) });
+    if (v.aparelhoToken) await DB.set('aparelhos', v.aparelhoToken, { status: 'CANCELADO' }).catch(e => console.warn('aparelho', e.message));
+    const eid = v.aparelho?.estoqueId || v.aparelho?.imei; let volta = false;
+    if (eid) { const e = await DB.get('estoque', eid).catch(() => null); if (e && e.status !== 'DISPONIVEL') { await DB.set('estoque', eid, { status: 'DISPONIVEL', vendaId: '', vendidoEm: null, obs: `Voltou ao estoque: venda nº ${v.numero} cancelada pelo suporte (${motivo.trim()})`, atualizadoEm: agora }).then(() => { volta = true; }).catch(e => console.warn('estoque', e.message)); } }
+    await DB.add('logs', { em: agora, uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: 'Venda cancelada pelo suporte (CRM)', alvo: v.id, detalhe: `${motivo.trim()} · protocolo ${protocoloVenda(v)}${volta ? ' · aparelho voltou ao estoque' : ''}${pago ? ' · estorno do repasse gerado' : ''}` });
+    toast(`Venda nº ${v.numero} cancelada${volta ? ' e aparelho devolvido ao estoque' : ''}`); locVenda(el, v);
+  } catch (e) { toast('Não foi possível cancelar: ' + (e.message || e), 'err'); }
+}
+async function crmLinkAssinatura(v) {
+  const agora = Date.now(); let tk = v.assinaturaPendente, a = tk ? await DB.get('assinaturas', tk).catch(() => null) : null;
+  if (a?.status === 'ASSINADO') return toast('O cliente já assinou este contrato. O vendedor conclui a venda no portal.');
+  if (!a || a.status !== 'PENDENTE' || a.expiraEm < agora) {
+    if (!a?.contrato) return toast('Esta venda ainda não tem contrato gerado. Peça ao vendedor para chegar à etapa do contrato no portal.', 'err');
+    const novo = Array.from(crypto.getRandomValues(new Uint8Array(18)), b => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join('');
+    await DB.set('assinaturas', novo, { vendaId: v.id, numero: v.numero, clienteNome: v.clienteNome || '', empresa: a.empresa || 'NexumCell', lojaNome: v.lojaNome || '', contrato: a.contrato, status: 'PENDENTE', criadoEm: agora, expiraEm: agora + 864e5, via: 'CELULAR_CLIENTE', criadoPor: C.me.nome, servidor: a.servidor || '' });
+    await DB.set('vendas', v.id, { assinaturaPendente: novo }); tk = novo;
+  }
+  const link = urlClienteCrm().replace(/\/?$/, '/') + '?assinar=' + tk, tel = soD(v.cliente?.telefones?.[0] || '');
+  const texto = `Olá, ${String(v.clienteNome || '').split(' ')[0]}. Aqui é o Suporte NexumCell.\n\nSegue o link para a assinatura do contrato nº ${v.numero} (${[v.aparelho?.marca, v.aparelho?.modelo].filter(Boolean).join(' ')}):\n${link}\n\nO link é pessoal e vale por 24 horas. Leia o contrato com atenção antes de assinar.`;
+  await DB.add('logs', { em: agora, uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: 'Link de assinatura enviado pelo suporte (CRM)', alvo: v.id, detalhe: `protocolo ${protocoloVenda(v)}` }).catch(() => {});
+  const m = modal('Link de assinatura do contrato', `<p class="hint" style="margin:0 0 10px">Envie ao cliente. Quando ele assinar, a venda segue no portal do vendedor.</p><textarea class="inp" id="lvTx" rows="7" style="width:100%">${esc(texto)}</textarea>`,
+    `<button class="btn sec" data-x>Fechar</button><button class="btn sec" id="lvCp">Copiar</button>${tel ? `<button class="btn" id="lvWa">${I('wa')}Enviar no WhatsApp</button>` : ''}`);
+  $('[data-x]', m).onclick = fechar; $('#lvCp').onclick = () => navigator.clipboard?.writeText($('#lvTx').value).then(() => toast('Copiado'));
+  $('#lvWa') && ($('#lvWa').onclick = async () => { const n55 = tel.startsWith('55') ? tel : '55' + tel;
+    if (waOn()) { await DB.add('waSaida', { numero: n55, texto: $('#lvTx').value, status: 'PENDENTE', em: Date.now(), por: C.me.nome }); toast('Enviado pelo WhatsApp da NexumCell'); }
+    else window.open(`https://wa.me/${n55}?text=${encodeURIComponent($('#lvTx').value)}`, '_blank'); fechar(); });
+}
+{ const _la = locAbrir; locAbrir = async function (r) {
+  const el = $('#locD'); if (!el || !r) return;
+  if (r.k === 'venda') return locVenda(el, r.o);
+  if (r.k === 'sim') { const s = r.o; el.innerHTML = `<div class="fx-h"><div class="ib" style="width:56px;height:56px;border-radius:16px;background:#4F46E51A;color:#4F46E5;border:0">${I('doc')}</div><div><h3>Proposta de balcão nº ${esc(s.numero)}</h3><span class="hint">Protocolo <b class="mono">${esc(s.protocolo)}</b> · ${new Date(s.em).toLocaleString('pt-BR')} · válida até ${esc(String(s.validade || '').split('-').reverse().join('/'))}</span></div></div>
+      <div class="loc-box"><div class="pf-sec"><h4>Proposta</h4><div class="kv"><span>Cliente</span><b>${esc(s.clienteNome || 'não informado')}${s.clienteTel ? ' · ' + esc(s.clienteTel) : ''}</b><span>Aparelho</span><b>${esc(s.aparelho || '')}</b><span>Valor</span><b>${brl(s.total || 0)}</b><span>Entrada</span><b>${brl(s.entrada || 0)}</b><span>Mensal</span><b>${(s.mensal || []).map(o => `${o.n}x ${brl(o.v)}`).join(' · ')}</b><span>Loja</span><b>${esc(s.lojaNome || '')} · ${esc(s.vendedor || '')}</b></div></div></div>`; return; }
+  if (r.k === 'atend') { const i = r.o; const logs = await DB.list('logs', [['alvo', '==', i.id]]).catch(() => []);
+    el.innerHTML = `<div class="fx-h"><div class="ib" style="width:56px;height:56px;border-radius:16px;background:#0E74901A;color:#0E7490;border:0">${I('chat')}</div><div><h3>${esc(CANAIS[i.canal]?.[0] || 'Atendimento')} · ${esc(i.nome || '')}</h3><span class="hint">Protocolo <b class="mono">${esc(i.protocolo || '')}</b> · ${i.etapa === 'fim' ? 'finalizado' : 'aberto'} · ${quando(i.em)}</span></div></div>
+      <div class="row" style="gap:8px;margin-bottom:12px"><button class="btn sm" id="laAb">${I('chat')}Abrir a conversa</button></div><div class="loc-box">${locTimeline(logs.sort((a, b) => (b.em || 0) - (a.em || 0)))}</div>`;
+    $('#laAb').onclick = () => abrir(i.key); return; }
+  return _la(r);
+}; }
 
 /* ---------- início ---------- */
 (async () => {

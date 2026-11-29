@@ -33,7 +33,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ valor, copiaECola: qr.payload, qrBase64: qr.encodedImage, expira: qr.expirationDate, cobranca: p.asaasId });
     }
     // cliente no Asaas (procura pelo CPF, cria se não existir)
-    const cpf = String(v.clienteCpf || '').replace(/\D/g, '');
+    const cpf = String(v.clienteCpf || '').replace(/\D/g, ''); if (cpf.length !== 11) return res.status(400).json({ erro: 'CPF do cliente ausente: não é possível gerar o PIX' });
     let cli = (await asaas('/customers?cpfCnpj=' + cpf)).data?.[0];
     if (!cli) cli = await asaas('/customers', { method: 'POST', body: JSON.stringify({ name: v.clienteNome, cpfCnpj: cpf, mobilePhone: String(v.clienteTel1 || '').replace(/\D/g, '') }) });
 
@@ -43,7 +43,7 @@ export default async function handler(req, res) {
     if (!cob) {
       cob = await asaas('/payments', {
         method: 'POST',
-        body: JSON.stringify({ customer: cli.id, billingType: 'PIX', value: valor, dueDate: hoje(), externalReference: ref, description: `NexumCell contrato ${v.numero} parcela ${p.n}` }),
+        body: JSON.stringify({ customer: cli.id, billingType: 'PIX', value: valor, dueDate: hoje(), externalReference: ref, description: `NexumCell contrato ${v.numero} parcela ${p.n} · CPF ${String(v.clienteCpf || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')}` }),
       });
     }
     const qr = await asaas(`/payments/${cob.id}/pixQrCode`);

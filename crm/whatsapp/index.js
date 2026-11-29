@@ -13,8 +13,8 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.4';
-import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol } from './autoatendimento.js';
+const VERSAO = '1.5';
+import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
 if (!fs.existsSync(arqConta)) { console.error('Falta o arquivo conta-servico.json nesta pasta. Veja o LEIA-ME.'); process.exit(1); }
@@ -115,6 +115,29 @@ async function recebida(m) {
   }
   const txt = texto.trim(), aberto = !c.fila || c.fim;
   if (!msg.audioMessage && !midia && txt.length > 3) { const es = ehEspanhol(txt) ? 'es' : (/^(oi|ola|olá|bom dia|boa tarde|boa noite|quero|preciso|obrigad)/i.test(txt) ? 'pt' : ''); if (es && es !== (c.idioma || 'pt')) { dados.idioma = es; idioma.set(numero, es); } }
+  // identificação: antes do atendimento automático, confirma o CPF e a data de nascimento do titular (vale 24 horas)
+  const emAtendimento = c.fila && !c.fim, verificado = (c.verificadoEm || 0) > agora - 24 * 3600e3 || c.naoCliente;
+  if (robo && !emAtendimento && !verificado && !c.aguardandoRoubo) {
+    if (/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(txt)) {
+      const r = await conferirCpf(db, txt);
+      if (r.erro) { await enviarTexto(numero, r.erro, true); await ref.set({ ...dados, aguardandoId: true }, { merge: true }); return; }
+      const pend = c.aguardandoCpf || null;
+      Object.assign(dados, { cpf: r.cpf, cliente: true, verificadoEm: agora, aguardandoId: false, aguardandoCpf: null, aguardandoMenu: true, fila: null, ...(r.nome ? { nome: r.nome } : {}) });
+      await ref.set(dados, { merge: true });
+      await enviarTexto(numero, `Identificação confirmada. Obrigado${r.nome ? ', *' + String(r.nome).split(' ')[0] + '*' : ''}.`, true);
+      if (pend) { await autoatender(numero, pend, { ...c, ...dados }); return; }
+      await enviarTexto(numero, MENU, true); return;
+    }
+    if (/(n[aã]o sou cliente|nao tenho contrato|n[aã]o tenho cadastro|quero (comprar|ser cliente)|ser cliente)/i.test(txt)) {
+      Object.assign(dados, { naoCliente: true, aguardandoId: false, aguardandoMenu: true, fila: null }); await ref.set(dados, { merge: true });
+      await enviarTexto(numero, `*Seja bem-vindo(a) à NexumCell*\n\nPara comprar o seu celular parcelado, faça a pré-análise de crédito gratuitamente e sem compromisso:\n${URL_CLIENTE}seja-cliente.html\n\nSe preferir falar com a nossa equipe:\n*10* – Suporte\n*12* – Seja uma loja parceira (Comercial)`, true); return;
+    }
+    const opc0 = String(parseInt(txt.replace(/[^0-9]/g, ''), 10) || ''), pend = c.aguardandoCpf || intencao(txt) || (/^\*?\d{1,2}\*?$/.test(txt) ? AUTO_OPC[opc0] : null) || null;
+    await enviarTexto(numero, c.aguardandoId
+      ? 'Para continuar, envie em uma única mensagem o *CPF do titular* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nAinda não é cliente? Responda *NÃO SOU CLIENTE*.'
+      : '*NexumCell · Central de Atendimento*\n\nOlá! Seja bem-vindo(a) ao atendimento oficial da NexumCell.\n\nPara a sua segurança, antes de continuar precisamos confirmar a sua identidade. Envie em uma única mensagem o *CPF do titular do contrato* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nAinda não é cliente? Responda *NÃO SOU CLIENTE*.', true);
+    await ref.set({ ...dados, aguardandoId: true, aguardandoMenu: false, ...(pend ? { aguardandoCpf: pend } : {}) }, { merge: true }); return;
+  }
   // comprovante: a IA lê a foto, confere e libera enquanto o financeiro dá baixa
   if (robo && extra.arquivo && /^image\//.test(extra.arquivo.tipo) && extra._dataUrl) {
     const r = await conferirComprovante(db, { numero, cpf: c.cpf || dados.cpf, dataUrl: extra._dataUrl, arquivo: { id: extra.arquivo.id, url: extra.arquivo.url, nome: extra.arquivo.nome }, ler: lerComprovante, cfg: await cfgSistema() }).catch((e) => { console.error('comprovante', e.message); return null; });
@@ -151,6 +174,7 @@ async function recebida(m) {
     else if (soNumero && AUTO_OPC[opc] && c.aguardandoMenu) { await ref.set({ ...dados, naoLido: false }, { merge: true }); await autoatender(numero, AUTO_OPC[opc], { ...c, ...dados }); return; }
     else if (intencao(txt)) { await ref.set({ ...dados, naoLido: false, aguardandoMenu: true }, { merge: true }); await autoatender(numero, intencao(txt), { ...c, ...dados }); return; }
     else if (!c.aguardandoMenu || c.fim) { dados.aguardandoMenu = true; dados.fila = null; await enviarTexto(numero, MENU, true); }
+    else if (c.aguardandoMenu && !msg.audioMessage) await enviarTexto(numero, 'Não identificamos a opção desejada. Por favor, responda apenas com o *número* da opção do menu.\nPara ver o menu novamente, digite *0*. Para falar com um atendente, responda *10*.', true);
   }
   await ref.set(dados, { merge: true });
 }
@@ -170,6 +194,16 @@ async function enviarItens(numero, itens, por) {
       catch (e) { console.error('imagem', e.message); await sock.sendMessage(await jidDe(numero), { text: (it.imagem.legenda ? it.imagem.legenda + '\n' : '') + it.imagem.url }); }
       await conv.add({ de: 'robo', t: it.imagem.legenda || '', em: Date.now(), por: por || 'Autoatendimento', arquivo: { nome: it.imagem.url.split('/').pop(), tipo: 'image/png', url: it.imagem.url } });
       await new Promise((r) => setTimeout(r, 1200));
+    } else if (it.imagemB64) {
+      try { await sock.sendMessage(await jidDe(numero), { image: Buffer.from(String(it.imagemB64).replace(/^data:[^,]+,/, ''), 'base64'), caption: await traduz(numero, it.legenda || '') }); } catch (e) { console.error('qr', e.message); }
+      await conv.add({ de: 'robo', t: it.legenda || '[QR Code PIX]', em: Date.now(), por: por || 'Autoatendimento' });
+    } else if (it.pdf) {
+      try { if (it.legenda) await sock.sendMessage(await jidDe(numero), { text: await traduz(numero, it.legenda) });
+        await sock.sendMessage(await jidDe(numero), { document: it.pdf, mimetype: 'application/pdf', fileName: it.nome || 'documento.pdf' });
+        let arq = null; if (it.pdf.length <= 900000) { const a = await db.collection('crmArquivos').add({ nome: it.nome || 'documento.pdf', tipo: 'application/pdf', data: 'data:application/pdf;base64,' + it.pdf.toString('base64'), em: Date.now(), por: por || 'Autoatendimento', key: 'wa:' + so(numero) }); arq = { nome: it.nome || 'documento.pdf', tipo: 'application/pdf', id: a.id, url: CRM_URL + 'arquivo.html?id=' + a.id }; }
+        await conv.add({ de: 'robo', t: it.legenda || it.nome || 'PDF', em: Date.now(), por: por || 'Autoatendimento', ...(arq ? { arquivo: arq } : {}) });
+      } catch (e) { console.error('pdf', e.message); }
+      await new Promise((r) => setTimeout(r, 900));
     } else if (it.texto) { await sock.sendMessage(await jidDe(numero), { text: await traduz(numero, it.texto) }); await conv.add({ de: 'robo', t: it.texto, em: Date.now(), por: por || 'Autoatendimento' }); }
   }
 }

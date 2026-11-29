@@ -12929,6 +12929,54 @@ async function nbPerguntar(){
     await log('Notebook informado fora da loja',nbId(),S.me.nome); _nbCache=null; fim(); toast('Registrado. As vendas neste notebook foram bloqueadas e o suporte foi avisado.','ok'); render(); };
 }
 
+/* ======================= PROTOCOLO DA VENDA E LOCALIZADOR DE PROTOCOLO (nov/2026) =======================
+   Toda venda tem protocolo (V + data + nº, ex.: V261129-123), mostrado na ficha da venda. Dono, suporte e financeiro
+   localizam qualquer protocolo (venda, chat do portal, app, WhatsApp, chamado, proposta de balcão) e veem tudo o que foi feito. */
+const protocoloVenda=v=>{ if(v.protocolo) return v.protocolo; const d=new Date((+v.criadoEm||Date.now())-3*3600e3).toISOString(); return 'V'+d.slice(2,4)+d.slice(5,7)+d.slice(8,10)+'-'+v.numero; };
+TABS.push({id:'protocolo',label:'Localizar protocolo',roles:['DONO','SUPORTE','FINANCEIRO']});
+if(['dono','suporte','financeiro'].includes(PORTAL)&&!P.tabs.includes('protocolo')) P.tabs.splice(Math.max(1,P.tabs.indexOf('vendas')+1),0,'protocolo');
+{ const g=NAV_GRUPOS.find(x=>x[0]==='Atendimento')||NAV_GRUPOS.find(x=>x[0]==='Vendas'); if(g&&!g[1].includes('protocolo')) g[1].unshift('protocolo'); }
+if(typeof IC==='object'&&!IC.protocolo) IC.protocolo='<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M8 11h6M11 8v6"/>';
+{ const _vvx=verVenda; verVenda=async function(id,...r){ const x=await _vvx.call(this,id,...r);
+  try{ const k=$('#mbody .vv-cab .k'); if(k&&!k.dataset.prot){ const v=await DB.get('vendas',id); if(v){ k.dataset.prot=1; k.insertAdjacentHTML('beforeend',`<span style="margin-left:12px;color:#C9D6F2;letter-spacing:.4px">Protocolo <b style="color:#fff">${esc(protocoloVenda(v))}</b></span>`); } } }catch(e){}
+  return x; }; }
+async function protBuscar(q){
+  const P=String(q||'').trim().toUpperCase().replace(/\s+/g,''), out=[]; if(P.length<4) return out;
+  const mv=P.match(/^V?(\d{6})-(\d{1,7})$/), soN=/^\d{1,7}$/.test(P)?+P:null;
+  for(const n of [mv?+mv[2]:null,soN].filter(x=>x!=null)) (await DB.list('vendas',[['numero','==',n]]).catch(()=>[])).forEach(v=>{ if(!out.some(o=>o.id===v.id)) out.push({k:'venda',id:v.id,o:v}); });
+  const [at,ap,ch]=await Promise.all([DB.list('atendimentos',[['protocolo','==',P]]).catch(()=>[]),DB.list('suporteApp',[['protocolo','==',P]]).catch(()=>[]),DB.list('chamados',[['protocolo','==',P]]).catch(()=>[])]);
+  at.forEach(a=>out.push({k:'portal',id:a.id,o:a})); ap.forEach(a=>out.push({k:'app',id:a.id,o:a})); ch.forEach(a=>out.push({k:'chamado',id:a.id,o:a}));
+  if(/^\d{9,}$/.test(P)&&!at.length){ (await DB.list('atendimentos',[['protocolo','==',+P]]).catch(()=>[])).forEach(a=>out.push({k:'portal',id:a.id,o:a})); }
+  if(/^SB[A-Z0-9]{6,}$/.test(P)){ const s=await DB.get('simulacoes',P).catch(()=>null); if(s) out.push({k:'sim',id:s.id,o:s}); }
+  if(/^WA-?\d{4,}$/.test(P)){ const d=P.replace(/\D/g,''); (await DB.list('waConversas').catch(()=>[])).filter(w=>String(w.numero||w.id).endsWith(d)).forEach(w=>out.push({k:'wa',id:w.id,o:w})); }
+  return out;
+}
+const PROT_T={venda:'Venda',portal:'Chat do portal',app:'Chat do app do cliente',chamado:'Chamado',sim:'Proposta de balcão',wa:'WhatsApp'};
+async function protDetalhe(r){
+  const linha=g=>`<li><b>${esc(g.acao||'')}</b><small>${fmtDT(g.em)} · ${esc(g.nome||g.por||'')}${g.detalhe||g.det?' · '+esc(String(g.detalhe||g.det).slice(0,160)):''}</small></li>`;
+  if(r.k==='venda'){ const v=r.o, [l1,l2]=await Promise.all([DB.list('logs',[['alvo','==',v.id]]).catch(()=>[]),v.aparelhoToken?DB.list('logs',[['alvo','==',v.aparelhoToken]]).catch(()=>[]):[]]);
+    const logs=[...l1,...l2].sort((a,b)=>(b.em||0)-(a.em||0)), ats=v.clienteCpf?await DB.list('atendimentos',[['cpf','==',v.clienteCpf]]).catch(()=>[]):[];
+    return `<div class="card mt"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><div><h2 style="margin:0">Venda nº ${v.numero} · ${esc(v.clienteNome||'')}</h2><div class="small muted">Protocolo <b>${esc(protocoloVenda(v))}</b> · ${esc(v.status)} · ${esc(v.lojaNome||'')} · vendedor ${esc(v.vendedorNome||'')} · ${fmtDT(v.criadoEm)}</div></div>
+      <div class="row" style="gap:8px"><button class="btn" data-act="verVenda" data-id="${v.id}">Abrir a venda</button>${!['CANCELADA','QUITADA','REPROVADA'].includes(v.status)&&can('DONO','FINANCEIRO','SUPORTE')?`<button class="btn red" data-act="cancelarVenda" data-id="${v.id}">Cancelar venda</button>`:''}</div></div>
+      <h3 class="mt">Tudo o que foi feito (${logs.length})</h3><ul class="gx-tl">${logs.slice(0,100).map(linha).join('')||'<li>Nenhum registro.</li>'}</ul>
+      ${ats.length?`<h3 class="mt">Atendimentos do cliente no portal</h3><ul class="gx-tl">${ats.map(a=>`<li><b>Protocolo ${esc(String(a.protocolo||a.id))}</b><small>${fmtDT(a.criadoEm||a.atualizadoEm)} · ${esc(a.status||'')} · ${esc(a.categoria||'')}</small></li>`).join('')}</ul>`:''}</div>`; }
+  if(r.k==='sim'){ const s=r.o; return `<div class="card mt"><h2 style="margin:0">Proposta de balcão nº ${esc(s.numero)}</h2><div class="small muted">Protocolo <b>${esc(s.protocolo)}</b> · ${fmtDT(s.em)} · ${esc(s.lojaNome||'')} · ${esc(s.vendedor||'')}</div>
+    <dl class="kv mt"><dt>Cliente</dt><dd>${esc(s.clienteNome||'não informado')} ${s.clienteTel?'· '+esc(s.clienteTel):''}</dd><dt>Aparelho</dt><dd>${esc(s.aparelho||'')}</dd><dt>Valor</dt><dd>${brl(s.total||0)} · entrada ${brl(s.entrada||0)}</dd><dt>Mensal</dt><dd>${(s.mensal||[]).map(o=>`${o.n}x ${brl(o.v)}`).join(' · ')}</dd></dl></div>`; }
+  const a=r.o, msgs=r.k==='portal'?(a.msgs||[]):r.k==='app'||r.k==='wa'?(await DB.list(`${r.k==='app'?'suporteApp':'waConversas'}/${a.id}/msgs`).catch(()=>[])):[], logs=await DB.list('logs',[['alvo','==',a.id]]).catch(()=>[]);
+  return `<div class="card mt"><h2 style="margin:0">${PROT_T[r.k]} · protocolo ${esc(String(a.protocolo||r.id))}</h2><div class="small muted">${esc(a.nome||a.abertoPorNome||a.clienteNome||'')} · ${esc(a.status||'')} · ${fmtDT(a.criadoEm||a.atualizadoEm||a.em)}</div>
+    ${msgs.length?`<h3 class="mt">Conversa</h3><div style="max-height:360px;overflow:auto;border:1px solid var(--line,#E4E8F0);border-radius:10px;padding:8px 12px">${msgs.sort((x,y)=>(x.em||0)-(y.em||0)).map(m=>`<div class="small" style="padding:5px 0;border-bottom:1px solid #F1F3F7"><b>${esc(m.por||m.porNome||(['user','cliente'].includes(m.de)?'Cliente':m.de==='bot'||m.de==='robo'?'Assistente':'Equipe'))}</b> <span class="muted">${fmtDT(m.em)}</span><br>${esc(String(m.t||m.texto||'').slice(0,600))}</div>`).join('')}</div>`:''}
+    ${logs.length?`<h3 class="mt">Registros</h3><ul class="gx-tl">${logs.sort((x,y)=>(y.em||0)-(x.em||0)).map(linha).join('')}</ul>`:''}</div>`;
+}
+PAGES.protocolo=async()=>{
+  const v=$('#view'); if(!v) return;
+  v.innerHTML=`<div class="card"><h2>Localizar protocolo</h2><p class="small muted" style="margin:2px 0 12px">Digite o protocolo da venda (ex.: V261129-123), do atendimento no portal, no app ou no WhatsApp (WA-…), do chamado ou da proposta de balcão (SB…). Também aceita o número da venda.</p>
+    <form id="ptF" class="row" style="gap:8px"><input id="ptQ" placeholder="Protocolo" style="flex:1" value="${esc(S.filtro.prot||'')}" autocomplete="off"><button class="btn gold">Localizar</button></form></div><div id="ptR"></div>`;
+  const buscar=async()=>{ const q=$('#ptQ').value.trim(); S.filtro.prot=q; const box=$('#ptR'); if(!q) return box.innerHTML=''; box.innerHTML='<div class="card mt"><div class="empty">Procurando…</div></div>';
+    const res=await protBuscar(q); if(!res.length){ box.innerHTML=`<div class="card mt"><div class="empty">Nenhum registro com o protocolo “${esc(q)}”.</div></div>`; return; }
+    box.innerHTML=(await Promise.all(res.slice(0,6).map(protDetalhe))).join(''); };
+  $('#ptF').onsubmit=e=>{ e.preventDefault(); buscar(); }; if(S.filtro.prot) buscar(); setTimeout(()=>$('#ptQ')?.focus(),50);
+};
+
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>

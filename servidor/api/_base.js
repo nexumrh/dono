@@ -168,8 +168,10 @@ export async function exigirEquipe(req, perfis = ['DONO', 'FINANCEIRO', 'GERENTE
 export async function clienteAsaas(v) {
   if (v.asaas?.customer) return { id: v.asaas.customer };
   const cpf = String(v.clienteCpf || '').replace(/\D/g, '');
+  // sem CPF válido não emite: a busca vazia no Asaas traria outro cliente e o boleto sairia sem o CPF do pagador
+  if (cpf.length !== 11) throw new Error(`venda nº ${v.numero}: CPF do cliente ausente ou inválido para emitir o boleto`);
   const achado = (await asaas('/customers?cpfCnpj=' + cpf)).data?.[0];
-  if (achado) return achado;
+  if (achado) { if (String(achado.cpfCnpj || '').replace(/\D/g, '') !== cpf) await asaas('/customers/' + achado.id, { method: 'POST', body: JSON.stringify({ cpfCnpj: cpf }) }).catch(() => {}); return achado; }
   const c = v.cliente || {};
   return asaas('/customers', { method: 'POST', body: JSON.stringify({
     name: v.clienteNome, cpfCnpj: cpf, email: c.email || undefined,
@@ -207,7 +209,7 @@ export async function gerarCobrancas(vendaId) {
     // 4) parcela nova: cria a cobrança (o Asaas aplica desconto, multa e juros e manda os lembretes)
     const corpo = {
       customer: cli.id, billingType: 'UNDEFINED', value: p.valor, dueDate: venc,
-      description: `${ap.recebedor || 'NexumCell'} · contrato ${v.numero} · parcela ${p.n}/${parcelas.length}`.slice(0, 500),
+      description: `${ap.recebedor || 'NexumCell'} · contrato ${v.numero} · parcela ${p.n}/${parcelas.length} · pagador ${v.clienteNome || ''} · CPF ${String(v.clienteCpf || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')}`.slice(0, 500),
       externalReference: `${vendaId}:${p.n}`,
       discount: { value: Number(ap.descontoPct) || 0, dueDateLimitDays: 0, type: 'PERCENTAGE' },
       fine: { value: Number(ap.multaPct) || 0, type: 'PERCENTAGE' },
