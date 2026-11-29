@@ -1664,9 +1664,9 @@ async function salvarBiometria(id, p, b, extra) {
   for (const k of ["documento", "selfie", "selfie2"]) if (!/^data:image\/(jpeg|png|webp);base64,/.test(String(b[k] || "")) || b[k].length > 4e5) throw erro2("Foto inv\xE1lida ou grande demais: " + k);
   const bio = await conferirRosto(b);
   await db.collection("empBiometria").doc(id).set({ documento: b.documento, selfie: b.selfie, selfie2: b.selfie2, em: Date.now(), cpf: p.cpf, lojaId: p.lojaId || "", ...extra });
-  const biometria = { status: bio.status, confianca: bio.confianca ?? null, observacao: bio.observacao, em: Date.now(), modo: extra.modo };
-  await db.collection("emprestimos").doc(id).set({ biometria, atualizadoEm: Date.now() }, { merge: true });
-  return biometria;
+  const biometria2 = { status: bio.status, confianca: bio.confianca ?? null, observacao: bio.observacao, em: Date.now(), modo: extra.modo };
+  await db.collection("emprestimos").doc(id).set({ biometria: biometria2, atualizadoEm: Date.now() }, { merge: true });
+  return biometria2;
 }
 async function analisar(id) {
   const ref = db.collection("emprestimos").doc(id), p = (await ref.get()).data();
@@ -2246,19 +2246,40 @@ async function repassar(vendaId, por) {
   }
   const valor = valorRepasse(v);
   if (!(valor > 0)) throw new Error("valor do repasse zerado");
+  const ests = (await db.collection("vendas").where("lojaId", "==", v.lojaId).where("status", "==", "CANCELADA").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.repasse?.status === "PAGO" && !x.repasse?.devolvido).sort((a, b) => (a.canceladoEm || 0) - (b.canceladoEm || 0));
+  const usar = [];
+  let saldo = valor;
+  for (const e of ests) {
+    const ve = r22(+e.repasse.valor || valorRepasse(e));
+    if (ve <= saldo) {
+      usar.push({ e, ve });
+      saldo = r22(saldo - ve);
+    }
+  }
+  const desconto = r22(valor - saldo), liquido = saldo;
+  const baixarEstornos = async (obs) => {
+    for (const { e, ve } of usar) await db.collection("vendas").doc(e.id).set({ repasse: { devolvido: { em: Date.now(), por, obs, compensado: true } }, estorno: { status: "COMPENSADO", valor: ve, baixadoEm: Date.now(), vendaRepasse: vendaId } }, { merge: true });
+  };
+  if (usar.length && !(liquido > 0)) {
+    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "Compensado com estorno", obs: `Estornos descontados: ${usar.map((x) => "n\xBA " + x.e.numero).join(", ")}`, descontoEstorno: desconto, transferido: 0, por, em: Date.now(), automatico: true } }, { merge: true });
+    await baixarEstornos(`Descontado do repasse da venda n\xBA ${v.numero}`);
+    await db.collection("logs").add({ em: Date.now(), acao: "Repasse compensado com estorno", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor} \u2212 estornos R$ ${desconto}`, por });
+    return { ok: true, valor, transferido: 0, descontoEstorno: desconto };
+  }
   await ref.set({ repasse: { status: "PROCESSANDO", valor, em: Date.now(), por } }, { merge: true });
   try {
     const t = await asaas("/transfers", { method: "POST", body: JSON.stringify({
-      value: valor,
+      value: liquido,
       operationType: "PIX",
       pixAddressKey: loja.pixChave,
       pixAddressKeyType: TIPOS[loja.pixTipo] || "EVP",
       description: `Repasse venda n\xBA ${v.numero} \u2014 ${v.clienteNome || ""}`.slice(0, 120),
       externalReference: "repasse:" + vendaId
     }) });
-    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "PIX autom\xE1tico (Asaas)", obs: t.id || "", asaasTransferencia: t.id || "", situacaoAsaas: t.status || "", por, em: Date.now(), automatico: true } }, { merge: true });
-    await db.collection("logs").add({ em: Date.now(), acao: "Repasse autom\xE1tico (Asaas)", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor} \u2192 ${loja.nome}`, por });
-    return { ok: true, valor, transferencia: t.id };
+    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "PIX autom\xE1tico (Asaas)", obs: (t.id || "") + (desconto ? ` \xB7 estornos descontados R$ ${desconto}` : ""), asaasTransferencia: t.id || "", situacaoAsaas: t.status || "", descontoEstorno: desconto, transferido: liquido, por, em: Date.now(), automatico: true } }, { merge: true });
+    if (usar.length) await baixarEstornos(`Descontado do repasse da venda n\xBA ${v.numero}`);
+    await db.collection("logs").add({ em: Date.now(), acao: "Repasse autom\xE1tico (Asaas)", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor}${desconto ? ` \u2212 estornos R$ ${desconto} = R$ ${liquido}` : ""} \u2192 ${loja.nome}`, por });
+    return { ok: true, valor, transferido: liquido, descontoEstorno: desconto, transferencia: t.id };
   } catch (e) {
     await ref.set({ repasse: { status: "PENDENTE", erroAuto: e.message.slice(0, 200), tentouEm: Date.now() } }, { merge: true });
     throw e;
@@ -5510,6 +5531,23 @@ async function liberarBot(token, pedido) {
   await registrarBot(ap, v, `Pediu libera\xE7\xE3o pelo app; a assistente n\xE3o liberou (${motivoBot}). Pedido enviado ao suporte.`, agora);
   return { ok: false, pendente: true, sugestao };
 }
+async function biometria(token) {
+  const as = await db.collection("aparelhos").doc(String(token)).get();
+  if (!as.exists) throw erro10("Contrato n\xE3o encontrado", 404);
+  const ap = as.data();
+  if (!ap.vendaId) return { ok: true, selfie: "" };
+  const [d, v] = await Promise.all([db.collection("docs").doc(ap.vendaId).get(), db.collection("vendas").doc(ap.vendaId).get()]);
+  const doc = d.data() || {}, venda = v.data() || {};
+  return {
+    ok: true,
+    selfie: String(doc.selfie || "").startsWith("data:image") || /^https:/.test(doc.selfie || "") ? doc.selfie : "",
+    apagada: !!doc.apagadoEm,
+    em: doc.criadoEm || venda.criadoEm || 0,
+    confianca: venda.biometria?.confianca ?? venda.face?.confianca ?? null,
+    loja: venda.lojaNome || "",
+    numero: venda.numero || ""
+  };
+}
 async function handler23(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
@@ -5520,6 +5558,7 @@ async function handler23(req, res) {
     if (b.acao === "prazo") return res.status(200).json(await prazoBot(b.token));
     if (b.acao === "liberar") return res.status(200).json(await liberarBot(b.token, b.pedido));
     if (b.acao === "recompra") return res.status(200).json(await recompraBot(b.token));
+    if (b.acao === "biometria") return res.status(200).json(await biometria(b.token));
     if (b.acao === "roubo") return res.status(200).json(await rouboBot(b.token, b.tipo, b.relato, b.bo));
     throw erro10("a\xE7\xE3o desconhecida");
   } catch (e) {
