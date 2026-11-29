@@ -700,6 +700,13 @@ service cloud.firestore {
     }
 
     // ---------- Contrato assinado no celular do cliente (ID = token secreto do link) ----------
+    // propostas do simulador de balcão (número + protocolo): equipe registra, ninguém altera
+    match /simulacoes/{id} {
+      allow create: if staff();
+      allow read: if hasRole(['DONO', 'FINANCEIRO', 'SUPORTE']) || (hasRole(['GERENTE']) && resource.data.lojaId == me().lojaId)
+                  || (hasRole(['VENDEDOR']) && resource.data.vendedorUid == request.auth.uid);
+      allow update, delete: if false;
+    }
     match /assinaturas/{tk} {
       allow get: if signed();
       allow list: if false;

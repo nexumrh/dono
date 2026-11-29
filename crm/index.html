@@ -450,7 +450,7 @@ async function liberar(i, h) {
   if (!h) { motivo = (prompt('Motivo da recusa (o cliente não vê):', 'Atraso longo, precisa pagar para liberar') || '').trim(); if (!motivo) return; }
   try { if (h) await DB.set('aparelhos', x.token, { modo: 'AUTO', liberadoAte: Date.now() + h * 3600e3, modoPor: C.me.nome, modoMotivo: `Pedido do cliente pelo app (parcela ${x.parcela})` });
     await DB.set('liberacoes', i.id, { status: h ? 'APROVADA' : 'RECUSADA', horas: h || 0, porNome: C.me.nome, por: C.me.uid, decididoEm: Date.now(), motivoRecusa: motivo || null });
-    if (h) await DB.add(`suporteApp/${x.token}/msgs`, { de: 'suporte', texto: `Liberamos o seu aparelho por ${h} horas. Regularize a parcela pelo app (aba Parcelas → PIX) para não bloquear de novo.`, em: Date.now(), porNome: C.me.nome.split(' ')[0] }).catch(() => { });
+    if (h) await DB.add(`suporteApp/${x.token}/msgs`, { de: 'suporte', texto: `Seu aparelho foi liberado por *${h} horas*. Para evitar um novo bloqueio, regularize a parcela pelo aplicativo NexumCell (Parcelas → Pix).`, em: Date.now(), porNome: C.me.nome.split(' ')[0] }).catch(() => { });
     toast(h ? `Liberado por ${h} h. O aparelho destrava em instantes.` : 'Pedido recusado'); } catch (e) { toast('Não foi possível: ' + (e.code || e.message), true); }
 }
 async function decidirPre(i, st) {
@@ -921,7 +921,7 @@ const MOTIVOS_PAD = ['Trava / aparelho bloqueado', 'Pagamento / Pix', 'Liberaç�
 const SLA_PAD = { suporte: 15, financeiro: 30, comercial: 60 };
 const motivos = () => C.cfg.motivos?.length ? C.cfg.motivos : MOTIVOS_PAD;
 const slaMin = f => +(C.cfg.sla?.[f] ?? SLA_PAD[f] ?? 30);
-const MSG_PAD = { lembrete: 'Olá, {nome}! Lembrete da NexumCell: a parcela {parcela} de {valor} vence em {venc}. Pague pelo app NexumCell (aba Parcelas → Pix) e evite o bloqueio do aparelho.', vencida: 'Olá, {nome}. A parcela {parcela} de {valor}, que venceu em {venc}, ainda está em aberto. Regularize pelo app NexumCell (aba Parcelas → Pix). Se precisar, responda esta mensagem que a gente ajuda.', aniversario: 'Feliz aniversário, {nome}! A equipe NexumCell deseja um dia incrível para você.', pesquisa: 'Obrigado pelo contato, {nome}! Como foi o seu atendimento? Responda com uma nota de 1 a 5 (5 = ótimo).' };
+const MSG_PAD = { lembrete: '*NexumCell · Aviso de vencimento*\n\nOlá, {nome}.\nInformamos que a parcela {parcela}, no valor de *{valor}*, vence em *{venc}*.\n\nO pagamento pode ser feito pelo aplicativo NexumCell (Parcelas → Pix). Manter as parcelas em dia evita o bloqueio do aparelho.\n\nCaso o pagamento já tenha sido efetuado, desconsidere esta mensagem.', vencida: '*NexumCell · Parcela em aberto*\n\nOlá, {nome}.\nIdentificamos que a parcela {parcela}, no valor de *{valor}*, com vencimento em *{venc}*, permanece em aberto.\n\nA regularização pode ser feita pelo aplicativo NexumCell (Parcelas → Pix). Se precisar de condições especiais, responda esta mensagem e nossa equipe dará o devido atendimento.\n\nCaso o pagamento já tenha sido efetuado, desconsidere esta mensagem.', aniversario: 'Olá, {nome}.\nA equipe NexumCell deseja a você um feliz aniversário e um novo ano repleto de conquistas.\n\nAgradecemos a sua confiança.', pesquisa: 'Olá, {nome}. Agradecemos o seu contato com a NexumCell.\n\n*Pesquisa de satisfação*\nComo você avalia o atendimento recebido? Responda com uma nota de *1* a *5*, sendo 5 a melhor avaliação.' };
 let msgDe = k => C.cfg.msgs?.[k] || MSG_PAD[k];
 const fin = () => dono() || C.papel === 'financeiro';
 const brlC = v => brl(v).replace(/\s/g, ' ');
@@ -2982,7 +2982,7 @@ function restaurarTreino() { try { const x = JSON.parse(sessionStorage.getItem('
    Ajustes do atendimento: só o dono vê e altera. */
 const autoFimMin = () => { const v = C.cfg.autoFimMin; return v === undefined || v === null || v === '' ? 3 : +v; };
 const _autoFim = new Set();
-const MSG_AUTO_FIM = p => `Como não tivemos resposta nos últimos minutos, este atendimento foi encerrado. Se ainda precisar de ajuda, é só escrever de novo que a gente continua daqui. Protocolo ${p}.`;
+const MSG_AUTO_FIM = p => `*Atendimento encerrado*\nPor ausência de interação nos últimos minutos, este atendimento foi encerrado.\nProtocolo: *${p}*\n\nCaso ainda precise de ajuda, basta enviar uma nova mensagem e daremos continuidade ao seu atendimento.`;
 function paraEncerrar(i, lim) {
   const r = i.raw || {};
   if (i.canal === 'portal') { const ms = r.msgs || [], u = ms[ms.length - 1]; return r.status === 'HUMANO' && u && u.de === 'atendente' && !u.auto && +u.em <= lim; }

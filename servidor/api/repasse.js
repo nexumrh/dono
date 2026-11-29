@@ -1,6 +1,7 @@
 // Repasse automático às lojas: PIX pelo Asaas (transferência) para a chave PIX cadastrada na loja.
 // POST /api/repasse {"vendaIds":[...]}  (Dono/Financeiro) → transfere e marca o repasse como PAGO
 // A rotina da manhã também repassa sozinha as vendas ativas, se “Repasse automático” estiver ligado.
+// Estornos (venda cancelada depois do repasse pago) da mesma loja são descontados do valor transferido.
 // Atenção: no Asaas, transferências por API podem exigir autorização (SMS/token ou webhook de validação).
 import { db, cors, exigirEquipe, asaas, asaasLigadoSrv, hoje, config } from './_base.js';
 
@@ -23,13 +24,28 @@ export async function repassar(vendaId, por) {
     if (raizes.length && !raizes.includes(dg(loja.pixChave).slice(0, 8))) throw new Error(`a chave PIX da loja ${loja.nome || ''} não é do CNPJ da empresa cadastrada`);
     if (loja.pixValidado !== true) throw new Error(`a titularidade da conta da loja ${loja.nome || ''} ainda não foi validada pela NexumCell`); }
   const valor = valorRepasse(v); if (!(valor > 0)) throw new Error('valor do repasse zerado');
+  // estornos: vendas da mesma loja canceladas depois do repasse pago são descontadas deste repasse
+  const ests = (await db.collection('vendas').where('lojaId', '==', v.lojaId).where('status', '==', 'CANCELADA').get()).docs
+    .map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.repasse?.status === 'PAGO' && !x.repasse?.devolvido)
+    .sort((a, b) => (a.canceladoEm || 0) - (b.canceladoEm || 0));
+  const usar = []; let saldo = valor;
+  for (const e of ests) { const ve = r2(+e.repasse.valor || valorRepasse(e)); if (ve <= saldo) { usar.push({ e, ve }); saldo = r2(saldo - ve); } }
+  const desconto = r2(valor - saldo), liquido = saldo;
+  const baixarEstornos = async (obs) => { for (const { e, ve } of usar) await db.collection('vendas').doc(e.id).set({ repasse: { devolvido: { em: Date.now(), por, obs, compensado: true } }, estorno: { status: 'COMPENSADO', valor: ve, baixadoEm: Date.now(), vendaRepasse: vendaId } }, { merge: true }); };
+  if (usar.length && !(liquido > 0)) {
+    await ref.set({ repasse: { status: 'PAGO', valor, pagoEm: hoje(), forma: 'Compensado com estorno', obs: `Estornos descontados: ${usar.map((x) => 'nº ' + x.e.numero).join(', ')}`, descontoEstorno: desconto, transferido: 0, por, em: Date.now(), automatico: true } }, { merge: true });
+    await baixarEstornos(`Descontado do repasse da venda nº ${v.numero}`);
+    await db.collection('logs').add({ em: Date.now(), acao: 'Repasse compensado com estorno', alvo: vendaId, det: `nº ${v.numero} · R$ ${valor} − estornos R$ ${desconto}`, por });
+    return { ok: true, valor, transferido: 0, descontoEstorno: desconto };
+  }
   await ref.set({ repasse: { status: 'PROCESSANDO', valor, em: Date.now(), por } }, { merge: true });
   try {
-    const t = await asaas('/transfers', { method: 'POST', body: JSON.stringify({ value: valor, operationType: 'PIX', pixAddressKey: loja.pixChave, pixAddressKeyType: TIPOS[loja.pixTipo] || 'EVP',
+    const t = await asaas('/transfers', { method: 'POST', body: JSON.stringify({ value: liquido, operationType: 'PIX', pixAddressKey: loja.pixChave, pixAddressKeyType: TIPOS[loja.pixTipo] || 'EVP',
       description: `Repasse venda nº ${v.numero} — ${v.clienteNome || ''}`.slice(0, 120), externalReference: 'repasse:' + vendaId }) });
-    await ref.set({ repasse: { status: 'PAGO', valor, pagoEm: hoje(), forma: 'PIX automático (Asaas)', obs: t.id || '', asaasTransferencia: t.id || '', situacaoAsaas: t.status || '', por, em: Date.now(), automatico: true } }, { merge: true });
-    await db.collection('logs').add({ em: Date.now(), acao: 'Repasse automático (Asaas)', alvo: vendaId, det: `nº ${v.numero} · R$ ${valor} → ${loja.nome}`, por });
-    return { ok: true, valor, transferencia: t.id };
+    await ref.set({ repasse: { status: 'PAGO', valor, pagoEm: hoje(), forma: 'PIX automático (Asaas)', obs: (t.id || '') + (desconto ? ` · estornos descontados R$ ${desconto}` : ''), asaasTransferencia: t.id || '', situacaoAsaas: t.status || '', descontoEstorno: desconto, transferido: liquido, por, em: Date.now(), automatico: true } }, { merge: true });
+    if (usar.length) await baixarEstornos(`Descontado do repasse da venda nº ${v.numero}`);
+    await db.collection('logs').add({ em: Date.now(), acao: 'Repasse automático (Asaas)', alvo: vendaId, det: `nº ${v.numero} · R$ ${valor}${desconto ? ` − estornos R$ ${desconto} = R$ ${liquido}` : ''} → ${loja.nome}`, por });
+    return { ok: true, valor, transferido: liquido, descontoEstorno: desconto, transferencia: t.id };
   } catch (e) {
     await ref.set({ repasse: { status: 'PENDENTE', erroAuto: e.message.slice(0, 200), tentouEm: Date.now() } }, { merge: true });
     throw e;
