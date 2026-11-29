@@ -2,6 +2,7 @@
 // Os arquivos de api/ são os mesmos da Vercel; aqui só traduzimos o pedido/resposta do Cloudflare
 // para o formato (req, res) que eles usam. Rotinas diárias: [triggers] crons no wrangler.toml.
 import pix from '../api/pix.js';
+import comercial from '../api/comercial.js';
 import loja from '../api/loja.js';
 import pixAutomatico from '../api/pix-automatico.js';
 import asaasWebhook from '../api/asaas-webhook.js';
@@ -37,7 +38,7 @@ import assistenteDono from '../api/assistente-dono.js';
 import vendaAcoes from '../api/venda-acoes.js';
 import { ajudaArtigos } from '../api/crm-extra.js';
 
-const ROTAS = { 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
+const ROTAS = { comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
 
 function carregarEnv(env) {
   globalThis.process = globalThis.process || { env: {} };

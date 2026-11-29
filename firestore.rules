@@ -152,7 +152,9 @@ service cloud.firestore {
 
     // ---------- Fotos do documento e biometria facial (só Dono e Financeiro veem) ----------
     match /docs/{id} {
-      allow read: if hasRole(['DONO', 'FINANCEIRO']);
+      allow read: if hasRole(['DONO', 'FINANCEIRO'])
+                  // comercial confere documento e selfie das vendas dele (canal COMERCIAL)
+                  || (hasRole(['COMERCIAL']) && get(/databases/$(database)/documents/vendas/$(id)).data.get('canal', '') == 'COMERCIAL');
       allow create: if hasRole(['DONO', 'GERENTE', 'VENDEDOR']) && request.resource.data.vendedorUid == request.auth.uid;
       // dono pode apagar fotos e biometria (pedido de exclusão LGPD)
       allow update: if hasRole(['DONO']);
@@ -262,6 +264,9 @@ service cloud.firestore {
                     || (hasRole(['SUPORTE']) && resource.data.status != 'CANCELADA' && request.resource.data.status == 'CANCELADA'
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))
                     || (hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assinaturaPendente']))
+                    // comercial cancela a venda dele (canal COMERCIAL) antes da entrega
+                    || (hasRole(['COMERCIAL']) && resource.data.get('canal', '') == 'COMERCIAL' && resource.data.status in ['REMOTA', 'ANALISE', 'APROVADA'] && request.resource.data.status == 'CANCELADA'
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))
                     // vendedor: escolher aparelho (preço do catálogo, entrada mínima)
                     || (minhaVenda() && resource.data.status == 'APROVADA' && request.resource.data.status == 'APROVADA'
                         && semMexer(['analise', 'cliente', 'clienteCpf', 'vendedorUid', 'lojaId', 'vip'])
