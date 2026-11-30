@@ -579,7 +579,11 @@ service cloud.firestore {
       allow read, write: if hasRole(['DONO']) || (signed() && request.auth.uid == uid && hasRole(['SUPORTE', 'FINANCEIRO', 'COMERCIAL']));
     }
     // ===== app Minhas Metas: o gerente cuida da loja dele (escopo = lojaId) e o dono da equipe NexumCell (escopo 'nexum') e de qualquer loja
-    function metasGestor(esc) { return hasRole(['DONO']) || (hasRole(['GERENTE']) && me().lojaId == esc); }
+    function metasGestor(esc) { return (hasRole(['DONO']) && !esc.matches('^dc[0-9]+_.+')) || (hasRole(['GERENTE']) && me().lojaId == esc) || metasGerDc(esc); }
+    // DATACON: o gerente da loja DATACON entra no app pelo CPF e define as metas só do escopo da loja dele (dc{código}_{loja})
+    function metasGerDc(esc) { return signed() && esc.matches('^dc[0-9]+_.+') && exists(/databases/$(database)/documents/metasAcesso/$(request.auth.uid))
+      && get(/databases/$(database)/documents/metasAcesso/$(request.auth.uid)).data.escopo == esc
+      && get(/databases/$(database)/documents/metasAcesso/$(request.auth.uid)).data.get('gestor', false) == true; }
     function metasAc() { return get(/databases/$(database)/documents/metasAcesso/$(request.auth.uid)).data; }
     function metasFunc(esc) { return signed() && exists(/databases/$(database)/documents/metasAcesso/$(request.auth.uid)) && metasAc().escopo == esc; }
     // gerente que entra no app pelo CPF: vê a equipe da loja dele (só leitura)
@@ -588,6 +592,8 @@ service cloud.firestore {
     function metasVend(esc, cpf) { return signed() && exists(/databases/$(database)/documents/metasPessoas/$(esc + '_' + cpf)) && get(/databases/$(database)/documents/metasPessoas/$(esc + '_' + cpf)).data.get('vendedorUid', '') == request.auth.uid; }
     match /metasAcesso/{uid} { allow read: if signed() && request.auth.uid == uid; allow write: if false; }
     match /metasTentativas/{id} { allow read, write: if false; }
+    // escopos das lojas DATACON (nome da loja); gravados só pelo servidor
+    match /metasEscopos/{esc} { allow read: if metasFunc(esc) || metasGerDc(esc); allow write: if false; }
     match /metasPessoas/{id} {
       allow read: if (signed() && resource == null) || (signed() && (resource.data.get('uid', '') == request.auth.uid || resource.data.get('vendedorUid', '') == request.auth.uid)) || metasGestor(resource.data.escopo) || metasGerFunc(resource.data.escopo);
       allow create: if metasGestor(request.resource.data.escopo) && id == request.resource.data.escopo + '_' + request.resource.data.cpf;

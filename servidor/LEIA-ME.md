@@ -19,10 +19,11 @@ Sem ele tudo continua funcionando com PIX estático e baixa manual. Com ele, as 
 | `/api/assinatura` | portal do cliente e portais | carimbo da assinatura; ZapSign |
 | `/api/zapsign-webhook` | ZapSign | contrato assinado → venda segue para a entrada |
 | `/api/assistente` | portal do cliente | IA (Groq) |
+| `/api/datacon-metas` | servidor do DATACON | recebe de hora em hora as vendas pagas das lojas DATACON para o app Minhas Metas (assinado com `DATACON_SEGREDO`) |
 | `/api/cron` (só Vercel) | agendador | rotinas 9h e 19h |
 
 ## Variáveis
-Segredos (nunca no GitHub): `FIREBASE_SERVICE_ACCOUNT`, `DONO_EMAIL`, `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `BREVO_API_KEY`, `BREVO_REMETENTE`, `BREVO_WHATSAPP_NUMERO`, `BREVO_WA_TEMPLATE_LEMBRETE`, `BREVO_WA_TEMPLATE_ATRASO`, `BREVO_WA_TEMPLATE_RECIBO`, `BREVO_WA_TEMPLATE_RESUMO`, `GROQ_API_KEY`, `FOCUS_NFE_TOKEN`, `ZAPSIGN_TOKEN`, `ZAPSIGN_WEBHOOK_TOKEN`, `CRON_SECRET` (só Vercel).
+Segredos (nunca no GitHub): `FIREBASE_SERVICE_ACCOUNT`, `DONO_EMAIL`, `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `BREVO_API_KEY`, `BREVO_REMETENTE`, `BREVO_WHATSAPP_NUMERO`, `BREVO_WA_TEMPLATE_LEMBRETE`, `BREVO_WA_TEMPLATE_ATRASO`, `BREVO_WA_TEMPLATE_RECIBO`, `BREVO_WA_TEMPLATE_RESUMO`, `GROQ_API_KEY`, `FOCUS_NFE_TOKEN`, `ZAPSIGN_TOKEN`, `ZAPSIGN_WEBHOOK_TOKEN`, `DATACON_SEGREDO` (integração DATACON → Minhas Metas; o mesmo segredo gerado no Admin Master do DATACON), `CRON_SECRET` (só Vercel).
 
 Não secretas (no `wrangler.toml` → `[vars]`): `ASAAS_URL`, `PORTAL_ORIGEM`, `PORTAL_CLIENTE_URL`, `BREVO_REMETENTE_NOME`, `BREVO_SMS_REMETENTE`, `FOCUS_NFE_URL`, `ZAPSIGN_URL`, `ROTINA_MAX`.
 

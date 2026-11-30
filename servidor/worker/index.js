@@ -32,13 +32,14 @@ import crmIa from '../api/crm-ia.js';
 import ouvidoria from '../api/ouvidoria.js';
 import avisarDono from '../api/avisar-dono.js';
 import metas from '../api/metas.js';
+import dataconMetas from '../api/datacon-metas.js';
 import atendimento from '../api/atendimento.js';
 import localizar from '../api/localizar.js';
 import assistenteDono from '../api/assistente-dono.js';
 import vendaAcoes from '../api/venda-acoes.js';
 import { ajudaArtigos } from '../api/crm-extra.js';
 
-const ROTAS = { comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
+const ROTAS = { 'datacon-metas': dataconMetas, comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
 
 function carregarEnv(env) {
   globalThis.process = globalThis.process || { env: {} };
@@ -52,9 +53,9 @@ async function atender(request) {
   const fn = ROTAS[nome];
   if (!fn) return new Response(JSON.stringify({ erro: 'rota não existe' }), { status: 404, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
   const headers = {}; request.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-  let body = {};
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) { const t = await request.text(); try { body = t ? JSON.parse(t) : {}; } catch (e) { body = {}; } }
-  const req = { method: request.method, headers, body, query: Object.fromEntries(url.searchParams), url: url.pathname + url.search };
+  let body = {}, rawBody;
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) { const t = await request.text(); rawBody = t; try { body = t ? JSON.parse(t) : {}; } catch (e) { body = {}; } }
+  const req = { method: request.method, headers, body, rawBody, query: Object.fromEntries(url.searchParams), url: url.pathname + url.search };
   let status = 200, saida = null, feito = false; const h = new Headers();
   const res = {
     setHeader: (k, v) => { h.set(k, v); return res; },

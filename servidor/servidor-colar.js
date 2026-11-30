@@ -4078,7 +4078,7 @@ async function handler16(req, res) {
         }
       }
       await p.ref.set({ uid, ativado: true, email, precisaTrocar: true, senhaTrocada: false, ativadoEm: p.ativadoEm || Date.now() }, { merge: true });
-      await db.collection("metasAcesso").doc(uid).set({ cpf, escopo: p.escopo, pessoaId: p.id, nome: p.nome || "", em: Date.now() }, { merge: true });
+      await db.collection("metasAcesso").doc(uid).set({ cpf, escopo: p.escopo, pessoaId: p.id, nome: p.nome || "", em: Date.now(), ...p.origem === "DATACON" ? { origem: "DATACON", gestor: p.cargo === "GERENTE" } : {} }, { merge: true });
       return res.json({ ok: true, email, senhaInicial: SENHA_INICIAL });
     }
     if (b.acao === "trocar") {
@@ -5860,13 +5860,13 @@ async function conferirLink(tok2) {
   const mac = await hmac(LINK(), "LINK|" + exp);
   return b64url2(mac) === b;
 }
-function pagina(cod, erro17) {
+function pagina(cod, erro18) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NexumCell \u2014 Remover a trava</title>
 <style>body{margin:0;font-family:system-ui,Arial,sans-serif;background:#0B1E35;color:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}
 .card{background:#071424;border:1px solid #1b3350;border-radius:14px;padding:24px;max-width:460px;width:100%}
 h1{font-size:18px;margin:0 0 6px}.cod{font-size:42px;letter-spacing:6px;font-weight:800;color:#C9A84C;text-align:center;margin:18px 0}
 ol{line-height:1.7;font-size:15px;padding-left:18px;margin:8px 0}.muted{color:#9FB0C3;font-size:13px}.err{color:#E07A5F}</style></head>
-<body><div class="card">${erro17 ? `<h1>Remover a trava</h1><p class="err">${erro17}</p>` : `<h1>NexumCell \u2014 Remover a trava</h1>
+<body><div class="card">${erro18 ? `<h1>Remover a trava</h1><p class="err">${erro18}</p>` : `<h1>NexumCell \u2014 Remover a trava</h1>
 <p class="muted">No aparelho, na tela do app NexumCell, toque em \u201CProblema? Inserir c\xF3digo de remo\xE7\xE3o da loja\u201D e digite o c\xF3digo:</p>
 <div class="cod">${cod}</div>
 <ol><li>Toque em <b>Remover</b> no aparelho.</li><li>A trava sai e o app se desinstala.</li><li>Depois, reinstale a trava (QR ou cabo USB) para refazer a venda.</li></ol>
@@ -6063,13 +6063,95 @@ Responda no Painel do Dono, no bot\xE3o de conversa no canto da tela.`
   }
 }
 
+// api/datacon-metas.js
+init_base();
+var soD5 = (s) => String(s || "").replace(/\D/g, "");
+var limpa = (s, n = 60) => String(s || "").replace(/[^\w\s.\-À-ÿ·]/g, "").trim().slice(0, n);
+var idSeguro = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+var n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+var erro14 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var escopoDatacon = (empresaCodigo, lojaCodigo) => `dc${idSeguro(empresaCodigo)}_${idSeguro(lojaCodigo)}`;
+async function hmacHex(segredo, texto) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(texto)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function conferirAssinatura(req) {
+  const segredo = process.env.DATACON_SEGREDO || "";
+  if (segredo.length < 32) throw erro14("Integra\xE7\xE3o DATACON n\xE3o configurada neste servidor (vari\xE1vel DATACON_SEGREDO).", 503);
+  const ts = String(req.headers["x-datacon-ts"] || ""), ass = String(req.headers["x-datacon-assinatura"] || "");
+  if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 5 * 6e4) throw erro14("Assinatura vencida.", 401);
+  const esperado = await hmacHex(segredo, `${ts}.${req.rawBody ?? JSON.stringify(req.body || {})}`);
+  let dif = ass.length ^ esperado.length;
+  for (let i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ ass.charCodeAt(i % (ass.length || 1));
+  if (dif) throw erro14("Assinatura inv\xE1lida.", 401);
+}
+async function handler30(req, res) {
+  res.setHeader("access-control-allow-origin", "*");
+  if (req.method === "OPTIONS") return res.status(204).end();
+  try {
+    if (req.method !== "POST") throw erro14("Use POST.", 405);
+    await conferirAssinatura(req);
+    const b = req.body || {};
+    if (b.acao === "ping") return res.json({ ok: true, servidor: "NexumCell \xB7 Minhas Metas" });
+    const mes = String(b.mes || ""), cod = idSeguro(b.empresaCodigo), empresaNome = limpa(b.empresaNome, 80) || "Empresa DATACON";
+    if (!/^\d{4}-\d{2}$/.test(mes)) throw erro14("M\xEAs inv\xE1lido.");
+    if (!cod) throw erro14("C\xF3digo da empresa n\xE3o informado.");
+    const lojas = (Array.isArray(b.lojas) ? b.lojas : []).slice(0, 200).map((l) => ({ id: String(l.id || ""), codigo: idSeguro(l.codigo || l.id), nome: limpa(l.nome, 60) || "Loja" })).filter((l) => l.id && l.codigo);
+    if (!lojas.length) return res.json({ ok: true, gravados: 0, escopos: 0 });
+    const porId = Object.fromEntries(lojas.map((l) => [l.id, l]));
+    const agora = Date.now(), auto = {}, pessoasPorEscopo = {};
+    for (const l of lojas) {
+      const esc = escopoDatacon(cod, l.codigo);
+      auto[esc] = {};
+      pessoasPorEscopo[esc] = [];
+      await db.collection("metasEscopos").doc(esc).set({ escopo: esc, origem: "DATACON", empresa: String(b.empresa || ""), empresaCodigo: cod, empresaNome, lojaId: l.id, lojaCodigo: l.codigo, lojaNome: l.nome, nome: `${empresaNome} \xB7 ${l.nome}`, atualizadoEm: agora }, { merge: true });
+    }
+    let gravados = 0;
+    for (const p of (Array.isArray(b.pessoas) ? b.pessoas : []).slice(0, 2e3)) {
+      const cpf = soD5(p.cpf);
+      if (cpf.length !== 11) continue;
+      const cargo = p.papel === "GERENTE" ? "GERENTE" : "VENDEDOR";
+      const ids = (Array.isArray(p.lojas) && p.lojas.length ? p.lojas : lojas.map((l) => l.id)).filter((id) => porId[id]);
+      ids.forEach((id, i) => {
+        const esc = escopoDatacon(cod, porId[id].codigo);
+        pessoasPorEscopo[esc].push({ cpf, nome: limpa(p.nome, 80), cargo });
+        auto[esc][cpf] = i === 0 ? {
+          aparelhos: Math.round(Number(p.aparelhos) || 0),
+          faturamento: n2(p.aparelhosValor),
+          capas: Math.round(Number(p.capas) || 0),
+          peliculas: Math.round(Number(p.peliculas) || 0),
+          acessorios: n2(p.acessoriosValor),
+          fatTotal: n2(p.faturamento),
+          em: agora
+        } : { aparelhos: 0, faturamento: 0, capas: 0, peliculas: 0, acessorios: 0, fatTotal: 0, em: agora };
+      });
+      gravados++;
+    }
+    for (const [esc, ps] of Object.entries(pessoasPorEscopo)) {
+      for (const p of ps) {
+        const ref = db.collection("metasPessoas").doc(`${esc}_${p.cpf}`), ant = await ref.get();
+        if (!ant.exists) await ref.set({ escopo: esc, cpf: p.cpf, nome: p.nome, cargo: p.cargo, ativo: true, origem: "DATACON", criadoEm: agora, atualizadoEm: agora });
+        else if (ant.data().origem === "DATACON") {
+          await ref.set({ nome: p.nome, cargo: p.cargo, atualizadoEm: agora }, { merge: true });
+          const uid = ant.data().uid;
+          if (uid) await db.collection("metasAcesso").doc(uid).set({ gestor: p.cargo === "GERENTE", origem: "DATACON" }, { merge: true });
+        }
+      }
+      await db.collection("metasPlano").doc(`${esc}_${mes}`).set({ escopo: esc, mes, auto: auto[esc], origem: "DATACON", autoEm: agora }, { merge: true });
+    }
+    return res.json({ ok: true, gravados, escopos: lojas.length });
+  } catch (e) {
+    return res.status(e.status || 500).json({ erro: e.message });
+  }
+}
+
 // api/atendimento.js
 init_base();
 init_crm_rotinas();
 init_erros();
 var ONLINE_MS = 3 * 6e4;
 var TMA_PAD = 5;
-var erro14 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var erro15 = (m, s = 400) => Object.assign(new Error(m), { status: s });
 var DIAS = ["domingo", "segunda-feira", "ter\xE7a-feira", "quarta-feira", "quinta-feira", "sexta-feira", "s\xE1bado"];
 function horario(cfg, agora = Date.now()) {
   const ini = +(cfg.atendHoraIni ?? 8), fim = +(cfg.atendHoraFim ?? 20), dom = cfg.atendDomingo === "sim";
@@ -6094,9 +6176,9 @@ var esperando = (a) => a.status === "HUMANO" && !(a.msgs || []).some((m) => m.de
 async function meu(req, id) {
   const eu = await exigirEquipe(req, ["VENDEDOR", "GERENTE", "DONO"]);
   const ref = db.collection("atendimentos").doc(String(id || "")), s = await ref.get();
-  if (!s.exists) throw erro14("Atendimento n\xE3o encontrado", 404);
+  if (!s.exists) throw erro15("Atendimento n\xE3o encontrado", 404);
   const a = s.data();
-  if (a.abertoPor !== eu.uid && eu.role !== "DONO") throw erro14("Este atendimento n\xE3o \xE9 seu", 403);
+  if (a.abertoPor !== eu.uid && eu.role !== "DONO") throw erro15("Este atendimento n\xE3o \xE9 seu", 403);
   return { eu, ref, a };
 }
 async function fila(req, id) {
@@ -6120,9 +6202,9 @@ async function fila(req, id) {
 async function avaliar(req, b) {
   const { eu, ref, a } = await meu(req, b.id);
   const nota2 = Math.round(+b.nota);
-  if (!(nota2 >= 1 && nota2 <= 5)) throw erro14("Escolha uma nota de 1 a 5");
-  if (a.status !== "CONCLUIDO") throw erro14("A avalia\xE7\xE3o abre quando o atendimento for conclu\xEDdo");
-  if (a.pesquisa) throw erro14("Este atendimento j\xE1 foi avaliado", 409);
+  if (!(nota2 >= 1 && nota2 <= 5)) throw erro15("Escolha uma nota de 1 a 5");
+  if (a.status !== "CONCLUIDO") throw erro15("A avalia\xE7\xE3o abre quando o atendimento for conclu\xEDdo");
+  if (a.pesquisa) throw erro15("Este atendimento j\xE1 foi avaliado", 409);
   const atr = (await db.collection("crmAtrib").doc("portal_" + b.id).get()).data() || {};
   let uid = atr.uid || "", nome = atr.nome || "";
   if (!uid) {
@@ -6156,7 +6238,7 @@ async function avaliar(req, b) {
 async function limite(uid) {
   const h = (/* @__PURE__ */ new Date()).toISOString().slice(0, 13), ref = db.collection("atendIaUso").doc(uid), d = (await ref.get()).data() || {};
   const n = d.h === h ? (+d.n || 0) + 1 : 1;
-  if (n > 40) throw erro14("Muitas perguntas seguidas. Espere alguns minutos ou chame um atendente.", 429);
+  if (n > 40) throw erro15("Muitas perguntas seguidas. Espere alguns minutos ou chame um atendente.", 429);
   await ref.set({ h, n }, { merge: true });
 }
 var PROMPT = (a, eu, extra) => `Voc\xEA \xE9 a assistente virtual de suporte da NexumCell e conversa com um ${eu.role === "GERENTE" ? "gerente" : "vendedor"} de loja parceira (${a.lojaNome || "loja parceira"}), n\xE3o com o cliente final. A NexumCell vende celular parcelado com trava do aparelho, faz an\xE1lise de cr\xE9dito pr\xF3pria e oferece empr\xE9stimo.
@@ -6169,7 +6251,7 @@ ${extra.orientacoes ? "Orienta\xE7\xF5es do dono:\n" + extra.orientacoes + "\n" 
 Responda s\xF3 em JSON: {"resposta":"texto pronto para mostrar","atendente":true|false,"resumo":"uma linha descrevendo o problema para a equipe"}.`;
 async function ia(req, b) {
   const { eu, a } = await meu(req, b.id);
-  if (a.status === "CONCLUIDO") throw erro14("Atendimento conclu\xEDdo");
+  if (a.status === "CONCLUIDO") throw erro15("Atendimento conclu\xEDdo");
   await limite(eu.uid);
   const msgs = (a.msgs || []).filter((m) => (m.t || m.arquivo) && ["user", "bot", "atendente"].includes(m.de)).slice(-14);
   const ultM = [...msgs].reverse().find((m) => m.de === "user"), foto = await lerFotoTela(ultM);
@@ -6185,7 +6267,7 @@ async function ia(req, b) {
     j = JSON.parse(t);
   } catch (e) {
     if (cods.length) return { texto: cods.map(resolucaoTexto).join("\n\n"), atendente: false, codigos: cods, fonte: "catalogo" };
-    throw erro14(e.message || "A IA n\xE3o respondeu", e.status || 502);
+    throw erro15(e.message || "A IA n\xE3o respondeu", e.status || 502);
   }
   return { texto: String(j.resposta || "").trim(), atendente: !!j.atendente, resumo: String(j.resumo || "").slice(0, 200), codigos: cods, fonte: "ia", ...foto ? { foto: { tela: foto.tela, texto: String(foto.texto || "").slice(0, 300) } } : {} };
 }
@@ -6208,7 +6290,7 @@ async function lerFotoTela(m) {
     return null;
   }
 }
-async function handler30(req, res) {
+async function handler31(req, res) {
   if (cors(req, res)) return;
   try {
     const b = req.body || {};
@@ -6217,10 +6299,10 @@ async function handler30(req, res) {
     if (b.acao === "ia") return res.json(await ia(req, b));
     if (b.acao === "resolucao") {
       const c = String(b.codigo || "");
-      if (!ERROS[c]) throw erro14("C\xF3digo n\xE3o encontrado", 404);
+      if (!ERROS[c]) throw erro15("C\xF3digo n\xE3o encontrado", 404);
       return res.json({ texto: resolucaoTexto(c), ...ERROS[c] });
     }
-    throw erro14("A\xE7\xE3o inv\xE1lida");
+    throw erro15("A\xE7\xE3o inv\xE1lida");
   } catch (e) {
     return res.status(e.status || 500).json({ erro: e.message });
   }
@@ -6230,23 +6312,23 @@ async function handler30(req, res) {
 init_base();
 var dias5 = (a, b) => Math.round((/* @__PURE__ */ new Date(b + "T12:00:00Z") - /* @__PURE__ */ new Date(a + "T12:00:00Z")) / 864e5);
 var atrasoDe = (v, h = hoje()) => Math.max(0, ...(v.parcelas || []).filter((p) => !p.pago && p.venc && p.venc < h).map((p) => dias5(p.venc, h)));
-var erro15 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var erro16 = (m, s = 400) => Object.assign(new Error(m), { status: s });
 async function pedir(b, eu) {
   const vendaId = String(b.vendaId || ""), motivo = b.motivo === "roubo" ? "roubo" : "atraso", obs = String(b.obs || "").trim().slice(0, 300);
-  if (!vendaId) throw erro15("Informe o contrato");
+  if (!vendaId) throw erro16("Informe o contrato");
   const vs = await db.collection("vendas").doc(vendaId).get();
-  if (!vs.exists) throw erro15("Contrato n\xE3o encontrado", 404);
+  if (!vs.exists) throw erro16("Contrato n\xE3o encontrado", 404);
   const v = vs.data(), tk = v.aparelhoToken;
-  if (v.status !== "ATIVA") throw erro15("S\xF3 \xE9 poss\xEDvel localizar aparelho de contrato em aberto");
-  if (!tk) throw erro15("Este contrato n\xE3o tem trava instalada");
-  if (v.aceiteLocalizacao !== true) throw erro15("Este contrato n\xE3o tem a autoriza\xE7\xE3o de localiza\xE7\xE3o assinada pelo cliente (contratos assinados antes da cl\xE1usula). N\xE3o \xE9 poss\xEDvel localizar.");
+  if (v.status !== "ATIVA") throw erro16("S\xF3 \xE9 poss\xEDvel localizar aparelho de contrato em aberto");
+  if (!tk) throw erro16("Este contrato n\xE3o tem trava instalada");
+  if (v.aceiteLocalizacao !== true) throw erro16("Este contrato n\xE3o tem a autoriza\xE7\xE3o de localiza\xE7\xE3o assinada pelo cliente (contratos assinados antes da cl\xE1usula). N\xE3o \xE9 poss\xEDvel localizar.");
   const as = await db.collection("aparelhos").doc(tk).get(), ap = as.exists ? as.data() : {};
   const cfg = await config(), min = +cfg.localizarDias || 30, at = atrasoDe(v);
-  if (motivo === "atraso" && at < min) throw erro15(`O atraso \xE9 de ${at} dia(s). S\xF3 pode localizar com ${min} dias ou mais de atraso.`);
-  if (motivo === "roubo" && !(ap.roubo && !ap.roubo.liberadoEm)) throw erro15("N\xE3o h\xE1 roubo, furto ou perda comunicado neste contrato");
-  if (obs.length < 5) throw erro15("Escreva o motivo do pedido (para o registro)");
+  if (motivo === "atraso" && at < min) throw erro16(`O atraso \xE9 de ${at} dia(s). S\xF3 pode localizar com ${min} dias ou mais de atraso.`);
+  if (motivo === "roubo" && !(ap.roubo && !ap.roubo.liberadoEm)) throw erro16("N\xE3o h\xE1 roubo, furto ou perda comunicado neste contrato");
+  if (obs.length < 5) throw erro16("Escreva o motivo do pedido (para o registro)");
   const recentes = await db.collection("localizacoes").where("vendaId", "==", vendaId).get();
-  if (recentes.docs.filter((d) => (d.data().em || 0) > Date.now() - 864e5).length >= 3) throw erro15("Limite de 3 pedidos por contrato em 24 horas");
+  if (recentes.docs.filter((d) => (d.data().em || 0) > Date.now() - 864e5).length >= 3) throw erro16("Limite de 3 pedidos por contrato em 24 horas");
   const ref = db.collection("localizacoes").doc(), em = Date.now();
   await ref.set({
     vendaId,
@@ -6270,7 +6352,7 @@ async function pedir(b, eu) {
 }
 async function resultado(b, eu) {
   const ref = db.collection("localizacoes").doc(String(b.id || "")), s = await ref.get();
-  if (!s.exists) throw erro15("Pedido n\xE3o encontrado", 404);
+  if (!s.exists) throw erro16("Pedido n\xE3o encontrado", 404);
   const p = s.data();
   if (p.status === "OK") return { status: "OK", local: p.local, recebidoEm: p.recebidoEm };
   const ap = (await db.collection("aparelhos").doc(p.token).get()).data() || {}, c = ap.checkin || {};
@@ -6289,7 +6371,7 @@ async function resultado(b, eu) {
   }
   return { status: "AGUARDANDO", ultimoContato: c.em || null };
 }
-async function handler31(req, res) {
+async function handler32(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -6309,7 +6391,7 @@ Responda em portugu\xEAs do Brasil, direto e curto (no m\xE1ximo 8 linhas ou uma
 Use SOMENTE os n\xFAmeros do JSON "dados". Valores em reais no formato R$ 1.234,56. Nunca invente n\xFAmero, loja, vendedor ou cliente.
 Se a resposta n\xE3o estiver nos dados, diga o que falta e em qual tela do sistema ver (Relat\xF3rios da carteira, Parcelas e cobran\xE7a, Fila de cobran\xE7a, Aparelhos e trava, Vendas).
 Quando fizer sentido, termine com uma sugest\xE3o pr\xE1tica de a\xE7\xE3o em uma frase. N\xE3o use emojis nem tabelas grandes.`;
-async function handler32(req, res) {
+async function handler33(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -6329,25 +6411,25 @@ async function handler32(req, res) {
 init_base();
 var EQUIPE = ["DONO", "FINANCEIRO", "SUPORTE"];
 var ANTES = ["ANALISE", "APROVADA", "AGUARDANDO_ENTRADA", "INSTALANDO"];
-var erro16 = (m, s = 400, extra = {}) => Object.assign(new Error(m), { status: s, ...extra });
-var soD5 = (s) => String(s || "").replace(/\D/g, "");
+var erro17 = (m, s = 400, extra = {}) => Object.assign(new Error(m), { status: s, ...extra });
+var soD6 = (s) => String(s || "").replace(/\D/g, "");
 async function vendaDe(eu, vendaId, qualquerLoja = false) {
   const ref = db.collection("vendas").doc(String(vendaId || "")), s = await ref.get();
-  if (!s.exists) throw erro16("Venda n\xE3o encontrada", 404);
+  if (!s.exists) throw erro17("Venda n\xE3o encontrada", 404);
   const v = s.data();
   const dela = qualquerLoja || EQUIPE.includes(eu.role) || eu.role === "GERENTE" && v.lojaId === eu.lojaId || eu.role === "VENDEDOR" && v.vendedorUid === eu.uid;
-  if (!dela) throw erro16("Esta venda n\xE3o \xE9 da sua loja", 403);
+  if (!dela) throw erro17("Esta venda n\xE3o \xE9 da sua loja", 403);
   return { ref, v };
 }
 var log2 = (eu, acao, alvo, detalhe) => db.collection("logs").add({ em: Date.now(), uid: eu.uid, nome: eu.nome, role: eu.role, acao, alvo, detalhe }).catch(() => {
 });
 async function cancelar(b, eu) {
   const { ref, v } = await vendaDe(eu, b.vendaId), motivo = String(b.motivo || "").trim().slice(0, 300);
-  if (motivo.length < 3) throw erro16("Escreva o motivo do cancelamento");
-  if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw erro16(`A venda n\xBA ${v.numero} j\xE1 est\xE1 ${String(v.status).toLowerCase()}`);
+  if (motivo.length < 3) throw erro17("Escreva o motivo do cancelamento");
+  if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw erro17(`A venda n\xBA ${v.numero} j\xE1 est\xE1 ${String(v.status).toLowerCase()}`);
   const entrada = +(v.entradaPaga?.valor || 0);
   if (!EQUIPE.includes(eu.role) && (!ANTES.includes(v.status) || entrada > 0))
-    throw erro16(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
+    throw erro17(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
   const agora = Date.now(), batch = db.batch();
   batch.update(ref, { status: "CANCELADA", canceladoEm: agora, canceladoPor: eu.nome + (b.atendimentoId ? " (chat)" : ""), motivoCancelamento: motivo });
   if (v.aparelhoToken) batch.set(db.collection("aparelhos").doc(v.aparelhoToken), { status: "CANCELADO" }, { merge: true });
@@ -6382,19 +6464,19 @@ async function cancelar(b, eu) {
   return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada };
 }
 async function cadastro(b, eu) {
-  if (!EQUIPE.includes(eu.role)) throw erro16("S\xF3 o suporte, o financeiro ou o dono alteram o cadastro", 403);
-  const cpf = soD5(b.cpf);
-  if (cpf.length !== 11) throw erro16("CPF inv\xE1lido");
-  const c = b.campos || {}, tel = soD5(c.telefone), tel2 = soD5(c.telefone2);
-  if (tel && (tel.length < 10 || tel.length > 11)) throw erro16("Telefone inv\xE1lido: use DDD + n\xFAmero");
-  if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) throw erro16("E-mail inv\xE1lido");
+  if (!EQUIPE.includes(eu.role)) throw erro17("S\xF3 o suporte, o financeiro ou o dono alteram o cadastro", 403);
+  const cpf = soD6(b.cpf);
+  if (cpf.length !== 11) throw erro17("CPF inv\xE1lido");
+  const c = b.campos || {}, tel = soD6(c.telefone), tel2 = soD6(c.telefone2);
+  if (tel && (tel.length < 10 || tel.length > 11)) throw erro17("Telefone inv\xE1lido: use DDD + n\xFAmero");
+  if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) throw erro17("E-mail inv\xE1lido");
   const end = {};
   ["cep", "endereco", "bairro", "cidade", "uf"].forEach((k) => {
-    if (c[k] !== void 0 && String(c[k]).trim()) end[k] = k === "cep" ? soD5(c[k]) : k === "uf" ? String(c[k]).trim().toUpperCase().slice(0, 2) : String(c[k]).trim().slice(0, 160);
+    if (c[k] !== void 0 && String(c[k]).trim()) end[k] = k === "cep" ? soD6(c[k]) : k === "uf" ? String(c[k]).trim().toUpperCase().slice(0, 2) : String(c[k]).trim().slice(0, 160);
   });
   const telefones = [tel, tel2].filter(Boolean);
   const cli = { ...end, ...telefones.length ? { telefones } : {}, ...c.email ? { email: String(c.email).trim().toLowerCase() } : {}, atualizadoEm: Date.now(), atualizadoPor: eu.nome };
-  if (Object.keys(cli).length <= 2) throw erro16("Nada para alterar");
+  if (Object.keys(cli).length <= 2) throw erro17("Nada para alterar");
   const antes = (await db.collection("clientes").doc(cpf).get()).data() || {};
   await db.collection("clientes").doc(cpf).set(cli, { merge: true });
   const vs = await db.collection("vendas").where("clienteCpf", "==", cpf).get(), batch = db.batch();
@@ -6415,16 +6497,16 @@ async function cadastro(b, eu) {
 }
 async function liberar20(b, eu) {
   const { v } = await vendaDe(eu, b.vendaId, true);
-  if (!v.aparelhoToken) throw erro16("Este contrato n\xE3o tem trava instalada");
+  if (!v.aparelhoToken) throw erro17("Este contrato n\xE3o tem trava instalada");
   const ref = db.collection("aparelhos").doc(v.aparelhoToken), ap = (await ref.get()).data() || {}, agora = Date.now();
-  if (ap.status === "QUITADO" || ap.quitado) throw erro16("Contrato quitado: o aparelho j\xE1 est\xE1 livre");
-  if (ap.roubo && !ap.roubo.liberadoEm) throw erro16("Aparelho com roubo ou perda comunicado: s\xF3 o suporte libera", 409, { suporte: true });
-  if (ap.modo === "TRAVAR") throw erro16("Bloqueado manualmente pela equipe: s\xF3 o suporte libera", 409, { suporte: true });
+  if (ap.status === "QUITADO" || ap.quitado) throw erro17("Contrato quitado: o aparelho j\xE1 est\xE1 livre");
+  if (ap.roubo && !ap.roubo.liberadoEm) throw erro17("Aparelho com roubo ou perda comunicado: s\xF3 o suporte libera", 409, { suporte: true });
+  if (ap.modo === "TRAVAR") throw erro17("Bloqueado manualmente pela equipe: s\xF3 o suporte libera", 409, { suporte: true });
   const hj = new Date(agora - 3 * 36e5).toISOString().slice(0, 10), abertas = (ap.parcelas || v.parcelas || []).filter((p) => !p.pago).sort((x, y) => String(x.venc).localeCompare(String(y.venc)));
   const parc = abertas[0];
-  if (!parc) throw erro16("N\xE3o h\xE1 parcela em aberto: o aparelho n\xE3o deveria estar travado. Fale com o suporte.", 409, { suporte: true });
+  if (!parc) throw erro17("N\xE3o h\xE1 parcela em aberto: o aparelho n\xE3o deveria estar travado. Fale com o suporte.", 409, { suporte: true });
   const usos = { ...ap.lib20Parcelas || {} }, ja = +usos[parc.n] || 0;
-  if (ja >= 2) throw erro16(`A parcela ${parc.n} j\xE1 teve as 2 libera\xE7\xF5es de 20 minutos. Uma nova libera\xE7\xE3o \xE9 com o suporte.`, 409, { suporte: true });
+  if (ja >= 2) throw erro17(`A parcela ${parc.n} j\xE1 teve as 2 libera\xE7\xF5es de 20 minutos. Uma nova libera\xE7\xE3o \xE9 com o suporte.`, 409, { suporte: true });
   usos[parc.n] = ja + 1;
   const ate = Math.max(+ap.liberadoAte || 0, agora + 20 * 6e4);
   await ref.set({ liberadoAte: ate, lib20Em: agora, lib20Parcelas: usos, modoPor: eu.nome + " (chat, 20 min para pagar)", modoMotivo: `Libera\xE7\xE3o de 20 minutos para pagar a parcela ${parc.n} (${usos[parc.n]}\xAA de 2)` }, { merge: true });
@@ -6433,7 +6515,7 @@ async function liberar20(b, eu) {
 }
 async function estoque(b, eu) {
   const termos = String(b.q || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).filter((x) => x.length >= 2).slice(0, 4);
-  if (!termos.length) throw erro16("Diga o modelo, por exemplo: A16, Moto G15, Redmi 14C");
+  if (!termos.length) throw erro17("Diga o modelo, por exemplo: A16, Moto G15, Redmi 14C");
   const docs = (await db.collection("estoque").where("status", "==", "DISPONIVEL").get()).docs.map((d) => d.data());
   const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const achou = docs.filter((x) => {
@@ -6456,8 +6538,8 @@ async function estoque(b, eu) {
   return { itens, total: achou.length };
 }
 async function buscar(b, eu) {
-  const q = soD5(b.q);
-  if (q.length !== 11 && !(q.length >= 1 && q.length <= 9)) throw erro16("Mande o CPF (11 d\xEDgitos) ou o n\xFAmero do contrato");
+  const q = soD6(b.q);
+  if (q.length !== 11 && !(q.length >= 1 && q.length <= 9)) throw erro17("Mande o CPF (11 d\xEDgitos) ou o n\xFAmero do contrato");
   const snap2 = q.length === 11 ? await db.collection("vendas").where("clienteCpf", "==", q).limit(15).get() : await db.collection("vendas").where("numero", "==", +q).limit(5).get();
   const lojas = {}, nomeLoja = async (id) => {
     if (!id) return "";
@@ -6499,7 +6581,7 @@ async function buscar(b, eu) {
   if (vendas.length) await log2(eu, "Busca de cliente no chat", q.length === 11 ? q.slice(0, 3) + ".***.***-" + q.slice(9) : "n\xBA " + q, `${vendas.length} contrato(s)${vendas.some((v) => !v.propria) ? " \xB7 inclui outra loja" : ""}`);
   return { vendas };
 }
-async function handler33(req, res) {
+async function handler34(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -6513,7 +6595,7 @@ async function handler33(req, res) {
 }
 
 // worker/index.js
-var ROTAS = { comercial: handler2, "assistente-dono": handler32, "venda-acoes": handler33, metas: handler16, atendimento: handler30, localizar: handler31, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler29, equipe: handler14, ia: handler6, emprestimo: handler7, "crm-ia": handler15, ouvidoria: handler28, ios: handler25, codigo, acordo, instalacao: handler12, "cliente-app": handler24, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler9, assistente: handler10, avisos: handler17, nf: handler18, assinatura: handler19, "zapsign-webhook": handler20, preanalise: handler5, credenciamento: handler21, push: handler22, saas: handler8, motor: handler13, repasse: handler11, remota: handler23, "remover-codigo": handler26, lead: handler27 };
+var ROTAS = { "datacon-metas": handler30, comercial: handler2, "assistente-dono": handler33, "venda-acoes": handler34, metas: handler16, atendimento: handler31, localizar: handler32, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler29, equipe: handler14, ia: handler6, emprestimo: handler7, "crm-ia": handler15, ouvidoria: handler28, ios: handler25, codigo, acordo, instalacao: handler12, "cliente-app": handler24, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler9, assistente: handler10, avisos: handler17, nf: handler18, assinatura: handler19, "zapsign-webhook": handler20, preanalise: handler5, credenciamento: handler21, push: handler22, saas: handler8, motor: handler13, repasse: handler11, remota: handler23, "remover-codigo": handler26, lead: handler27 };
 function carregarEnv(env2) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};
@@ -6528,16 +6610,17 @@ async function atender(request) {
   request.headers.forEach((v, k) => {
     headers[k.toLowerCase()] = v;
   });
-  let body = {};
+  let body = {}, rawBody;
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     const t = await request.text();
+    rawBody = t;
     try {
       body = t ? JSON.parse(t) : {};
     } catch (e) {
       body = {};
     }
   }
-  const req = { method: request.method, headers, body, query: Object.fromEntries(url.searchParams), url: url.pathname + url.search };
+  const req = { method: request.method, headers, body, rawBody, query: Object.fromEntries(url.searchParams), url: url.pathname + url.search };
   let status = 200, saida = null, feito = false;
   const h = new Headers();
   const res = {

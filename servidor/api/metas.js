@@ -51,7 +51,7 @@ export default async function handler(req, res) {
         }
       }
       await p.ref.set({ uid, ativado: true, email, precisaTrocar: true, senhaTrocada: false, ativadoEm: p.ativadoEm || Date.now() }, { merge: true });
-      await db.collection('metasAcesso').doc(uid).set({ cpf, escopo: p.escopo, pessoaId: p.id, nome: p.nome || '', em: Date.now() }, { merge: true });
+      await db.collection('metasAcesso').doc(uid).set({ cpf, escopo: p.escopo, pessoaId: p.id, nome: p.nome || '', em: Date.now(), ...(p.origem === 'DATACON' ? { origem: 'DATACON', gestor: p.cargo === 'GERENTE' } : {}) }, { merge: true });
       return res.json({ ok: true, email, senhaInicial: SENHA_INICIAL });
     }
     // troca de senha (obrigatória no 1º acesso). O app já entrou com o Firebase Auth e manda o token.
