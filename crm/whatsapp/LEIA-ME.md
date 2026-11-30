@@ -27,9 +27,11 @@ Programa que liga o WhatsApp da NexumCell ao **CRM NexumCell**. Ele precisa fica
 - A IA do CRM (resposta automática) também manda esses itens sozinha quando o cliente pede.
 - Envia o que a equipe escreve no CRM, inclusive fotos e PDFs como arquivo de verdade.
 
-## Atualizar para a versão 1.7
+## Atualizar para a versão 1.9
 Feche a janela do programa, troque os arquivos **index.js**, **autoatendimento.js**, **pdf.js** e **package.json** desta pasta e abra o
-**iniciar.bat** de novo. Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.7".
+**iniciar.bat** de novo. Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.9".
+- 1.9: venda para quem não é cliente: se o CPF e a data de nascimento não forem encontrados, o robô pede de novo; na 2ª vez (ou na opção 9 / "não sou cliente") manda o link da pré-análise com o WhatsApp já preenchido. O cliente responde *PRONTO*, o robô acha a pré-análise pelo número, conta o resultado e passa a conversa para o *Comercial* com o resumo (ou o print, se o cliente mandar).
+- 1.8: o menu numerado vem primeiro ("oi", "boa tarde" ou qualquer texto solto recebe o menu); CPF e data de nascimento só são pedidos nas opções que usam o contrato (1, 2, 4, 5, 6, 7 e 8). Pesquisa de satisfação entende "5", "nota 5", estrelas e palavras (ótimo, ruim…); nota até 3 pede o motivo e o comentário aparece no painel de satisfação do CRM; "obrigado" depois da pesquisa não abre atendimento novo.
 - 1.7: vendas do comercial: o cliente responde ACEITO à oferta e a venda fica confirmada para a instalação.
 - 1.6: corrige o "Aguardando mensagem" no celular do cliente (reenvio automático quando o WhatsApp pede e resposta sempre pelo mesmo endereço da conversa).
 - 1.5: pede CPF e data de nascimento antes de atender; contrato, extrato de parcelas e quitação vão como PDF; parcela vai com QR Code e código PIX (sem link); guias com imagens para instalar a trava e fazer a venda (enviados pelo CRM).

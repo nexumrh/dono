@@ -140,6 +140,7 @@ export async function montar(db, acao, { numero, cpf, c: conversa = {}, cfg = {}
     msgs.push({ texto: c ? `Para receber o código PIX da sua parcela, responda *1*.\n\nAplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` : `Aplicativo NexumCell:\n${URL_CLIENTE}\nNo Android, toque em *Instalar* ou *Adicionar à tela inicial*.` });
     return { msgs, estado };
   }
+  if (!lista.length && acao === 'comprar') return { msgs: [{ texto: await ofertaCompra(db, numero) }], estado: { ...estado, naoCliente: true, aguardandoCompra: { ate: Date.now() + 72 * 3600e3 } } };
   if (!lista.length) return { msgs: [{ texto: SEM_CONTRATO }], estado: { ...estado, aguardandoCpf: acao } };
   if (acao === 'pagar') {
     const alvo = (ativos.length ? ativos : lista).slice(0, 3);
@@ -330,9 +331,31 @@ export async function conferirCpf(db, texto) {
     if (!ok) { const c = (await db.collection('clientes').doc(cpf).get()).data() || {}; ok = String(c.nasc || '').slice(0, 10) === nasc; }
     if (ok) return { cpf, nome: vs[0]?.clienteNome || '' };
   } catch (e) { console.error('cpf', e.message); }
-  return { erro: 'Não localizamos contrato com o CPF e a data de nascimento informados. Verifique os dados e envie novamente, ou responda *10* para falar com o Suporte.' };
+  return { naoAchou: true, cpf, erro: 'Não localizamos contrato com o CPF e a data de nascimento informados.\n\nConfira os dados e envie novamente em uma única mensagem, conforme o exemplo:\n123.456.789-00 10/05/1990' };
 }
 
 // espanhol: clientes do Paraguai e da Argentina
 export function ehEspanhol(t) { const s = ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') + ' ';
   return /\b(hola|buen(os|as) (dias|tardes|noches)|quiero|necesito|cuota|celular bloqueado|como pago|gracias|por favor|tengo|puedo|ustedes|deuda|pagar la)\b/.test(s) && !/\b(obrigad|voce|quero|preciso|parcela)\b/.test(s); }
+
+// ---------------------------------------------------------------- venda pelo WhatsApp para quem ainda não é cliente (1.9)
+// O robô manda o link da pré-análise (com o número do WhatsApp), o cliente preenche, responde PRONTO e o robô
+// acha a pré-análise pelo número, conta o resultado e passa a conversa para o Comercial com o resumo.
+export async function ofertaCompra(db, numero, lojaId = '') {
+  const tel = so(numero).replace(/^55(?=\d{10,11}$)/, '');
+  const link = URL_CLIENTE + 'seja-cliente.html?wa=' + tel + (lojaId ? '&l=' + encodeURIComponent(lojaId) : '');
+  return '*Compre seu celular parcelado na NexumCell*\n\nNão encontramos um contrato com os seus dados, mas você pode ser nosso cliente!\n\n' +
+    '*1.* Faça a pré-análise de crédito, gratuita e sem compromisso (leva 2 minutos):\n' + link + '\n\n' +
+    '*2.* Use *este mesmo número de WhatsApp* no cadastro.\n*3.* Quando terminar, responda *PRONTO* aqui que nós conferimos o resultado e o nosso Comercial dá continuidade à sua compra.\n\nPrefere falar com uma pessoa agora? Responda *12*.';
+}
+const ST_PRE = { PRE_APROVADO: 'pré-aprovada', NOVA: 'recebida e em análise', EM_ANALISE: 'em análise', NEGADO: 'não aprovada no momento', REPROVADO: 'não aprovada no momento' };
+/** Pré-análise mais recente (até 3 dias) feita com este número de WhatsApp. */
+export async function acharPreanalise(db, numero) {
+  const fim = so(numero).slice(-8), desde = Date.now() - 3 * 864e5;
+  const docs = (await db.collection('preanalises').where('criadoEm', '>=', desde).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  return docs.filter((p) => so(p.telefone).slice(-8) === fim).sort((a, b) => b.criadoEm - a.criadoEm)[0] || null;
+}
+export function resumoPreanalise(p) {
+  const st = ST_PRE[p.status] || String(p.status || '').toLowerCase();
+  return `*Pré-análise ${st}*\n\nNome: ${p.nome}\n${p.aparelho ? 'Aparelho desejado: ' + p.aparelho + '\n' : ''}${p.status === 'PRE_APROVADO' && p.limite ? 'Limite pré-aprovado: ' + brl(p.limite) + '\n' : ''}${p.lojaNome ? 'Loja: ' + p.lojaNome + '\n' : ''}${p.resposta ? '\n' + p.resposta + '\n' : ''}`;
+}

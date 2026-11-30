@@ -13,8 +13,8 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.7';
-import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
+const VERSAO = '1.9';
+import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE, ofertaCompra, acharPreanalise, resumoPreanalise } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
 if (!fs.existsSync(arqConta)) { console.error('Falta o arquivo conta-servico.json nesta pasta. Veja o LEIA-ME.'); process.exit(1); }
@@ -53,6 +53,25 @@ const AUTO_OPC = { '1': 'pagar', '2': 'contrato', '3': 'guia', '4': 'acordo', '5
 let _cfg = null;
 async function cfgSistema() { if (_cfg && _cfg.em > Date.now() - 300e3) return _cfg.d; let d = {}; try { d = (await db.collection('config').doc('sistema').get()).data() || {}; } catch (e) { } _cfg = { em: Date.now(), d }; return d; }
 const NOME_FILA = { suporte: 'Suporte', financeiro: 'Financeiro', comercial: 'Comercial' };
+/** CPF + nascimento não encontrados: na 1ª vez pede de novo; na 2ª, oferece a compra de um celular (venda pelo link). */
+async function semCadastro(numero, ref, dados, c, r) {
+  if (!r.naoAchou) return false;
+  const falhas = (c.idFalhas || 0) + 1;
+  if (falhas < 2) { await ref.set({ ...dados, idFalhas: falhas }, { merge: true }); return false; }
+  await enviarTexto(numero, await ofertaCompra(db, numero), true);
+  await ref.set({ ...dados, idFalhas: 0, aguardandoId: false, aguardandoCpf: null, naoCliente: true, aguardandoMenu: true, fila: null, aguardandoCompra: { ate: Date.now() + 72 * 3600e3 } }, { merge: true });
+  return true;
+}
+/** Nota da pesquisa (1 a 5) em qualquer forma comum de resposta; 0 se não for uma nota. */
+function notaDe(t) {
+  const s = String(t || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const est = (s.match(/⭐|🌟|\*/g) || []).length; if (est >= 1 && est <= 5 && /^[⭐🌟*\s]+$/u.test(s)) return est;
+  let m = s.match(/^(nota\s*|dou\s*|minha nota\s*(e\s*)?)?([1-5])(\s*(estrelas?|\/\s*5|de 5|pontos?))?[\s!.]*$/); if (m) return +m[3];
+  if (/^(pessim[oa]|horrivel|muito ruim)[\s!.]*$/.test(s)) return 1; if (/^ruim[\s!.]*$/.test(s)) return 2;
+  if (/^(regular|mais ou menos|razoavel)[\s!.]*$/.test(s)) return 3; if (/^(bom|boa)[\s!.]*$/.test(s)) return 4;
+  if (/^(otim[oa]|excelente|perfeito|muito bom|maravilhos[oa]|top)[\s!.]*$/.test(s)) return 5;
+  return 0;
+}
 
 async function status(d) { await st.set({ ...d, vivoEm: Date.now(), versao: VERSAO }, { merge: true }).catch((e) => console.error('status', e.message)); }
 setInterval(() => status({}), 60e3);
@@ -113,11 +132,28 @@ async function recebida(m) {
     extra.arquivo = { nome, tipo, id: a.id, url: CRM_URL + 'arquivo.html?id=' + a.id }; extra._dataUrl = `data:${tipo};base64,${buf.toString('base64')}`; } } catch (e) { console.error('mídia', e.message); } }
   dados.ultimaMsg = texto.slice(0, 200);
   { const { _dataUrl, ...gravar } = extra; await ref.collection('msgs').add({ de: 'cliente', t: texto, em: agora, id: m.key.id, ...gravar }); }
-  // resposta da pesquisa de satisfação (nota de 1 a 5) enviada ao finalizar o atendimento
-  if (c.pesquisaEm && agora - c.pesquisaEm < 24 * 3600e3 && /^[1-5]$/.test(texto.trim())) {
-    await db.collection('crmAvaliacoes').add({ key: c.pesquisaKey || 'wa:' + numero, nota: +texto.trim(), uid: c.pesquisaUid || '', nome: c.pesquisaAtendente || '', fila: c.pesquisaFila || '', canal: 'wa', numero, em: agora, via: 'whatsapp' });
-    await enviarTexto(numero, 'Agradecemos a sua avaliação. Ela é muito importante para melhorarmos continuamente o nosso atendimento.\n\n*NexumCell*', true);
+  // resposta da pesquisa de satisfação enviada ao finalizar o atendimento: aceita "5", "nota 5", "⭐⭐⭐⭐⭐", "ótimo"…
+  const pesquisaAberta = c.pesquisaEm && agora - c.pesquisaEm < 24 * 3600e3;
+  const nota = pesquisaAberta ? notaDe(texto) : 0;
+  if (nota) {
+    const av = await db.collection('crmAvaliacoes').add({ key: c.pesquisaKey || 'wa:' + numero, nota, uid: c.pesquisaUid || '', nome: c.pesquisaAtendente || '', fila: c.pesquisaFila || '', canal: 'wa', numero, em: agora, via: 'whatsapp' });
+    if (nota <= 3) {
+      await enviarTexto(numero, 'Obrigado pela sua avaliação. Sentimos muito que o atendimento não tenha sido como você esperava.\n\nPode nos contar, em uma mensagem, o que podemos melhorar? A sua resposta vai direto para a gerência.', true);
+      await ref.set({ ...dados, naoLido: false, fim: true, pesquisaEm: null, pesquisaComentario: { id: av.id, ate: agora + 24 * 3600e3 } }, { merge: true }); return;
+    }
+    await enviarTexto(numero, 'Muito obrigado pela sua avaliação! Ela é muito importante para continuarmos melhorando o nosso atendimento.\n\nSe precisar de algo mais, é só digitar *0* para ver o menu.\n\n*NexumCell*', true);
     await ref.set({ ...dados, naoLido: false, fim: true, pesquisaEm: null }, { merge: true }); return;
+  }
+  // nota baixa: o comentário seguinte vai para a avaliação e acende o aviso no CRM
+  if (c.pesquisaComentario && c.pesquisaComentario.ate > agora && !/^\s*0\s*$/.test(texto)) {
+    await db.collection('crmAvaliacoes').doc(c.pesquisaComentario.id).set({ comentario: texto.slice(0, 1000), comentarioEm: agora, revisar: true }, { merge: true }).catch(() => {});
+    await enviarTexto(numero, 'Recebemos o seu comentário e a nossa gerência vai analisar. Obrigado por nos ajudar a melhorar.\n\nSe precisar de algo, digite *0* para ver o menu.\n\n*NexumCell*', true);
+    await ref.set({ ...dados, naoLido: true, fim: true, pesquisaComentario: null }, { merge: true }); return;
+  }
+  // agradecimento logo depois da pesquisa: lembra a nota em vez de abrir o atendimento de novo
+  if (pesquisaAberta && /^(ok|okay|obrigad[oa]|obg|valeu|vlw|blz|beleza|t[aá] bom|certo|show|👍|🙏|❤️)[\s!.]*$/i.test(texto.trim())) {
+    await enviarTexto(numero, 'Nós que agradecemos! Se puder, avalie o atendimento respondendo com uma nota de *1* a *5* (5 = excelente).', true);
+    await ref.set({ ...dados, naoLido: false, fim: true }, { merge: true }); return;
   }
   const txt = texto.trim(), aberto = !c.fila || c.fim;
   if (!msg.audioMessage && !midia && txt.length > 3) { const es = ehEspanhol(txt) ? 'es' : (/^(oi|ola|olá|bom dia|boa tarde|boa noite|quero|preciso|obrigad)/i.test(txt) ? 'pt' : ''); if (es && es !== (c.idioma || 'pt')) { dados.idioma = es; idioma.set(numero, es); } }
@@ -130,11 +166,24 @@ async function recebida(m) {
         await enviarTexto(numero, `*Proposta confirmada*\n\nObrigado, ${String(v.clienteNome || '').split(' ')[0]}. A sua proposta foi confirmada.\nEm instantes o nosso Comercial confirma com você o endereço e o dia da entrega.`, true);
         await ref.set({ ...dados, fila: 'comercial', aguardandoMenu: false, naoLido: true, verificadoEm: agora, cpf: v.clienteCpf || dados.cpf || null }, { merge: true }); return; } } catch (e) { console.error('aceite', e.message); }
   }
+  // venda para quem não é cliente: respondeu PRONTO (ou mandou o print) depois da pré-análise pelo link
+  if (robo && c.aguardandoCompra && c.aguardandoCompra.ate > agora && (/^(pronto|prontinho|enviei|mandei|fiz|terminei|preenchi|conclu[ií]|j[aá] (fiz|enviei|mandei|preenchi))\b/i.test(txt) || extra.arquivo)) {
+    const p = await acharPreanalise(db, numero).catch((e) => { console.error('preanalise', e.message); return null; });
+    if (!p && !extra.arquivo) {
+      await enviarTexto(numero, 'Ainda não encontramos a sua pré-análise com este número de WhatsApp.\n\nConfira se você terminou o cadastro e se informou *este mesmo número*. Se preferir, envie aqui o *print da tela final* da pré-análise que o nosso Comercial confere.\n\nPara falar com uma pessoa, responda *12*.', true);
+      await ref.set(dados, { merge: true }); return;
+    }
+    if (p) await db.collection('preanalises').doc(p.id).set({ waNumero: numero, encaminhadoComercialEm: agora }, { merge: true }).catch(() => {});
+    await enviarTexto(numero, (p ? resumoPreanalise(p) + '\n' : '') + 'Recebemos! A sua conversa foi encaminhada ao nosso *Comercial*, que vai dar continuidade à sua compra por aqui mesmo em instantes.', true);
+    await ref.collection('msgs').add({ de: 'robo', t: p ? `[Venda pelo WhatsApp] Pré-análise ${p.status} · ${p.nome} · CPF ${p.cpf} · ${p.aparelho || 'aparelho não informado'}${p.limite ? ' · limite ' + p.limite : ''} · id ${p.id}` : '[Venda pelo WhatsApp] O cliente enviou o print da pré-análise para conferir.', em: agora, por: 'Autoatendimento' });
+    await ref.set({ ...dados, fila: 'comercial', aguardandoMenu: false, aguardandoCompra: null, naoLido: true, ...(p ? { preanaliseId: p.id, cpf: p.cpf, nome: p.nome || dados.nome } : {}) }, { merge: true }); return;
+  }
   // identificação: antes do atendimento automático, confirma o CPF e a data de nascimento do titular (vale 24 horas)
   const emAtendimento = c.fila && !c.fim, verificado = (c.verificadoEm || 0) > agora - 24 * 3600e3 || c.naoCliente;
   if (robo && !emAtendimento && !verificado && !c.aguardandoRoubo) {
     if (/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(txt)) {
       const r = await conferirCpf(db, txt);
+      if (r.erro && await semCadastro(numero, ref, dados, c, r)) return;
       if (r.erro) { await enviarTexto(numero, r.erro, true); await ref.set({ ...dados, aguardandoId: true }, { merge: true }); return; }
       const pend = c.aguardandoCpf || null;
       Object.assign(dados, { cpf: r.cpf, cliente: true, verificadoEm: agora, aguardandoId: false, aguardandoCpf: null, aguardandoMenu: true, fila: null, ...(r.nome ? { nome: r.nome } : {}) });
@@ -144,14 +193,26 @@ async function recebida(m) {
       await enviarTexto(numero, MENU, true); return;
     }
     if (/(n[aã]o sou cliente|nao tenho contrato|n[aã]o tenho cadastro|quero (comprar|ser cliente)|ser cliente)/i.test(txt)) {
-      Object.assign(dados, { naoCliente: true, aguardandoId: false, aguardandoMenu: true, fila: null }); await ref.set(dados, { merge: true });
-      await enviarTexto(numero, `*Seja bem-vindo(a) à NexumCell*\n\nPara comprar o seu celular parcelado, faça a pré-análise de crédito gratuitamente e sem compromisso:\n${URL_CLIENTE}seja-cliente.html\n\nSe preferir falar com a nossa equipe:\n*10* – Suporte\n*12* – Seja uma loja parceira (Comercial)`, true); return;
+      Object.assign(dados, { naoCliente: true, aguardandoId: false, aguardandoCpf: null, aguardandoMenu: true, fila: null, aguardandoCompra: { ate: agora + 72 * 3600e3 } }); await ref.set(dados, { merge: true });
+      await enviarTexto(numero, await ofertaCompra(db, numero), true); return;
     }
-    const opc0 = String(parseInt(txt.replace(/[^0-9]/g, ''), 10) || ''), pend = c.aguardandoCpf || intencao(txt) || (/^\*?\d{1,2}\*?$/.test(txt) ? AUTO_OPC[opc0] : null) || null;
-    await enviarTexto(numero, c.aguardandoId
-      ? 'Para continuar, envie em uma única mensagem o *CPF do titular* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nAinda não é cliente? Responda *NÃO SOU CLIENTE*.'
-      : '*NexumCell · Central de Atendimento*\n\nOlá! Seja bem-vindo(a) ao atendimento oficial da NexumCell.\n\nPara a sua segurança, antes de continuar precisamos confirmar a sua identidade. Envie em uma única mensagem o *CPF do titular do contrato* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nAinda não é cliente? Responda *NÃO SOU CLIENTE*.', true);
-    await ref.set({ ...dados, aguardandoId: true, aguardandoMenu: false, ...(pend ? { aguardandoCpf: pend } : {}) }, { merge: true }); return;
+    // 1.8: o MENU vem primeiro. CPF e data de nascimento só são pedidos quando a opção usa o contrato
+    // (parcela, PDF, acordo, liberação, vencimento, roubo, pedidos). Guia, compra e falar com um setor não pedem.
+    const opc0 = String(parseInt(txt.replace(/[^0-9]/g, ''), 10) || ''), soNum = /^\*?\d{1,2}\*?$/.test(txt);
+    const pend = (soNum ? AUTO_OPC[opc0] : null) || intencao(txt) || null;
+    if (txt === '0' || (!soNum && !pend && !c.aguardandoId) || (!soNum && !pend && c.aguardandoId && !/\d{3}/.test(txt))) {
+      await enviarTexto(numero, MENU, true);
+      await ref.set({ ...dados, aguardandoMenu: true, aguardandoId: false, aguardandoCpf: null, fila: null }, { merge: true }); return;
+    }
+    if (soNum && !AUTO_OPC[opc0] && !FILA_OPC[opc0]) { await enviarTexto(numero, 'Opção inválida. Responda com um número do menu (de *1* a *12*) ou digite *0* para ver o menu.', true); await ref.set({ ...dados, aguardandoMenu: true }, { merge: true }); return; }
+    const livre = (soNum && FILA_OPC[opc0]) || ['guia', 'comprar'].includes(pend);
+    if (!livre) {
+      await enviarTexto(numero, c.aguardandoId
+        ? 'Não conseguimos conferir. Envie em uma única mensagem o *CPF do titular* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nPara voltar ao menu, digite *0*. Ainda não é cliente? Responda *NÃO SOU CLIENTE*.'
+        : 'Para a sua segurança, antes de continuar precisamos confirmar a sua identidade.\n\nEnvie em uma única mensagem o *CPF do titular do contrato* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nPara voltar ao menu, digite *0*.', true);
+      await ref.set({ ...dados, aguardandoId: true, aguardandoMenu: false, aguardandoCpf: pend }, { merge: true }); return;
+    }
+    c.aguardandoMenu = true; dados.aguardandoMenu = true; // opção livre: segue para o menu abaixo
   }
   // comprovante: a IA lê a foto, confere e libera enquanto o financeiro dá baixa
   if (robo && extra.arquivo && /^image\//.test(extra.arquivo.tipo) && extra._dataUrl) {
@@ -178,6 +239,7 @@ async function recebida(m) {
   // o cliente mandou CPF + nascimento para achar o contrato
   if (c.aguardandoCpf && /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(txt)) {
     const r = await conferirCpf(db, txt);
+    if (r.erro && await semCadastro(numero, ref, dados, c, r)) return;
     if (r.erro) { await enviarTexto(numero, r.erro, true); await ref.set(dados, { merge: true }); return; }
     Object.assign(dados, { cpf: r.cpf, cliente: true, aguardandoCpf: null, ...(r.nome && !c.nome ? { nome: r.nome } : {}) });
     await ref.set(dados, { merge: true }); await autoatender(numero, c.aguardandoCpf, { ...c, ...dados }); return;
@@ -189,7 +251,8 @@ async function recebida(m) {
     else if (soNumero && AUTO_OPC[opc] && c.aguardandoMenu) { await ref.set({ ...dados, naoLido: false }, { merge: true }); await autoatender(numero, AUTO_OPC[opc], { ...c, ...dados }); return; }
     else if (intencao(txt)) { await ref.set({ ...dados, naoLido: false, aguardandoMenu: true }, { merge: true }); await autoatender(numero, intencao(txt), { ...c, ...dados }); return; }
     else if (!c.aguardandoMenu || c.fim) { dados.aguardandoMenu = true; dados.fila = null; await enviarTexto(numero, MENU, true); }
-    else if (c.aguardandoMenu && !msg.audioMessage) await enviarTexto(numero, 'Não identificamos a opção desejada. Por favor, responda apenas com o *número* da opção do menu.\nPara ver o menu novamente, digite *0*. Para falar com um atendente, responda *10*.', true);
+    else if (soNumero) await enviarTexto(numero, 'Opção inválida. Responda com um número do menu (de *1* a *12*) ou digite *0* para ver o menu.', true);
+    else if (!msg.audioMessage) { dados.aguardandoMenu = true; await enviarTexto(numero, MENU, true); } // "oi", "boa tarde", dúvida solta: o menu de novo
   }
   await ref.set(dados, { merge: true });
 }
