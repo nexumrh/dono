@@ -21,7 +21,7 @@ async function hmacHex(segredo, texto) {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(segredo), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(texto)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-async function conferirAssinatura(req) {
+export async function conferirAssinatura(req) {
   const segredo = process.env.DATACON_SEGREDO || '';
   if (segredo.length < 32) throw erro('Integração DATACON não configurada neste servidor (variável DATACON_SEGREDO).', 503);
   const ts = String(req.headers['x-datacon-ts'] || ''), ass = String(req.headers['x-datacon-assinatura'] || '');
