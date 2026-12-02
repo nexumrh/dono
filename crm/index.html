@@ -279,7 +279,7 @@ const PED_FILA = { VENCIMENTO: 'financeiro', ACORDO: 'financeiro', DADOS: 'supor
 const PED_NOME = { VENCIMENTO: 'Mudar vencimento', ACORDO: 'Acordo do atraso', DADOS: 'Atualizar dados', LGPD_COPIA: 'Cópia dos dados (LGPD)', LGPD_EXCLUSAO: 'Exclusão dos dados (LGPD)', ASSISTENCIA: 'Assistência técnica', PROTECAO: 'Acionar a proteção', UPGRADE: 'Trocar de aparelho', COMPROVANTE: 'Comprovante (WhatsApp)' };
 const conv = {
   portal: a => { const ms = a.msgs || [], u = ms[ms.length - 1] || {}; const etapa = a.status === 'CONCLUIDO' ? 'fim' : !ms.some(m => m.de === 'atendente' && !m.auto) ? 'novo' : u.de === 'user' ? 'atendendo' : 'aguardando';
-    return { canal: 'portal', id: a.id, nome: a.nome || a.abertoPorNome || 'Equipe da loja', sub: `${a.perfil || a.role || 'Portal'}${a.lojaNome ? ' · ' + a.lojaNome : ''}${a.categoria ? ' · ' + a.categoria : ''}`, fila: 'suporte', etapa, ultima: u.t || '', ultimaDe: u.de === 'user' ? 'cli' : 'nos', em: a.atualizadoEm || a.criadoEm || 0, nl: !!a.naoLidoSuporte, protocolo: a.protocolo || a.id.slice(0, 8).toUpperCase(), raw: a }; },
+    return { canal: 'portal', id: a.id, nome: a.nome || a.abertoPorNome || 'Equipe da loja', sub: `${a.perfil || a.role || 'Portal'}${a.lojaNome ? ' · ' + a.lojaNome : ''}${a.categoria ? ' · ' + a.categoria : ''}`, fila: 'suporte', etapa, ultima: u.t || '', ultimaDe: u.de === 'user' ? 'cli' : 'nos', em: a.atualizadoEm || a.criadoEm || 0, nl: !!a.naoLidoSuporte, protocolo: a.protocolo || a.id.slice(0, 8).toUpperCase(), dc: a.origem === 'DATACON', raw: a }; },
   app: x => { const fila = x.bloqueado ? 'financeiro' : 'suporte'; return { canal: 'app', id: x.id, nome: x.clienteNome || 'Cliente', sub: `Contrato nº ${x.vendaNumero || '—'} · ${[x.marca, x.modelo].filter(Boolean).join(' ')}${x.bloqueado ? ' · bloqueado' : ''}`, fila, etapa: x.concluidoEm && (x.concluidoEm >= (x.atualizadoEm || 0)) ? 'fim' : x.naoLidoSuporte ? (x.atendidoEm ? 'atendendo' : 'novo') : 'aguardando', ultima: x.ultimaMsg || 'Mensagem pelo app', ultimaDe: x.naoLidoSuporte ? 'cli' : 'nos', em: x.atualizadoEm || 0, nl: !!x.naoLidoSuporte, protocolo: 'APP-' + String(x.vendaNumero || x.id.slice(0, 6)), token: x.id, raw: x }; },
   chamado: c => { const rs = c.respostas || [], u = rs[rs.length - 1]; return { canal: 'chamado', id: c.id, nome: c.abertoPorNome || 'Equipe', sub: `${c.assunto || 'Chamado'}${c.cliente ? ' · ' + c.cliente : ''}`, fila: c.setor === 'FINANCEIRO' ? 'financeiro' : 'suporte', etapa: c.status === 'RESOLVIDO' ? 'fim' : !rs.length ? 'novo' : u?.uid === c.abertoPor ? 'atendendo' : 'aguardando', ultima: u?.texto || c.descricao || '', ultimaDe: !u || u.uid === c.abertoPor ? 'cli' : 'nos', em: u?.em || c.criadoEm || 0, nl: !rs.length || u?.uid === c.abertoPor, protocolo: 'CH-' + c.id.slice(0, 6).toUpperCase(), raw: c }; },
   pedido: p => ({ canal: 'pedido', id: p.id, nome: p.clienteNome || 'Cliente', sub: `${PED_NOME[p.tipo] || p.tipo} · nº ${p.vendaNumero || '—'}`, fila: PED_FILA[p.tipo] || 'suporte', etapa: ['ENTREGUE', 'RECUSADO', 'ATENDIDO'].includes(p.status) ? 'fim' : p.resposta ? 'aguardando' : 'novo', ultima: p.resposta || p.descricao || '', ultimaDe: p.resposta ? 'nos' : 'cli', em: p.respondidoEm || p.criadoEm || 0, nl: !p.resposta && p.status === 'ABERTO', protocolo: 'PD-' + p.id.slice(0, 6).toUpperCase(), token: p.token, raw: p }),
@@ -300,11 +300,13 @@ function montarItens() {
   l.forEach(i => C.vistos.add(i.key + i.em)); C.primeira = false;
   distribuir(); autoAck();
 }
+// 'datacon' = só os chamados do Suporte DATACON; os outros filtros não mostram esses chamados
+const casaCanal = (i, c) => (c === 'datacon' ? !!i.dc : !i.dc && (c === 'todos' || i.canal === c));
 function visiveis() {
   const f = C.f, q = f.q.toLowerCase();
   return C.itens.filter(i => (dono() || i.fila === C.papel)
     && (f.fila === 'todas' || (f.fila === 'minhas' ? (i.resp?.uid === C.me.uid || (!i.resp && (dono() || i.fila === C.papel))) : i.fila === f.fila))
-    && (f.canal === 'todos' || i.canal === f.canal)
+    && casaCanal(i, f.canal)
     && (f.etapa === 'todos' || (f.etapa === 'abertos' ? i.etapa !== 'fim' : i.etapa === f.etapa))
     && (!q || `${i.nome} ${i.sub} ${i.protocolo} ${i.ultima}`.toLowerCase().includes(q)));
 }
@@ -528,7 +530,7 @@ const tagsHTML = i => `${pillFila(i.fila)}<span class="pill">${esc(CANAIS[i.cana
 const semResp = i => i.etapa !== 'fim' && i.ultimaDe === 'cli';
 function lista() {
   const f = C.f, q = (f.q || '').toLowerCase();
-  return C.itens.filter(i => (dono() || i.fila === C.papel) && (f.fila === 'todas' || i.fila === f.fila) && (!f.meus || i.resp?.uid === C.me.uid) && (f.canal === 'todos' || i.canal === f.canal)
+  return C.itens.filter(i => (dono() || i.fila === C.papel) && (f.fila === 'todas' || i.fila === f.fila) && (!f.meus || i.resp?.uid === C.me.uid) && casaCanal(i, f.canal)
     && (f.etapa === 'fim' ? i.etapa === 'fim' : f.etapa === 'semresp' ? semResp(i) : i.etapa !== 'fim') && (!q || `${i.nome} ${i.sub} ${i.protocolo} ${i.ultima} ${i.tel || ''}`.toLowerCase().includes(q)));
 }
 
@@ -3339,6 +3341,18 @@ if (typeof ENVIOS !== 'undefined') ENVIOS.push(['Comercial', [['vendaCom', 'Inic
     if (APP_NOME !== 'crm' && !EMBUTIDO) { if (!u || (uidPortal && u.uid !== uidPortal)) { C.un.forEach(f => { try { f(); } catch (e) { } }); C.un = []; return soltar(); } uidPortal = u.uid; }
     if (u) entrou(u).catch(e => telaLogin('Erro ao entrar: ' + (e.code || e.message)));
     else { C.un.forEach(f => { try { f(); } catch (e) { } }); C.un = []; C.me = null; telaLogin(); } });
+  /* ---------- Suporte DATACON: aba própria, sem misturar com vendedores, gerentes e clientes da NexumCell ----------
+     Os chamados do DATACON chegam pelo servidor (/api/datacon-suporte) como chat dos portais com origem DATACON.
+     Ficam só na aba "Suporte DATACON"; "Todos os canais" e "Chat dos portais" mostram apenas a NexumCell. */
+  { const _dn2 = desenharNav; desenharNav = function () { _dn2(); const el = $('#nav'); if (!el || $('#nv-dc', el)) return;
+    const ab = C.itens.filter(i => i.dc && i.etapa !== 'fim'), sr = ab.filter(semResp).length, on = C.view === 'inbox' && C.f.canal === 'datacon';
+    const ref = $('#nv-meus', el) || $('[data-vw="inbox"]', el); if (!ref) return;
+    ref.insertAdjacentHTML('afterend', `<button id="nv-dc" class="${on ? 'on' : ''}" title="Chamados do Suporte DATACON"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M9 8h3.5a3.5 3.5 0 0 1 0 7H9z"/></svg><span>Suporte DATACON</span>${ab.length ? `<span class="n ${sr ? 'r' : ''}" title="${sr ? sr + ' sem resposta' : ab.length + ' abertos'}">${sr || ab.length}</span>` : ''}</button>`);
+    if (on) $$('button.on', el).forEach(b => { if (b.id !== 'nv-dc') b.classList.remove('on'); });
+    $('#nv-dc', el).onclick = () => { C.f.canal = 'datacon'; C.f.meus = false; C.f.etq = ''; C.f.fila = dono() ? 'todas' : C.papel; if (C.f.etapa === 'fim') C.f.etapa = 'abertos'; C.view = 'inbox'; salvarF(); el.classList.remove('aberto'); desenhar(); };
+  }; }
+  // nas conversas do DATACON as respostas prontas falam em nome do Suporte DATACON
+  { const _pr3 = preencher; preencher = function (t, i, at) { const r = _pr3(t, i, at); return i?.dc && typeof r === 'string' ? r.replace(/\bda NexumCell\b/g, 'do Suporte DATACON').replace(/\bNexumCell\b/g, 'DATACON') : r; }; }
   setInterval(() => { if (C.me) { desenharNav(); } }, 60e3);
 })();
 </script>
