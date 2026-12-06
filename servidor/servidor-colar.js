@@ -6898,7 +6898,9 @@ var index_default = {
   async scheduled(event, env2, ctx) {
     carregarEnv(env2);
     const qual = event.cron === (env2.CRON_NOITE || "0 22 * * *") ? "noite" : ["*/15 * * * *", "0 * * * *", env2.CRON_HORA].includes(event.cron) ? "hora" : "manha";
-    ctx.waitUntil(rotinas(qual).then((r) => console.log("rotina", qual, JSON.stringify(r))).catch((e) => console.error("rotina", qual, e)));
+    const t = new Date(event.scheduledTime || Date.now()), manhaJunto = qual === "hora" && event.cron === "*/15 * * * *" && t.getUTCHours() === 12 && t.getUTCMinutes() < 45;
+    const rodar = (q) => rotinas(q).then((r) => console.log("rotina", q, JSON.stringify(r))).catch((e) => console.error("rotina", q, e));
+    ctx.waitUntil(manhaJunto ? rodar("manha").then(() => rodar("hora")) : rodar(qual));
   }
 };
 export {

@@ -16,7 +16,9 @@ workers_dev = true
 # · "*/15 * * * *" = a cada 15 min: IA autônoma (aprovações, pré-análises em até 15 min, lista negra, aviso do atendimento),
 #   aprova sozinho em até 2 h o vendedor cadastrado pelo gerente e atualiza a fila de cobrança
 [triggers]
-crons = ["0 12 * * *", "20 12 * * *", "40 12 * * *", "0 22 * * *", "*/15 * * * *"]
+# Só 2 gatilhos (o plano grátis da Cloudflare permite 5 por conta, somando todos os Workers):
+# a rotina da manhã (9h de Brasília) roda 3 vezes dentro do "*/15" das 12:00, 12:15 e 12:30 UTC.
+crons = ["*/15 * * * *", "0 22 * * *"]
 
 # Variáveis que NÃO são segredo (os segredos vão com "npx wrangler secret put NOME" ou no painel)
 [vars]
