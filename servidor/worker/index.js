@@ -82,6 +82,9 @@ export default {
     // "*/15 * * * *" (a cada 15 min): IA autônoma (aprovações, pré-análises, lista negra, aviso do atendimento),
     // aprovação automática da equipe em 2 h e fila de cobrança dos vendedores. ("0 * * * *" antigo também vale.)
     const qual = event.cron === (env.CRON_NOITE || '0 22 * * *') ? 'noite' : ['*/15 * * * *', '0 * * * *', env.CRON_HORA].includes(event.cron) ? 'hora' : 'manha';
-    ctx.waitUntil(rotinas(qual).then((r) => console.log('rotina', qual, JSON.stringify(r))).catch((e) => console.error('rotina', qual, e)));
+    // a rotina da manhã também roda dentro do "*/15" às 12:00, 12:15 e 12:30 UTC (9h de Brasília), 3 vezes seguidas como antes
+    const t = new Date(event.scheduledTime || Date.now()), manhaJunto = qual === 'hora' && event.cron === '*/15 * * * *' && t.getUTCHours() === 12 && t.getUTCMinutes() < 45;
+    const rodar = (q) => rotinas(q).then((r) => console.log('rotina', q, JSON.stringify(r))).catch((e) => console.error('rotina', q, e));
+    ctx.waitUntil(manhaJunto ? rodar('manha').then(() => rodar('hora')) : rodar(qual));
   },
 };
