@@ -45,6 +45,7 @@ export default async function handler(req, res) {
     const ref = db.collection('empresas').doc(id);
     const { e, lojas, valor } = await valorEmpresa(id);
     if (b.acao === 'assinar') {
+      if ((await config()).saasViaNexumPay) throw Object.assign(new Error('A mensalidade das lojas agora é cobrada pelo Nexum Pay (pay.nexumdp.com.br). Gerencie no Portal do Dono do Nexum Pay.'), { status: 400 });
       if (e.asaasAssinatura) return res.status(200).json({ ok: true, ja: true, assinatura: e.asaasAssinatura, valor });
       const cfg = await config();
       let cliente = e.asaasCliente;
@@ -117,7 +118,7 @@ export async function licPagamento(event, payment) {
 }
 
 // ---- usados pelo webhook e pela rotina diária ----
-async function mudarBloqueio(empresaId, bloquear, motivo) {
+export async function mudarBloqueio(empresaId, bloquear, motivo) {
   const lojas = (await db.collection('lojas').where('empresaId', '==', empresaId).get()).docs;
   for (const l of lojas) {
     const d = l.data();
@@ -143,6 +144,7 @@ export async function saasPagamento(event, payment) {
 }
 export async function saasRotina() {
   const cfg = await config(), dias = Number(cfg.saasDiasBloqueio ?? 5);
+  if (cfg.saasViaNexumPay) return { bloqueadas: 0, nexumPay: true }; // o Nexum Pay cobra e avisa o atraso pela rota /api/nexum-pay
   if (!(dias > 0)) return { bloqueadas: 0 };
   const limite = addDias(hoje(), -dias);
   const atras = (await db.collection('empresas').where('situacao', '==', 'ATRASADA').get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.atrasadaDesde && e.atrasadaDesde <= limite && !e.bloqueadaPorAtraso);
