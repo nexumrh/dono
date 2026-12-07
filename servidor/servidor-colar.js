@@ -6829,8 +6829,58 @@ async function handler36(req, res) {
   }
 }
 
+// api/religar.js
+init_base();
+var iguais = (a, b) => {
+  a = String(a || "");
+  b = String(b || "");
+  if (!a || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+var ativo = (a) => a && !a.quitado && !a.removerRemoto && !["CANCELADO", "QUITADO", "FINALIZADO"].includes(String(a.status || "").toUpperCase());
+async function handler37(req, res) {
+  if (cors(req, res)) return;
+  if (req.method !== "POST") return res.status(405).json({ erro: "Use POST." });
+  const seg = String(process.env.KME_SEGREDO || "");
+  if (seg.length < 24) return res.status(503).json({ erro: "KME_SEGREDO n\xE3o configurado no servidor." });
+  const b = req.body || {};
+  if (!iguais(b.k, seg)) return res.status(403).json({ erro: "N\xE3o autorizado." });
+  const imeis = [...new Set((Array.isArray(b.imeis) ? b.imeis : []).map((x) => String(x).replace(/\D/g, "")).filter((x) => x.length === 15))].slice(0, 2);
+  if (!imeis.length) return res.status(400).json({ erro: "IMEI n\xE3o informado." });
+  const achados = [];
+  for (const im of imeis) for (const campo of ["imei", "imei2"]) {
+    const q = await db.collection("aparelhos").where(campo, "==", im).get();
+    q.docs.forEach((d) => {
+      if (!achados.some((x) => x.id === d.id)) achados.push({ id: d.id, ...d.data() });
+    });
+  }
+  const ap = achados.filter(ativo).sort((x, y) => (y.criadoEm || 0) - (x.criadoEm || 0))[0];
+  if (!ap) return res.status(404).json({ erro: "Nenhum contrato ativo para este aparelho." });
+  const ch = await db.collection("chavesTrava").doc(ap.id).get().catch(() => null);
+  const chave = ch?.exists ? String(ch.data().k || "") : "";
+  const agora = Date.now();
+  await db.collection("aparelhos").doc(ap.id).set({ resetDetectado: { em: agora, imeis } }, { merge: true });
+  await db.collection("chamados").add({
+    criadoEm: agora,
+    status: "ABERTO",
+    setor: "SUPORTE",
+    lojaId: ap.lojaId || "",
+    cliente: ap.clienteNome || "",
+    imei: imeis[0],
+    assunto: `Aparelho zerado (reset de f\xE1brica) \u2014 n\xBA ${ap.vendaNumero || ""}`,
+    descricao: `O aparelho de ${ap.clienteNome || "cliente"} foi formatado e a trava voltou sozinha pelo Knox (IMEI ${imeis[0]}). Vale ligar para o cliente.`,
+    abertoPor: "sistema",
+    abertoPorNome: "Sistema (autom\xE1tico)",
+    respostas: []
+  }).catch(() => {
+  });
+  return res.status(200).json({ token: ap.id, chave });
+}
+
 // worker/index.js
-var ROTAS = { "nexum-pay": handler31, "datacon-metas": handler30, "datacon-suporte": handler32, comercial: handler2, "assistente-dono": handler35, "venda-acoes": handler36, metas: handler16, atendimento: handler33, localizar: handler34, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler29, equipe: handler14, ia: handler6, emprestimo: handler7, "crm-ia": handler15, ouvidoria: handler28, ios: handler25, codigo, acordo, instalacao: handler12, "cliente-app": handler24, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler9, assistente: handler10, avisos: handler17, nf: handler18, assinatura: handler19, "zapsign-webhook": handler20, preanalise: handler5, credenciamento: handler21, push: handler22, saas: handler8, motor: handler13, repasse: handler11, remota: handler23, "remover-codigo": handler26, lead: handler27 };
+var ROTAS = { religar: handler37, "nexum-pay": handler31, "datacon-metas": handler30, "datacon-suporte": handler32, comercial: handler2, "assistente-dono": handler35, "venda-acoes": handler36, metas: handler16, atendimento: handler33, localizar: handler34, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler29, equipe: handler14, ia: handler6, emprestimo: handler7, "crm-ia": handler15, ouvidoria: handler28, ios: handler25, codigo, acordo, instalacao: handler12, "cliente-app": handler24, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler9, assistente: handler10, avisos: handler17, nf: handler18, assinatura: handler19, "zapsign-webhook": handler20, preanalise: handler5, credenciamento: handler21, push: handler22, saas: handler8, motor: handler13, repasse: handler11, remota: handler23, "remover-codigo": handler26, lead: handler27 };
 function carregarEnv(env2) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};
