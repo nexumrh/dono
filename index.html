@@ -650,6 +650,9 @@ function avaliar(ap, now=Date.now()){
   if(!ap) return {travar:false, motivo:'—'};
   if(ap.quitado || ap.status==='QUITADO') return {travar:false, motivo:'Contrato quitado', final:true};
   if(ap.status==='CANCELADO') return {travar:false, motivo:'Contrato cancelado', final:true};
+  // mesma regra do app da trava (Decisao.kt / Sync.kt)
+  if(ap.removerRemoto) return {travar:false, motivo:'Trava removida (remoção autorizada)', final:true};
+  if(ap.checkin?.imeiConfere===false) return {travar:true, motivo:'IMEI do aparelho não confere com o contrato'};
   if(ap.roubo && !ap.roubo.liberadoEm) return {travar:true, motivo:'Cliente comunicou '+String(ap.roubo.tipo||'roubo').toLowerCase()};
   if(ap.checkin?.liberadoCodigoAte>now) return {travar:false, motivo:'Liberado com código da loja até '+fmtDT(ap.checkin.liberadoCodigoAte)};
   if(ap.modo==='TRAVAR') return {travar:true, motivo:'Bloqueio manual'};
@@ -662,6 +665,10 @@ function avaliar(ap, now=Date.now()){
   if(ap.acaoTrocaChip==='travar'&&ap.checkin?.chip?.trocado&&ap.chipAceito!==ap.checkin.chip.id) return {travar:true, motivo:'Chip trocado — confira e libere'};
   if(maior>=et.parcial) return {travar:false, nivel:2, motivo:`Funções limitadas — ${maior} dias de atraso`};
   if(maior>=et.aviso) return {travar:false, nivel:1, motivo:`Aviso de atraso — ${maior} dia(s)`};
+  // aparelho sem falar com o sistema: o app reage sozinho (aviso → limitado → bloqueio no prazo máximo)
+  const off=ap.checkin?.em?Math.floor((now-ap.checkin.em)/86400000):0, maxOff=Math.max(1,+ap.maxDiasOffline||15);
+  if(off>=maxOff) return {travar:true, motivo:`Sem conexão há ${off} dias — o aparelho bloqueia sozinho até pegar internet`};
+  if(off>=Math.min(maxOff,Math.max(1,+ap.offlineParcialDias||Math.floor(maxOff*2/3)))) return {travar:false, nivel:2, motivo:`Sem conexão há ${off} dias — funções limitadas`};
   return {travar:false, motivo:'Em dia'};
 }
 /* Etapas: aviso na tela → funções limitadas (redes sociais) → bloqueio total. Aparelhos antigos: só bloqueio total. */
@@ -6148,24 +6155,16 @@ PAGES.suporteTrava = async () => {
     <p class="muted small" style="margin:0">Ferramentas para quando a trava trava, não sobe, ou precisa ser removida e reinstalada. Uso do Dono/Suporte.</p></div>
 
   <div class="card"><h3 style="margin:0 0 4px">1. Remover uma trava com problema</h3>
-    <p class="muted small">Funciona mesmo com o aparelho preso em "Configurando", sem internet e sem depuração USB — é só digitar o código no próprio aparelho. Não apaga os dados do cliente.</p>
-    <div style="text-align:center;margin:14px 0">
-      <div class="muted small">Código de remoção de hoje · ${esc(hojeTxt)}</div>
-      <div id="stCod" style="font-size:40px;letter-spacing:6px;font-weight:800;color:var(--gold,#C9A84C)">— — — — — —</div>
-      <div class="muted small" id="stCodMsg">O código é gerado no servidor (seguro). Clique em "Gerar código".</div>
-    </div>
+    <p class="muted small">O antigo "código de remoção de hoje" (igual para todos os aparelhos) foi desativado por segurança: ele podia ser calculado por qualquer pessoa. Agora são dois casos:</p>
     <ol class="steps small">
-      <li>No aparelho, na tela do app NexumCell, toque em <b>"Problema? Inserir código de remoção da loja"</b> (aparece também na tela de bloqueio e na tela "Configurando").</li>
-      <li>Digite o código acima e toque em <b>Remover</b>.</li>
-      <li>A trava sai e o app se desinstala. Depois é só reinstalar normalmente.</li>
+      <li><b>Instalação que não terminou</b> (app parado em "Configurando" ou "App não ativado", ainda sem contrato): no aparelho, toque em <b>"Remover a trava"</b> e confirme. Não precisa de código. Depois reinstale normalmente.</li>
+      <li><b>Aparelho com contrato</b> (já vendido): vá em <b>Aparelhos → o aparelho → Remover a trava de vez</b>. O sistema remove pela internet e, se o aparelho estiver sem internet, mostra o <b>código de remoção só deste aparelho</b> para digitar na tela de bloqueio.</li>
     </ol>
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
-      <button class="btn gold" data-act="stGerarCodigo">Gerar código de hoje</button>
-      <button class="btn" data-act="stGerarLink">Gerar link pro vendedor/gerente</button>
-      <button class="btn" data-act="stCopiarRemocao">Copiar instruções + código</button>
+      <button class="btn" data-act="go" data-tab="aparelhos">Abrir Aparelhos</button>
       <button class="btn" data-act="stRemovedorUsb">Baixar removedor USB</button>
     </div>
-    <p class="muted small" style="margin-top:8px">O removedor por USB só serve se a depuração USB ainda estiver ligada (ex.: logo após um install que travou). Com a trava já ativa, use o código acima.</p></div>
+    <p class="muted small" style="margin-top:8px">O removedor por USB só serve se a depuração USB ainda estiver ligada (ex.: logo após uma instalação que travou). Aparelhos com a versão antiga do app atualizam sozinhos em até 6 horas com internet.</p></div>
 
   <div class="card"><h3 style="margin:0 0 4px">2. Reinstalar a trava</h3>
     <p class="muted small" style="margin:0">Depois de remover, volte na venda e refaça a instalação: <b>QR</b> (aparelho zerado de fábrica) ou <b>"Instalar pelo computador (cabo USB)"</b>. O vídeo do passo a passo está no mesmo lugar.</p></div>

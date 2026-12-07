@@ -13,7 +13,9 @@ if (!admin.apps.length && process.env.FIREBASE_SERVICE_ACCOUNT) {
 }
 export const db = admin.firestore();
 export const auth = admin.auth();
-export const ASAAS = () => process.env.ASAAS_URL || 'https://api.asaas.com/v3';
+// ambiente do Asaas pela própria chave: $aact_hmlg_… = sandbox (testes); as outras = produção.
+// (antes vinha da variável ASAAS_URL, que o wrangler.toml voltava para sandbox a cada publicação pelo GitHub)
+export const ASAAS = () => { const k = String(process.env.ASAAS_API_KEY || ''); return k ? (/_hmlg_/.test(k) ? 'https://api-sandbox.asaas.com/v3' : 'https://api.asaas.com/v3') : (process.env.ASAAS_URL || 'https://api.asaas.com/v3'); };
 
 // Chave do Asaas: o Dono pode colar no Painel (cofre segredos/asaas, que nenhum portal consegue ler; só o servidor).
 // Se estiver lá, vale ela (e o ambiente escolhido no Painel); senão, usa as variáveis do Cloudflare/Vercel.

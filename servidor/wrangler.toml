@@ -6,6 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 
 # Endereço público https://nexumcell-servidor.SEU-NOME.workers.dev (precisa ficar ligado)
 workers_dev = true
+# mantém as variáveis criadas no painel da Cloudflare a cada publicação pelo GitHub
+keep_vars = true
 
 # O firebase-admin não roda no Cloudflare: este arquivo faz o mesmo papel usando a API REST do Firestore
 [alias]
@@ -21,14 +23,13 @@ workers_dev = true
 crons = ["*/15 * * * *", "0 22 * * *"]
 
 # Variáveis que NÃO são segredo (os segredos vão com "npx wrangler secret put NOME" ou no painel)
+# FOCUS_NFE_URL e ZAPSIGN_URL (homologação ou produção) ficam no painel da Cloudflare → Settings → Variables,
+# para a publicação pelo GitHub não voltar para o ambiente de testes. O Asaas escolhe o ambiente pela própria chave.
 [vars]
-ASAAS_URL = "https://api-sandbox.asaas.com/v3"
 PORTAL_ORIGEM = "https://nexumrh.github.io"
 PORTAL_CLIENTE_URL = "https://nexumrh.github.io/cliente/"
 BREVO_REMETENTE_NOME = "NexumCell"
 BREVO_SMS_REMETENTE = "NexumCell"
-FOCUS_NFE_URL = "https://homologacao.focusnfe.com.br"
-ZAPSIGN_URL = "https://sandbox.api.zapsign.com.br/api/v1"
 # Mensagens por rodada da rotina da manhã. Plano grátis do Cloudflare: 10 (limite de 50 chamadas por execução).
 # Se assinar o Workers Paid (US$ 5/mês), troque para "1000".
 ROTINA_MAX = "10"

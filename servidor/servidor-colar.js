@@ -678,7 +678,10 @@ var init_base = __esm({
     }
     db = firebase_rest_default.firestore();
     auth = firebase_rest_default.auth();
-    ASAAS = () => process.env.ASAAS_URL || "https://api.asaas.com/v3";
+    ASAAS = () => {
+      const k = String(process.env.ASAAS_API_KEY || "");
+      return k ? /_hmlg_/.test(k) ? "https://api-sandbox.asaas.com/v3" : "https://api.asaas.com/v3" : process.env.ASAAS_URL || "https://api.asaas.com/v3";
+    };
     _cofre = null;
     asaasLigadoSrv = async () => !!(await asaasConf()).chave;
     _cfg = null;
