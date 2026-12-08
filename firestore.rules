@@ -37,6 +37,8 @@ service cloud.firestore {
       allow list: if staff();
       allow create: if (id == 'sistema' && donoEmail()) || (id in ['contador', 'protocolos'] && staff()) || (id in ['crm', 'emprestimos'] && hasRole(['DONO']));
       allow update: if hasRole(['DONO']) || (id in ['contador', 'protocolos'] && staff());
+      // financeiro ajusta a régua de cobrança
+      allow update: if id == 'sistema' && hasRole(['FINANCEIRO']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['regua']);
     }
 
     // ---------- Equipe ----------
@@ -913,6 +915,9 @@ service cloud.firestore {
       allow update: if staff();
       allow delete: if hasRole(['DONO']);
     }
+
+    // ---------- Central de guias: “Isso resolveu?” (gravado pelo servidor; só o dono lê) ----------
+    match /guiaFeedback/{id} { allow read: if hasRole(['DONO']); allow write: if false; }
 
     // ---------- Auditoria (não pode ser alterada) ----------
     match /logs/{id} {

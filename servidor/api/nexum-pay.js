@@ -7,7 +7,7 @@
 //   {acao:'atraso', id, dias, total}                → atraso informado pelo Nexum Pay: aplica o bloqueio pelos dias configurados
 //   {acao:'modo', ligado}                           → a cobrança passa a ser do Nexum Pay (a assinatura própria do Asaas para de ser usada)
 import { db, config, asaas, asaasLigadoSrv } from './_base.js';
-import { valorEmpresa, mudarBloqueio } from './saas.js';
+import { valorEmpresa, mudarBloqueio, licPagamento } from './saas.js';
 
 const erro = (m, s = 400) => Object.assign(new Error(m), { status: s });
 async function hmacHex(segredo, texto) {
@@ -67,6 +67,8 @@ export default async function handler(req, res) {
     const id = String(b.id || ''); if (!/^e_\d{14}$/.test(id)) throw erro('empresa inválida');
     const ref = db.collection('empresas').doc(id), e = (await ref.get()).data(); if (!e) throw erro('Empresa não encontrada', 404);
     if (b.acao === 'pagamento') {
+      // fatura avulsa de licenças paga no Nexum Pay: credita as licenças da loja e não mexe na mensalidade
+      if (String(b.ref || '').startsWith('lic:')) { await licPagamento('PAYMENT_RECEIVED', { externalReference: b.ref, value: b.valor }); return res.status(200).json({ ok: true, licencas: true }); }
       if (b.emDia !== false) {
         await ref.set({ situacao: 'EM_DIA', atrasadaDesde: null, bloqueadaPorAtraso: false, ultimoPagamento: { valor: Number(b.valor) || 0, em: Date.now(), vencimento: b.vencimento || '', via: 'Nexum Pay' } }, { merge: true });
         await mudarBloqueio(id, false);
@@ -90,4 +92,18 @@ export default async function handler(req, res) {
   } catch (e) {
     return res.status(e.status || 500).json({ erro: e.message });
   }
+}
+
+/** NexumCell → Nexum Pay: cria uma cobrança avulsa (ex.: licenças) para a empresa no Nexum Pay.
+ *  Usa a Service Binding "NEXUMPAY" (Workers da mesma conta) ou a variável NEXUM_PAY_URL. */
+export async function chamarPay(corpo) {
+  const seg = process.env.NEXUM_PAY_SEGREDO || ''; if (seg.length < 32) throw erro('Integração com o Nexum Pay não configurada (NEXUM_PAY_SEGREDO).', 503);
+  const lig = globalThis.__ligacoes?.NEXUMPAY, base = String(process.env.NEXUM_PAY_URL || 'https://nexumpay.invalid').replace(/\/+$/, '');
+  if (!lig && !process.env.NEXUM_PAY_URL) throw erro('Ligue o Nexum Pay a este servidor: Service Binding "NEXUMPAY" ou variável NEXUM_PAY_URL.', 503);
+  const ts = String(Date.now()), txt = JSON.stringify({ origem: 'NEXUMCELL', ...corpo });
+  const opts = { method: 'POST', headers: { 'content-type': 'application/json', 'X-NexumPay-Ts': ts, 'X-NexumPay-Assinatura': await hmacHex(seg, `${ts}.${txt}`) }, body: txt };
+  const r = lig && typeof lig.fetch === 'function' ? await lig.fetch(base + '/integracao', opts) : await fetch(base + '/integracao', opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw erro('Nexum Pay: ' + (j.erro || 'HTTP ' + r.status), r.status);
+  return j;
 }

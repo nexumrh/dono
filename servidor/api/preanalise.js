@@ -79,6 +79,9 @@ export default async function handler(req, res) {
         aceiteLgpd: true, status: 'NOVA', criadoEm: Date.now(), via: b.vendedorUid ? 'link do vendedor' : 'servidor',
         ...(b.vendedorUid ? { vendedorUid: txt(b.vendedorUid, 64), vendedorNome: txt(b.vendedorNome, 80) } : {}),
         ...(/^N[A-Z]{7}$/.test(String(b.indicadoPor || '')) ? { indicadoPor: b.indicadoPor } : {}),
+        // venda pelo comercial (link do comercial) ou tráfego pago (UTM): vai para a fila do Comercial no CRM
+        ...(b.comercialUid ? { comercialUid: txt(b.comercialUid, 64), canal: 'COMERCIAL' } : {}),
+        ...(b.utm && (b.utm.source || b.utm.campaign) ? { utm: { source: txt(b.utm.source, 60), medium: txt(b.utm.medium, 60), campaign: txt(b.utm.campaign, 80), pagina: txt(b.utm.pagina, 120) }, origemVenda: /cpc|paid|ads|pago/i.test(String(b.utm.medium || '')) || /google|facebook|instagram|meta/i.test(String(b.utm.source || '')) ? 'TRAFEGO_PAGO' : 'SITE' } : {}),
       };
       const cfg = await config();
       if (cfg.preAutomatica !== 'nao') {

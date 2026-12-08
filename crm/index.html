@@ -3238,6 +3238,21 @@ async function protAutorizacoes(i, msgs) {
   ref.insertAdjacentHTML('afterend', `<button id="nvProt" class="${C.view === 'clientes' && LOC.tipo === 'protocolo' ? 'on' : ''}">${I('chat')}<span>Localizar protocolo</span></button>`);
   $('#nvProt', el).onclick = () => { LOC.tipo = 'protocolo'; LOC.sel = null; C.view = 'clientes'; el.classList.remove('aberto'); desenhar(); }; }; }
 
+/* ===================== Alerta: cliente esperando há mais de 5 minutos (dez/2026) =====================
+   Aviso no navegador (com som) para quem está na fila, uma vez por atendimento. */
+const ALERTA5 = { vistos: new Set(), som: null };
+function bip5() { try { const a = ALERTA5.som || (ALERTA5.som = new (window.AudioContext || window.webkitAudioContext)()); [0, .25].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = .08; o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + .15); }); } catch (e) { } }
+document.addEventListener('click', () => { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { } }, { once: true });
+setInterval(() => {
+  if (!C.me || !Array.isArray(C.itens)) return;
+  const agora = Date.now(), l = C.itens.filter(i => (dono() || i.fila === C.papel) && i.etapa !== 'fim' && (i.ultimaDe === 'cli' || i.etapa === 'novo') && i.em && agora - i.em > 5 * 60e3 && agora - i.em < 6 * 3600e3 && !ALERTA5.vistos.has(i.key + ':' + i.em) && (!i.resp || i.resp.uid === C.me.uid));
+  if (!l.length) return;
+  l.forEach(i => ALERTA5.vistos.add(i.key + ':' + i.em)); bip5();
+  const t = l.length === 1 ? `${l[0].nome} está esperando há ${Math.round((agora - l[0].em) / 60e3)} min` : `${l.length} atendimentos esperando há mais de 5 min`;
+  try { if ('Notification' in window && Notification.permission === 'granted') { const n = new Notification('CRM NexumCell', { body: t, tag: 'nx-espera' }); n.onclick = () => { window.focus(); if (l.length === 1) abrir(l[0].key); n.close(); }; } } catch (e) { }
+  try { toast(t); } catch (e) { }
+}, 30e3);
+
 /* ===================== CRM v15 (nov/2026): suporte bloqueia e desbloqueia loja, gerente e vendedor =====================
    Quem foi bloqueado vê, ao entrar no portal: "Esta loja foi desativada / Seu acesso foi desativado. Fale com o gerente ou com o suporte." */
 const podeBloq = () => dono() || C.papel === 'suporte';

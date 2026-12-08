@@ -94,11 +94,20 @@ export async function saldoLicencas(lojaId) {
 }
 async function comprarLicencas(lojaId, q, eu) {
   q = Math.floor(Number(q) || 0); if (q < 1 || q > 500) throw Object.assign(new Error('Quantidade de licenças inválida (1 a 500).'), { status: 400 });
-  if (!(await asaasLigadoSrv())) throw Object.assign(new Error('Cobrança indisponível: o Asaas não está configurado. Fale com a NexumCell.'), { status: 400 });
+  if (!(await config()).saasViaNexumPay && !(await asaasLigadoSrv())) throw Object.assign(new Error('Cobrança indisponível: o Asaas não está configurado. Fale com a NexumCell.'), { status: 400 });
   const l = (await db.collection('lojas').doc(lojaId).get()).data(); if (!l) throw Object.assign(new Error('Loja não encontrada'), { status: 404 });
   if (!l.empresaId) throw Object.assign(new Error('Esta loja não tem empresa cadastrada. Fale com a NexumCell.'), { status: 400 });
   const eref = db.collection('empresas').doc(l.empresaId), e = (await eref.get()).data(); if (!e) throw Object.assign(new Error('Empresa não encontrada'), { status: 404 });
   const cfg = await config(), unit = Number(cfg.saasLicencaValor) || 54.99, valor = Math.round(unit * q * 100) / 100;
+  // com a cobrança pelo Nexum Pay ligada, a licença vira uma fatura no Nexum Pay (o dono vê tudo o que a loja paga num lugar só)
+  if (cfg.saasViaNexumPay) {
+    const { chamarPay } = await import('./nexum-pay.js');
+    const ped = db.collection('licencasPedidos').doc(), venc = addDias(hoje(), 3);
+    const r = await chamarPay({ acao: 'fatura', origemId: l.empresaId, valor, vencimento: venc, descricao: `${q} licença(s) de venda · ${l.nome || ''}`, ref: 'lic:' + ped.id });
+    await ped.set({ lojaId, lojaNome: l.nome || '', empresaId: l.empresaId, q, unit, valor, status: 'PENDENTE', via: 'NEXUM_PAY', faturaPay: r.faturaId || '', link: r.link || '', vencimento: r.vencimento || venc, criadoEm: Date.now(), por: eu.nome, porUid: eu.uid });
+    await db.collection('logs').add({ em: Date.now(), acao: 'Pedido de licenças (Nexum Pay)', alvo: lojaId, det: `${q} licença(s) · R$ ${valor}`, por: eu.nome });
+    return { ok: true, pedido: ped.id, valor, link: r.link || '', vencimento: r.vencimento || venc, nexumPay: true };
+  }
   let cliente = e.asaasCliente;
   if (!cliente) { const c = await asaas('/customers', { method: 'POST', body: JSON.stringify({ name: e.razao || e.fantasia, cpfCnpj: e.cnpj, email: e.respEmail, mobilePhone: e.respTelefone, externalReference: 'saas:' + l.empresaId }) }); cliente = c.id; await eref.set({ asaasCliente: cliente }, { merge: true }); }
   const ped = db.collection('licencasPedidos').doc(), venc = addDias(hoje(), 3);
