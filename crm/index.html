@@ -553,10 +553,40 @@ function telaLogin(msg = '', ok) {
   $('#lg').onsubmit = async e => { e.preventDefault(); const u = $('#lg-e').value.trim(), se = $('#lg-s').value; if (!u || !se) return telaLogin('Preencha o ID e a senha.'); const b = $('#lg-go'); b.disabled = true; b.innerHTML = I('seta') + 'Entrando…';
     try { await F.au.signInWithEmailAndPassword(F.auth, await emailDe(u), senhaFb(se)); } catch (er) { telaLogin(er.code === 'nx' ? er.message : 'ID ou senha incorretos.'); } };
 }
+/* ---- verificação em duas etapas (Dono, Financeiro, SOLUTION e Comercial): código por e-mail depois da senha ---- */
+const MFA_PERFIS_CRM=['DONO','FINANCEIRO','SUPORTE','COMERCIAL'];
+async function portaoMfaCrm(u){
+  let srv=String(window.NEXUMCELL_SERVIDOR||'').replace(/\/$/,'');
+  if(!srv){ try{ srv=String((await DB.get('config','sistema'))?.servidorPagamentos||'').replace(/\/$/,''); }catch(e){} }
+  const chamar=async(d)=>{ const r=await fetch(srv+'/api/mfa',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+await u.getIdToken()},body:JSON.stringify(d)}); const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(j.erro||('Erro '+r.status)),{status:r.status}); return j; };
+  let st; try{ st=await chamar({acao:'status'}); }catch(e){ if(e.status===404) return true; /* servidor ainda sem a verificação: as regras decidem */ st={ok:false,erro:e.message}; }
+  if(st.ok||st.precisa===false) return true;
+  return new Promise(res=>{
+    document.getElementById('mfaTela')?.remove();
+    document.body.insertAdjacentHTML('beforeend',`<div id="mfaTela" style="position:fixed;inset:0;z-index:99999;background:#0A1733;display:grid;place-items:center;padding:16px;font-family:inherit">
+      <div style="box-sizing:border-box;background:#fff;border-radius:18px;max-width:380px;width:100%;padding:26px 22px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35)">
+        <div style="font-size:38px">🔐</div><h2 style="margin:6px 0 4px;color:#0A1733">Verificação em duas etapas</h2>
+        <p id="mfaTx" style="color:#696784;margin:0 0 16px;font-size:14px">Enviando o código para o seu e-mail…</p>
+        <input id="mfaCod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="box-sizing:border-box;width:100%;text-align:center;font-size:30px;letter-spacing:10px;padding:12px;border:2px solid #E2E1EC;border-radius:14px;font-family:monospace">
+        <button id="mfaOk" style="box-sizing:border-box;width:100%;margin-top:12px;padding:14px;border:0;border-radius:14px;background:#1A5CFF;color:#fff;font-weight:700;font-size:16px;cursor:pointer">Entrar</button>
+        <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:13px"><a href="#" id="mfaRe" style="color:#1A5CFF">Mandar outro código</a><a href="#" id="mfaSair" style="color:#B91C1C">Sair</a></div>
+        <p style="color:#9a98b0;font-size:12px;margin:14px 0 0">Este aparelho fica liberado por 30 dias. Não passe o código para ninguém: a NexumCell nunca pede.</p></div></div>`);
+    const tx=document.getElementById('mfaTx'), cod=document.getElementById('mfaCod'), ok=document.getElementById('mfaOk');
+    const enviar=async()=>{ tx.style.color='#696784'; tx.textContent='Enviando o código…'; try{ const r=await chamar({acao:'enviar'}); tx.textContent=`Digite o código de 6 números enviado para ${r.email}.`; }catch(e){ tx.style.color='#B91C1C'; tx.textContent=e.message; } cod.focus(); };
+    const fim=v=>{ document.getElementById('mfaTela')?.remove(); res(v); };
+    ok.onclick=async()=>{ const c=cod.value.replace(/\D/g,''); if(c.length!==6){ tx.style.color='#B91C1C'; tx.textContent='Digite os 6 números do código.'; return; } ok.disabled=true;
+      try{ await chamar({acao:'verificar',codigo:c}); await u.getIdToken(true); fim(true); }catch(e){ tx.style.color='#B91C1C'; tx.textContent=e.message; ok.disabled=false; cod.select(); } };
+    cod.onkeydown=e=>{ if(e.key==='Enter') ok.click(); }; cod.oninput=()=>{ if(cod.value.replace(/\D/g,'').length===6) ok.click(); };
+    document.getElementById('mfaRe').onclick=e=>{ e.preventDefault(); enviar(); };
+    document.getElementById('mfaSair').onclick=async e=>{ e.preventDefault(); fim(false); try{ await F.au.signOut(F.auth); }catch(er){} };
+    if(st.erro && !/código|Entre/.test(st.erro)) { tx.style.color='#B91C1C'; tx.textContent='Não foi possível falar com o servidor: '+st.erro; } else enviar();
+  });
+}
 async function entrou(user) {
   const email = String(user.email || '').toLowerCase(); const u = await DB.get('users', user.uid).catch(() => null);
   const papel = email === DONO_EMAIL ? 'dono' : u && u.ativo !== false ? (u.crmFila && PAPEL[u.role] ? u.crmFila : PAPEL[u.role]) : '';
   if (!papel) { await F.au.signOut(F.auth); return telaLogin('Seu perfil não tem acesso ao CRM. O CRM é da equipe NexumCell (comercial, suporte e financeiro).'); }
+  if ((email === DONO_EMAIL || MFA_PERFIS_CRM.includes(u?.role)) && !(await portaoMfaCrm(user))) return;
   C.me = { uid: user.uid, email, nome: u?.nome || (papel === 'dono' ? 'Wevellen' : email), role: u?.role || 'DONO' }; C.papel = papel;
   if (!dono() && C.f.fila !== 'todas' && C.f.fila !== C.papel) C.f.fila = C.papel;
   if (dono() && C.f.fila !== 'todas' && !FILAS[C.f.fila]) C.f.fila = 'todas';
@@ -3502,6 +3532,7 @@ ofertaVCom = propostaVCom;
   if (v.status === 'APROVADA' && o.aceiteEm && !o.transferidoEm && v.entradaPaga?.valor) return ['aprov', 'Entrada paga: transferir para a loja enviar', '#15803D'];
   return _et2(v); }; }
 { const _ab2 = abrirVCom; abrirVCom = async function (id) { await _ab2(id); const m = $('#mr .md'); if (!m) return; const v = await DB.get('vendas', id); if (!v) return; const o = v.comercial || {}, pr = o.proposta, corpo = $('.md-b', m), pe = $('.md-f', m);
+  if (pr?.fin) corpo?.insertAdjacentHTML('beforeend', `<div class="small muted" style="margin:-4px 0 10px">Financiado ${brl(pr.fin.financiado)} · juros ${String(pr.fin.iam).replace('.', ',')}% a.m. · IOF est. ${brl(pr.fin.iof)} · <b>CET ${String(pr.fin.cetM).replace('.', ',')}% a.m. (${String(pr.fin.cetA).replace('.', ',')}% a.a.)</b></div>`);
   if (!pr || !o.aceiteEm || !(+pr.entrada > 0)) return; const ec = o.entradaCobranca, ep = v.entradaPaga;
   corpo?.insertAdjacentHTML('beforeend', ep?.valor ? `<div class="ret" style="margin-bottom:10px;border-color:#BBF7D0;background:#F0FDF4">💰 Entrada recebida: <b>${brl(ep.valor)}</b> · ${esc(ep.forma || '')} · ${new Date(ep.em).toLocaleString('pt-BR')} · ${esc(ep.por || '')}</div>`
     : `<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">⏳ Entrada de <b>${brl(pr.entrada)}</b> ainda não paga. ${ec ? `PIX enviado ao cliente (vale até ${esc(String(ec.venc).split('-').reverse().join('/'))}). Quando cair, o sistema libera o envio sozinho.` : 'O PIX ainda não foi gerado.'} O envio fica bloqueado até a entrada entrar.</div>`);

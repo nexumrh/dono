@@ -6,10 +6,12 @@ import { db, asaas, baixarParcela, parcelaDaCobranca, config, asaasConf } from '
 import { brevoLigado, avisarCliente } from './_brevo.js';
 import { saasPagamento, licPagamento } from './saas.js';
 import { entradaPaga } from './comercial.js';
+import { sinal } from './saude.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
   { const tk = (await asaasConf()).webhookToken; if (!tk || req.headers['asaas-access-token'] !== tk) return res.status(401).json({ erro: 'token inválido' }); }
+  sinal('webhook', { ultimoEvento: String((req.body || {}).event || '') });
   const { event, payment } = req.body || {};
   try {
     // ---- PIX Automático: autorização ativada / cancelada / instrução recusada ----
