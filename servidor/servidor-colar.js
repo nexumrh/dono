@@ -4507,8 +4507,29 @@ async function resumoDoDia(cfg) {
   const semSinalDias = Math.max(1, Number(cfg.alertaSemSinalDias) || 5);
   let semSinal = [];
   try {
-    const aps = (await db.collection("aparelhos").where("status", "==", "ATIVO").get()).docs.map((d) => d.data());
+    const apsDocs = (await db.collection("aparelhos").where("status", "==", "ATIVO").get()).docs;
+    const aps = apsDocs.map((d) => d.data());
     semSinal = aps.filter((a) => !a.quitado && a.checkin?.em && Date.now() - a.checkin.em > semSinalDias * 864e5);
+    for (const d of apsDocs) {
+      const a = d.data(), ck = a.checkin || {};
+      if (a.quitado || !ck.desligadoEm || (a.alertaReset || 0) > ck.desligadoEm || ck.desligadoEm < (ck.em || 0) - 6e4 || Date.now() - ck.desligadoEm < 864e5) continue;
+      await db.collection("chamados").add({
+        criadoEm: Date.now(),
+        status: "ABERTO",
+        setor: "SUPORTE",
+        lojaId: a.lojaId || "",
+        cliente: a.clienteNome || "",
+        imei: a.imei || "",
+        assunto: `Poss\xEDvel formata\xE7\xE3o (hard reset) \u2014 n\xBA ${a.vendaNumero || ""}`,
+        descricao: `O aparelho de ${a.clienteNome || "cliente"} foi desligado em ${new Date(ck.desligadoEm - 3 * 36e5).toISOString().slice(0, 16).replace("T", " ")} e n\xE3o voltou a dar sinal. Pode ter sido formatado pelos bot\xF5es. Ligue para o cliente; se o FRP estiver configurado, o aparelho fica preso pedindo a conta Google da loja.`,
+        abertoPor: "sistema",
+        abertoPorNome: "Sistema (autom\xE1tico)",
+        respostas: []
+      }).catch(() => {
+      });
+      await d.ref.set({ alertaReset: Date.now() }, { merge: true }).catch(() => {
+      });
+    }
   } catch (e) {
     console.warn("semSinal", e.message);
   }
