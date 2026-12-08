@@ -2139,6 +2139,159 @@ async function baixarParcelaEmprestimo(ref, valor, cobrancaId) {
   return true;
 }
 
+// api/repasse.js
+init_base();
+var somaDias = (n) => new Date(Date.now() - 3 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+var r23 = (x) => Math.round(x * 100) / 100;
+var TIPOS = { CPF: "CPF", CNPJ: "CNPJ", EMAIL: "EMAIL", TELEFONE: "PHONE", ALEATORIA: "EVP" };
+var valorRepasse = (v) => r23(Math.max(0, (+v.valor || 0) - (+v.entrada || 0)));
+async function repassar(vendaId, por) {
+  const ref = db.collection("vendas").doc(vendaId), v = (await ref.get()).data();
+  if (!v) throw new Error("venda n\xE3o encontrada");
+  if (v.repasse?.status === "PAGO" || v.repasse?.status === "PROCESSANDO") return { ja: true };
+  if (!["ATIVA", "QUITADA"].includes(v.status)) throw new Error(`venda n\xBA ${v.numero} n\xE3o est\xE1 ativa`);
+  const loja = (await db.collection("lojas").doc(v.lojaId).get()).data() || {};
+  if (!loja.pixChave) throw new Error(`a loja ${loja.nome || v.lojaNome} n\xE3o tem chave PIX cadastrada`);
+  if (loja.bloqueada || loja.encerrada) throw new Error(`a loja ${loja.nome || v.lojaNome} est\xE1 bloqueada ou inativa: repasse suspenso`);
+  if (loja.pixTipo !== "CNPJ") throw new Error(`a chave PIX da loja ${loja.nome || ""} n\xE3o \xE9 CNPJ: o repasse s\xF3 vai para a chave PIX do CNPJ da empresa`);
+  {
+    const dg = (x) => String(x || "").replace(/\D/g, ""), emp = loja.empresaId ? (await db.collection("empresas").doc(loja.empresaId).get()).data() : null;
+    const raizes = [loja.cnpj, emp?.cnpj].map(dg).filter((c) => c.length === 14).map((c) => c.slice(0, 8));
+    if (raizes.length && !raizes.includes(dg(loja.pixChave).slice(0, 8))) throw new Error(`a chave PIX da loja ${loja.nome || ""} n\xE3o \xE9 do CNPJ da empresa cadastrada`);
+    if (loja.pixValidado !== true) throw new Error(`a titularidade da conta da loja ${loja.nome || ""} ainda n\xE3o foi validada pela NexumCell`);
+  }
+  const valor = valorRepasse(v);
+  if (!(valor > 0)) throw new Error("valor do repasse zerado");
+  const ests = (await db.collection("vendas").where("lojaId", "==", v.lojaId).where("status", "==", "CANCELADA").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.repasse?.status === "PAGO" && !x.repasse?.devolvido).sort((a, b) => (a.canceladoEm || 0) - (b.canceladoEm || 0));
+  const usar = [];
+  let saldo = valor;
+  for (const e of ests) {
+    const ve = r23(+e.repasse.valor || valorRepasse(e));
+    if (ve <= saldo) {
+      usar.push({ e, ve });
+      saldo = r23(saldo - ve);
+    }
+  }
+  const desconto = r23(valor - saldo), liquido = saldo;
+  const baixarEstornos = async (obs) => {
+    for (const { e, ve } of usar) await db.collection("vendas").doc(e.id).set({ repasse: { devolvido: { em: Date.now(), por, obs, compensado: true } }, estorno: { status: "COMPENSADO", valor: ve, baixadoEm: Date.now(), vendaRepasse: vendaId } }, { merge: true });
+  };
+  if (usar.length && !(liquido > 0)) {
+    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "Compensado com estorno", obs: `Estornos descontados: ${usar.map((x) => "n\xBA " + x.e.numero).join(", ")}`, descontoEstorno: desconto, transferido: 0, por, em: Date.now(), automatico: true } }, { merge: true });
+    await baixarEstornos(`Descontado do repasse da venda n\xBA ${v.numero}`);
+    await db.collection("logs").add({ em: Date.now(), acao: "Repasse compensado com estorno", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor} \u2212 estornos R$ ${desconto}`, por });
+    return { ok: true, valor, transferido: 0, descontoEstorno: desconto };
+  }
+  await ref.set({ repasse: { status: "PROCESSANDO", valor, em: Date.now(), por } }, { merge: true });
+  try {
+    const t = await asaas("/transfers", { method: "POST", body: JSON.stringify({
+      value: liquido,
+      operationType: "PIX",
+      pixAddressKey: loja.pixChave,
+      pixAddressKeyType: TIPOS[loja.pixTipo] || "EVP",
+      description: `Repasse venda n\xBA ${v.numero} \u2014 ${v.clienteNome || ""}`.slice(0, 120),
+      externalReference: "repasse:" + vendaId
+    }) });
+    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "PIX autom\xE1tico (Asaas)", obs: (t.id || "") + (desconto ? ` \xB7 estornos descontados R$ ${desconto}` : ""), asaasTransferencia: t.id || "", situacaoAsaas: t.status || "", descontoEstorno: desconto, transferido: liquido, por, em: Date.now(), automatico: true } }, { merge: true });
+    if (usar.length) await baixarEstornos(`Descontado do repasse da venda n\xBA ${v.numero}`);
+    await db.collection("logs").add({ em: Date.now(), acao: "Repasse autom\xE1tico (Asaas)", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor}${desconto ? ` \u2212 estornos R$ ${desconto} = R$ ${liquido}` : ""} \u2192 ${loja.nome}`, por });
+    return { ok: true, valor, transferido: liquido, descontoEstorno: desconto, transferencia: t.id };
+  } catch (e) {
+    await ref.set({ repasse: { status: "PENDENTE", erroAuto: e.message.slice(0, 200), tentouEm: Date.now() } }, { merge: true });
+    throw e;
+  }
+}
+async function repasseRotina(cfg) {
+  if (cfg.repasseAuto !== "sim" || !await asaasLigadoSrv().catch(() => false)) return { repassados: 0 };
+  const max = Math.min(5, Number(process.env.ROTINA_MAX) || 5);
+  const vs = (await db.collection("vendas").where("status", "==", "ATIVA").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((v) => !v.repasse || v.repasse.status === "PENDENTE" && !v.repasse.erroAuto).slice(0, max);
+  let n = 0;
+  for (const v of vs) {
+    try {
+      await repassar(v.id, "Rotina autom\xE1tica");
+      n++;
+    } catch (e) {
+      console.warn("repasse", v.id, e.message);
+    }
+  }
+  return { repassados: n };
+}
+async function clienteLoja(loja) {
+  const dg = (x) => String(x || "").replace(/\D/g, ""), emp = loja.empresaId ? (await db.collection("empresas").doc(loja.empresaId).get()).data() : null;
+  const doc = [loja.cnpj, emp?.cnpj, loja.cpfResponsavel, loja.cpf].map(dg).find((c2) => c2.length === 14 || c2.length === 11);
+  if (!doc) throw Object.assign(new Error(`a loja ${loja.nome || ""} n\xE3o tem CNPJ cadastrado para gerar a cobran\xE7a`), { status: 400 });
+  const achado = (await asaas("/customers?cpfCnpj=" + doc)).data?.[0];
+  if (achado) return achado.id;
+  const c = await asaas("/customers", { method: "POST", body: JSON.stringify({
+    name: emp?.razaoSocial || loja.razaoSocial || loja.nome,
+    cpfCnpj: doc,
+    email: loja.email || emp?.email || void 0,
+    mobilePhone: dg(loja.whatsapp || loja.telefone) || void 0,
+    externalReference: "loja:" + (loja.id || ""),
+    notificationDisabled: false
+  }) });
+  return c.id;
+}
+async function estornoLink(vendaId, q, marcarSolicitado) {
+  const ref = db.collection("vendas").doc(vendaId), v = (await ref.get()).data();
+  if (!v) throw Object.assign(new Error("venda n\xE3o encontrada"), { status: 404 });
+  if (q.role === "GERENTE" && v.lojaId !== q.lojaId) throw Object.assign(new Error("sem permiss\xE3o"), { status: 403 });
+  if (v.status !== "CANCELADA" || v.repasse?.status !== "PAGO" || v.repasse?.devolvido) throw Object.assign(new Error(`a venda n\xBA ${v.numero} n\xE3o tem estorno em aberto`), { status: 400 });
+  const valor = r23(+v.repasse.valor || valorRepasse(v)), agora = Date.now();
+  let cob = v.estorno?.cobranca;
+  if (cob?.id) {
+    const p = await asaas("/payments/" + cob.id).catch(() => null);
+    if (!p || p.deleted || !["PENDING", "OVERDUE"].includes(p.status) || +p.value !== valor) cob = null;
+  }
+  if (!cob?.id) {
+    const loja = { id: v.lojaId, ...(await db.collection("lojas").doc(v.lojaId).get()).data() || {} };
+    const p = await asaas("/payments", { method: "POST", body: JSON.stringify({
+      customer: await clienteLoja(loja),
+      billingType: "UNDEFINED",
+      value: valor,
+      dueDate: somaDias(3),
+      description: `Devolu\xE7\xE3o do repasse da venda n\xBA ${v.numero} (cancelada) \u2014 ${v.clienteNome || ""}`.slice(0, 200),
+      externalReference: "estorno:" + vendaId
+    }) });
+    cob = { id: p.id, url: p.invoiceUrl, valor, em: agora, por: q.nome || q.role };
+  }
+  await ref.set({ estorno: { cobranca: cob, ...marcarSolicitado ? { solicitado: { em: agora, por: q.nome || "NexumCell", valor } } : {} } }, { merge: true });
+  await db.collection("logs").add({ em: agora, uid: q.uid, nome: q.nome, acao: marcarSolicitado ? "Estorno solicitado \xE0 loja (link Asaas)" : "Link de pagamento do estorno gerado", alvo: vendaId, detalhe: `n\xBA ${v.numero} \xB7 R$ ${valor} \xB7 ${cob.url}` });
+  return { ok: true, url: cob.url, valor };
+}
+async function estornoPago(payment) {
+  const vendaId = String(payment.externalReference || "").slice(8), ref = db.collection("vendas").doc(vendaId), v = (await ref.get()).data();
+  if (!v) return;
+  const agora = Date.now(), obs = `Pago pelo link do Asaas (${payment.billingType || ""}) \xB7 ${payment.id}`;
+  await ref.set({ repasse: { devolvido: { em: agora, por: "Asaas", obs } }, estorno: { status: "DEVOLVIDO", baixadoEm: agora, valorPago: +payment.value || null, forma: "Asaas" } }, { merge: true });
+  await db.collection("logs").add({ em: agora, acao: "Estorno pago pela loja (Asaas)", alvo: vendaId, detalhe: `n\xBA ${v.numero} \xB7 R$ ${payment.value} \xB7 ${obs}`, nome: "Asaas" });
+}
+async function handler8(req, res) {
+  if (cors(req, res)) return;
+  if (req.method !== "POST") return res.status(405).end();
+  try {
+    const acao = String(req.body?.acao || "");
+    if (acao === "estornoLink" || acao === "estornoSolicitar") {
+      const q2 = await exigirEquipe(req, acao === "estornoSolicitar" ? ["DONO", "FINANCEIRO"] : ["DONO", "FINANCEIRO", "SUPORTE", "GERENTE"]);
+      if (!await asaasLigadoSrv()) throw Object.assign(new Error("Asaas n\xE3o configurado"), { status: 400 });
+      return res.status(200).json(await estornoLink(String(req.body?.vendaId || ""), q2, acao === "estornoSolicitar"));
+    }
+    const q = await exigirEquipe(req, ["DONO", "FINANCEIRO"]);
+    if (!await asaasLigadoSrv()) throw Object.assign(new Error("Asaas n\xE3o configurado"), { status: 400 });
+    const ids = [...new Set((req.body?.vendaIds || []).map(String))].slice(0, 10), out = [];
+    for (const id of ids) {
+      try {
+        out.push({ id, ...await repassar(id, q.nome || "Dono") });
+      } catch (e) {
+        out.push({ id, erro: e.message });
+      }
+    }
+    return res.status(200).json({ resultados: out });
+  } catch (e) {
+    return res.status(e.status || 500).json({ erro: e.message });
+  }
+}
+
 // api/asaas-webhook.js
 init_base();
 init_brevo();
@@ -2157,7 +2310,7 @@ async function valorEmpresa(empresaId) {
   const valor = Math.round((Number(e.porLoja) || 0) * Math.max(1, lojas.length) * 100) / 100;
   return { e, lojas: lojas.length, valor };
 }
-async function handler8(req, res) {
+async function handler9(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -2312,7 +2465,7 @@ async function saasRotina() {
 }
 
 // api/asaas-webhook.js
-async function handler9(req, res) {
+async function handler10(req, res) {
   if (req.method !== "POST") return res.status(405).end();
   {
     const tk = (await asaasConf()).webhookToken;
@@ -2354,6 +2507,10 @@ async function handler9(req, res) {
       await baixarParcelaEmprestimo(payment.externalReference, payment.value, payment.id);
       return res.status(200).json({ ok: true });
     }
+    if (["PAYMENT_RECEIVED", "PAYMENT_CONFIRMED"].includes(event) && String(payment?.externalReference || "").startsWith("estorno:")) {
+      await estornoPago(payment);
+      return res.status(200).json({ ok: true });
+    }
     if (String(payment?.externalReference || "").startsWith("lic:")) {
       await licPagamento(event, payment);
       return res.status(200).json({ ok: true });
@@ -2391,7 +2548,7 @@ async function handler9(req, res) {
 // api/assistente.js
 init_base();
 var MODELO2 = process.env.GROQ_MODELO || "";
-async function handler10(req, res) {
+async function handler11(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -2437,102 +2594,6 @@ init_brevo();
 
 // api/cron.js
 init_base();
-
-// api/repasse.js
-init_base();
-var r23 = (x) => Math.round(x * 100) / 100;
-var TIPOS = { CPF: "CPF", CNPJ: "CNPJ", EMAIL: "EMAIL", TELEFONE: "PHONE", ALEATORIA: "EVP" };
-var valorRepasse = (v) => r23(Math.max(0, (+v.valor || 0) - (+v.entrada || 0)));
-async function repassar(vendaId, por) {
-  const ref = db.collection("vendas").doc(vendaId), v = (await ref.get()).data();
-  if (!v) throw new Error("venda n\xE3o encontrada");
-  if (v.repasse?.status === "PAGO" || v.repasse?.status === "PROCESSANDO") return { ja: true };
-  if (!["ATIVA", "QUITADA"].includes(v.status)) throw new Error(`venda n\xBA ${v.numero} n\xE3o est\xE1 ativa`);
-  const loja = (await db.collection("lojas").doc(v.lojaId).get()).data() || {};
-  if (!loja.pixChave) throw new Error(`a loja ${loja.nome || v.lojaNome} n\xE3o tem chave PIX cadastrada`);
-  if (loja.bloqueada || loja.encerrada) throw new Error(`a loja ${loja.nome || v.lojaNome} est\xE1 bloqueada ou inativa: repasse suspenso`);
-  if (loja.pixTipo !== "CNPJ") throw new Error(`a chave PIX da loja ${loja.nome || ""} n\xE3o \xE9 CNPJ: o repasse s\xF3 vai para a chave PIX do CNPJ da empresa`);
-  {
-    const dg = (x) => String(x || "").replace(/\D/g, ""), emp = loja.empresaId ? (await db.collection("empresas").doc(loja.empresaId).get()).data() : null;
-    const raizes = [loja.cnpj, emp?.cnpj].map(dg).filter((c) => c.length === 14).map((c) => c.slice(0, 8));
-    if (raizes.length && !raizes.includes(dg(loja.pixChave).slice(0, 8))) throw new Error(`a chave PIX da loja ${loja.nome || ""} n\xE3o \xE9 do CNPJ da empresa cadastrada`);
-    if (loja.pixValidado !== true) throw new Error(`a titularidade da conta da loja ${loja.nome || ""} ainda n\xE3o foi validada pela NexumCell`);
-  }
-  const valor = valorRepasse(v);
-  if (!(valor > 0)) throw new Error("valor do repasse zerado");
-  const ests = (await db.collection("vendas").where("lojaId", "==", v.lojaId).where("status", "==", "CANCELADA").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.repasse?.status === "PAGO" && !x.repasse?.devolvido).sort((a, b) => (a.canceladoEm || 0) - (b.canceladoEm || 0));
-  const usar = [];
-  let saldo = valor;
-  for (const e of ests) {
-    const ve = r23(+e.repasse.valor || valorRepasse(e));
-    if (ve <= saldo) {
-      usar.push({ e, ve });
-      saldo = r23(saldo - ve);
-    }
-  }
-  const desconto = r23(valor - saldo), liquido = saldo;
-  const baixarEstornos = async (obs) => {
-    for (const { e, ve } of usar) await db.collection("vendas").doc(e.id).set({ repasse: { devolvido: { em: Date.now(), por, obs, compensado: true } }, estorno: { status: "COMPENSADO", valor: ve, baixadoEm: Date.now(), vendaRepasse: vendaId } }, { merge: true });
-  };
-  if (usar.length && !(liquido > 0)) {
-    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "Compensado com estorno", obs: `Estornos descontados: ${usar.map((x) => "n\xBA " + x.e.numero).join(", ")}`, descontoEstorno: desconto, transferido: 0, por, em: Date.now(), automatico: true } }, { merge: true });
-    await baixarEstornos(`Descontado do repasse da venda n\xBA ${v.numero}`);
-    await db.collection("logs").add({ em: Date.now(), acao: "Repasse compensado com estorno", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor} \u2212 estornos R$ ${desconto}`, por });
-    return { ok: true, valor, transferido: 0, descontoEstorno: desconto };
-  }
-  await ref.set({ repasse: { status: "PROCESSANDO", valor, em: Date.now(), por } }, { merge: true });
-  try {
-    const t = await asaas("/transfers", { method: "POST", body: JSON.stringify({
-      value: liquido,
-      operationType: "PIX",
-      pixAddressKey: loja.pixChave,
-      pixAddressKeyType: TIPOS[loja.pixTipo] || "EVP",
-      description: `Repasse venda n\xBA ${v.numero} \u2014 ${v.clienteNome || ""}`.slice(0, 120),
-      externalReference: "repasse:" + vendaId
-    }) });
-    await ref.set({ repasse: { status: "PAGO", valor, pagoEm: hoje(), forma: "PIX autom\xE1tico (Asaas)", obs: (t.id || "") + (desconto ? ` \xB7 estornos descontados R$ ${desconto}` : ""), asaasTransferencia: t.id || "", situacaoAsaas: t.status || "", descontoEstorno: desconto, transferido: liquido, por, em: Date.now(), automatico: true } }, { merge: true });
-    if (usar.length) await baixarEstornos(`Descontado do repasse da venda n\xBA ${v.numero}`);
-    await db.collection("logs").add({ em: Date.now(), acao: "Repasse autom\xE1tico (Asaas)", alvo: vendaId, det: `n\xBA ${v.numero} \xB7 R$ ${valor}${desconto ? ` \u2212 estornos R$ ${desconto} = R$ ${liquido}` : ""} \u2192 ${loja.nome}`, por });
-    return { ok: true, valor, transferido: liquido, descontoEstorno: desconto, transferencia: t.id };
-  } catch (e) {
-    await ref.set({ repasse: { status: "PENDENTE", erroAuto: e.message.slice(0, 200), tentouEm: Date.now() } }, { merge: true });
-    throw e;
-  }
-}
-async function repasseRotina(cfg) {
-  if (cfg.repasseAuto !== "sim" || !await asaasLigadoSrv().catch(() => false)) return { repassados: 0 };
-  const max = Math.min(5, Number(process.env.ROTINA_MAX) || 5);
-  const vs = (await db.collection("vendas").where("status", "==", "ATIVA").get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((v) => !v.repasse || v.repasse.status === "PENDENTE" && !v.repasse.erroAuto).slice(0, max);
-  let n = 0;
-  for (const v of vs) {
-    try {
-      await repassar(v.id, "Rotina autom\xE1tica");
-      n++;
-    } catch (e) {
-      console.warn("repasse", v.id, e.message);
-    }
-  }
-  return { repassados: n };
-}
-async function handler11(req, res) {
-  if (cors(req, res)) return;
-  if (req.method !== "POST") return res.status(405).end();
-  try {
-    const q = await exigirEquipe(req, ["DONO", "FINANCEIRO"]);
-    if (!await asaasLigadoSrv()) throw Object.assign(new Error("Asaas n\xE3o configurado"), { status: 400 });
-    const ids = [...new Set((req.body?.vendaIds || []).map(String))].slice(0, 10), out = [];
-    for (const id of ids) {
-      try {
-        out.push({ id, ...await repassar(id, q.nome || "Dono") });
-      } catch (e) {
-        out.push({ id, erro: e.message });
-      }
-    }
-    return res.status(200).json({ resultados: out });
-  } catch (e) {
-    return res.status(e.status || 500).json({ erro: e.message });
-  }
-}
 
 // api/seguranca.js
 init_base();
@@ -6901,7 +6962,7 @@ async function handler37(req, res) {
 }
 
 // worker/index.js
-var ROTAS = { religar: handler37, "nexum-pay": handler31, "datacon-metas": handler30, "datacon-suporte": handler32, comercial: handler2, "assistente-dono": handler35, "venda-acoes": handler36, metas: handler16, atendimento: handler33, localizar: handler34, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler29, equipe: handler14, ia: handler6, emprestimo: handler7, "crm-ia": handler15, ouvidoria: handler28, ios: handler25, codigo, acordo, instalacao: handler12, "cliente-app": handler24, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler9, assistente: handler10, avisos: handler17, nf: handler18, assinatura: handler19, "zapsign-webhook": handler20, preanalise: handler5, credenciamento: handler21, push: handler22, saas: handler8, motor: handler13, repasse: handler11, remota: handler23, "remover-codigo": handler26, lead: handler27 };
+var ROTAS = { religar: handler37, "nexum-pay": handler31, "datacon-metas": handler30, "datacon-suporte": handler32, comercial: handler2, "assistente-dono": handler35, "venda-acoes": handler36, metas: handler16, atendimento: handler33, localizar: handler34, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler29, equipe: handler14, ia: handler6, emprestimo: handler7, "crm-ia": handler15, ouvidoria: handler28, ios: handler25, codigo, acordo, instalacao: handler12, "cliente-app": handler24, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler10, assistente: handler11, avisos: handler17, nf: handler18, assinatura: handler19, "zapsign-webhook": handler20, preanalise: handler5, credenciamento: handler21, push: handler22, saas: handler9, motor: handler13, repasse: handler8, remota: handler23, "remover-codigo": handler26, lead: handler27 };
 function carregarEnv(env2) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};
