@@ -1453,6 +1453,7 @@ async function transferir(b, q) {
   const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
   if (!v || v.canal !== "COMERCIAL") throw erro("Venda do comercial n\xE3o encontrada", 404);
   if (!v.comercial?.oferta) throw erro("Monte e envie a oferta antes de transferir para a instala\xE7\xE3o.");
+  if ((b.modalidade || v.comercial?.proposta?.modalidade) === "ENVIO" && precisaEntrada(v) && (await asaasLigadoSrv() || v.comercial?.entradaCobranca)) throw erro(`Envio bloqueado: a entrada de ${brl(v.comercial.proposta.entrada)} ainda n\xE3o foi paga. Ela cai sozinha pelo PIX; se o cliente pagou de outro jeito, o Dono ou o Financeiro registra a entrada recebida.`);
   const e = b.entrega || {};
   if (!String(e.endereco || "").trim() || !String(e.bairro || "").trim()) throw erro("Informe o endere\xE7o e o bairro da entrega.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.data || "") || e.data < hoje()) throw erro("Informe a data da entrega.");
@@ -1641,6 +1642,97 @@ async function datacon(b, q) {
   await log("Venda do comercial lan\xE7ada no DATACON", b.vendaId, prot, q);
   return { ok: true };
 }
+var cpfFmt = (c) => so(c).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+async function cobrarEntrada(vendaId) {
+  const ref = db.collection("vendas").doc(String(vendaId)), v = (await ref.get()).data();
+  if (!v || v.canal !== "COMERCIAL") throw erro("Venda do comercial n\xE3o encontrada", 404);
+  const pr = v.comercial?.proposta, valor = r22(pr?.entrada);
+  if (!pr || !v.comercial?.aceiteEm) throw erro("O cliente ainda n\xE3o concordou com a proposta.");
+  if (v.entradaPaga?.valor) return { ok: true, paga: true };
+  if (!(valor > 0)) return { ok: true, semEntrada: true };
+  if (!await asaasLigadoSrv()) return { ok: true, semAsaas: true };
+  const ext = "entrada:" + vendaId, ant = v.comercial.entradaCobranca;
+  if (ant?.id && ant.valor === valor) {
+    try {
+      const c = await asaas("/payments/" + ant.id);
+      if (["PENDING", "OVERDUE"].includes(c.status)) return { ok: true, cobranca: ant };
+    } catch (e) {
+    }
+  }
+  const cli = await clienteAsaas(v), venc = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  const cob = await asaas("/payments", { method: "POST", body: JSON.stringify({
+    customer: cli.id,
+    billingType: "PIX",
+    value: valor,
+    dueDate: venc,
+    externalReference: ext,
+    description: `NexumCell \xB7 entrada da venda n\xBA ${v.numero} \xB7 ${pr.itens?.[0]?.nome || "celular"} \xB7 pagador ${v.clienteNome || ""} \xB7 CPF ${cpfFmt(v.clienteCpf)}`.slice(0, 500)
+  }) });
+  let copia = "";
+  try {
+    copia = (await asaas(`/payments/${cob.id}/pixQrCode`)).payload || "";
+  } catch (e) {
+  }
+  const ec = { id: cob.id, valor, link: cob.invoiceUrl || "", copiaECola: copia, venc, criadaEm: Date.now() };
+  await ref.set({ comercial: { ...v.comercial, entradaCobranca: ec, etapa: "AGUARDANDO_ENTRADA" } }, { merge: true });
+  return { ok: true, cobranca: ec };
+}
+async function entradaPaga(payment, manual) {
+  const vendaId = manual ? manual.vendaId : String(payment.externalReference).slice(8);
+  const ref = db.collection("vendas").doc(vendaId), v = (await ref.get()).data();
+  if (!v) return;
+  if (v.entradaPaga?.valor) return;
+  const forma = manual ? manual.forma : payment.billingType === "PIX" ? "PIX" : payment.billingType === "CREDIT_CARD" ? "Cart\xE3o" : "Boleto";
+  const ep = { valor: r22(manual ? manual.valor : payment.value), forma, em: Date.now(), por: manual ? manual.por : "Asaas (autom\xE1tico)", ...payment ? { asaasId: payment.id } : {} };
+  await ref.set({ entradaPaga: ep, comercial: { ...v.comercial, etapa: v.comercial?.transferidoEm ? v.comercial.etapa : "ENTRADA_PAGA" } }, { merge: true });
+  await notaNaConversa(v, `\u{1F4B0} Entrada de ${brl(ep.valor)} recebida (${forma}) na venda n\xBA ${v.numero}. ${v.comercial?.transferidoEm ? "A loja j\xE1 pode enviar." : "Transfira para a loja instalar a trava e enviar."}`);
+  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell \xB7 Entrada recebida* \u2705
+
+Recebemos a sua entrada de ${brl(ep.valor)}. Agora a loja instala o app NexumCell no seu celular, manda o contrato para voc\xEA assinar e envia o aparelho.`, "Comercial NexumCell");
+  await db.collection("logs").add({ em: Date.now(), acao: "Entrada da venda a dist\xE2ncia recebida", alvo: vendaId, detalhe: `n\xBA ${v.numero} \xB7 ${brl(ep.valor)} \xB7 ${forma}`, nome: ep.por, role: manual ? manual.role : "SISTEMA" }).catch(() => {
+  });
+}
+var precisaEntrada = (v) => r22(v.comercial?.proposta?.entrada) > 0 && !v.entradaPaga?.valor;
+async function propostasRotina(max = 12) {
+  const agora = Date.now(), r = { lembretes: 0, canceladas: 0, entradas: 0 };
+  let usos = 0;
+  for (const d of (await db.collection("vendas").where("comercial.etapa", "==", "OFERTA").get()).docs) {
+    if (usos >= max) break;
+    const v = d.data(), pr = v.comercial?.proposta, tel = v.remota?.tel || v.cliente?.telefones?.[0], nome = String(v.clienteNome || "").split(" ")[0];
+    if (!pr?.token || !pr.validaAte || pr.resposta || v.status !== "APROVADA") continue;
+    if (agora > pr.validaAte) {
+      await d.ref.set({ status: "CANCELADA", canceladoEm: agora, motivoCancelamento: "Proposta vencida sem resposta do cliente", comercial: { ...v.comercial, etapa: "VENCIDA", proposta: { ...pr, resposta: "VENCIDA", respondidaEm: agora } } }, { merge: true });
+      await notaNaConversa(v, `\u23F0 A proposta da venda n\xBA ${v.numero} venceu sem resposta e o sistema cancelou a venda. Se o cliente voltar, crie uma venda nova.`);
+      await whats(tel, `*NexumCell* \xB7 Ol\xE1, ${nome}. A sua proposta venceu e foi cancelada. Se ainda quiser o celular, \xE9 s\xF3 responder aqui que o Comercial monta uma nova para voc\xEA.`, "Comercial NexumCell");
+      await db.collection("logs").add({ em: agora, acao: "Proposta vencida: venda cancelada pelo sistema", alvo: d.id, detalhe: `n\xBA ${v.numero}`, nome: "Servidor", role: "SISTEMA" }).catch(() => {
+      });
+      r.canceladas++;
+      usos++;
+      continue;
+    }
+    if (agora - pr.enviadaEm > 2 * 864e5 - 3 * 36e5 && !pr.lembreteEm) {
+      await d.ref.set({ comercial: { ...v.comercial, proposta: { ...pr, lembreteEm: agora } } }, { merge: true });
+      await whats(tel, `*NexumCell* \xB7 Oi, ${nome}! A sua proposta vence amanh\xE3. Confira e responda *Concordo* ou *N\xE3o concordo* pelo link:
+${URL_CLIENTE}proposta.html?t=${encodeURIComponent(pr.token)}`, "Comercial NexumCell");
+      r.lembretes++;
+      usos++;
+    }
+  }
+  for (const d of (await db.collection("vendas").where("comercial.etapa", "==", "AGUARDANDO_ENTRADA").get()).docs) {
+    if (usos >= max) break;
+    const v = d.data(), ec = v.comercial?.entradaCobranca;
+    if (!ec || v.entradaPaga?.valor || v.status !== "APROVADA") continue;
+    if (agora - ec.criadaEm > 864e5 && !ec.lembreteEm) {
+      await d.ref.set({ comercial: { ...v.comercial, entradaCobranca: { ...ec, lembreteEm: agora } } }, { merge: true });
+      await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell* \xB7 Oi, ${String(v.clienteNome || "").split(" ")[0]}! Falta s\xF3 a entrada de ${brl(ec.valor)} para enviarmos o seu celular. Pague pelo PIX:
+${URL_CLIENTE}proposta.html?t=${encodeURIComponent(v.comercial.proposta.token)}`, "Comercial NexumCell");
+      await notaNaConversa(v, `\u23F3 A entrada da venda n\xBA ${v.numero} ainda n\xE3o foi paga (1 dia). O sistema mandou um lembrete ao cliente.`);
+      r.entradas++;
+      usos++;
+    }
+  }
+  return r;
+}
 async function comercialCliente(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).json({ erro: "Use POST." });
@@ -1682,6 +1774,17 @@ async function comercialCliente(req, res) {
       if (qs.empty) throw erro("Link inv\xE1lido ou vencido.", 404);
       const d = qs.docs[0], v = d.data(), pr = v.comercial.proposta, resp = v.comercial.aceiteEm ? "CONCORDO" : v.status === "CANCELADA" ? "NAO_CONCORDO" : "";
       const dados = { ok: true, numero: v.numero, nome: v.clienteNome || "", cpf: v.clienteCpf ? "***." + v.clienteCpf.slice(3, 6) + ".***-" + v.clienteCpf.slice(9) : "", empresa: cfg.empresa || "NexumCell", ...pr, token: void 0, resposta: resp, vencida: Date.now() > (pr.validaAte || 0) && !resp };
+      if (resp === "CONCORDO") {
+        const ec = v.comercial.entradaCobranca;
+        dados.entradaPaga = !!v.entradaPaga?.valor || !(r22(pr.entrada) > 0);
+        dados.pix = !dados.entradaPaga && ec ? { valor: ec.valor, copiaECola: ec.copiaECola, link: ec.link, venc: ec.venc } : null;
+        if (dados.pix && b.acao === "proposta" && b.qr) {
+          try {
+            dados.pix.qr = (await asaas(`/payments/${ec.id}/pixQrCode`)).encodedImage || "";
+          } catch (e) {
+          }
+        }
+      }
       if (b.acao === "proposta") return res.status(200).json(dados);
       if (resp) throw erro("Esta proposta j\xE1 foi respondida.", 409);
       if (dados.vencida) throw erro("A proposta venceu. Pe\xE7a uma nova ao Comercial NexumCell.", 410);
@@ -1689,10 +1792,27 @@ async function comercialCliente(req, res) {
       const agora = Date.now(), tel = v.remota?.tel || v.cliente?.telefones?.[0];
       if (b.concordo) {
         await d.ref.set({ comercial: { ...v.comercial, aceiteEm: agora, etapa: "ACEITA", proposta: { ...pr, resposta: "CONCORDO", respondidaEm: agora } } }, { merge: true });
-        await notaNaConversa(v, `\u2705 O cliente CONCORDOU com a proposta da venda n\xBA ${v.numero}. Transfira para a loja instalar a trava e enviar.`);
-        await whats(tel, `*NexumCell \xB7 Proposta aceita* \u2705
+        await db.collection("logs").add({ em: agora, acao: "Cliente concordou com a proposta", alvo: d.id, detalhe: `n\xBA ${v.numero}`, nome: "Cliente", role: "CLIENTE" }).catch(() => {
+        });
+        let ce = {};
+        try {
+          ce = await cobrarEntrada(d.id);
+        } catch (e) {
+          ce = { erro: e.message };
+          await db.collection("logs").add({ em: agora, acao: "Falha ao gerar o PIX da entrada", alvo: d.id, detalhe: String(e.message).slice(0, 300), nome: "Servidor", role: "SISTEMA" }).catch(() => {
+          });
+        }
+        const link = URL_CLIENTE + "proposta.html?t=" + encodeURIComponent(t);
+        await notaNaConversa(v, `\u2705 O cliente CONCORDOU com a proposta da venda n\xBA ${v.numero}. ${ce.cobranca ? `PIX da entrada (${brl(ce.cobranca.valor)}) enviado: o envio libera quando cair.` : ce.semEntrada || ce.paga ? "Transfira para a loja instalar a trava e enviar." : "N\xE3o deu para gerar o PIX da entrada automaticamente: cobre a entrada e registre no CRM antes de enviar."}`);
+        await whats(tel, ce.cobranca ? `*NexumCell \xB7 Proposta aceita* \u2705
+
+Obrigado! Para enviarmos o seu celular, pague a entrada de *${brl(ce.cobranca.valor)}* pelo PIX (vale at\xE9 ${fmtD(ce.cobranca.venc)}):
+${link}
+
+Assim que cair, a loja instala o app NexumCell, manda o contrato para voc\xEA assinar e envia o aparelho.` : `*NexumCell \xB7 Proposta aceita* \u2705
 
 Obrigado! Agora a loja prepara o seu celular: instala o app NexumCell, envia o contrato para voc\xEA assinar pelo celular e combina o pagamento da entrada. Em seguida o aparelho \xE9 enviado.`, "Comercial NexumCell");
+        return res.status(200).json({ ok: true, pix: ce.cobranca ? { valor: ce.cobranca.valor, copiaECola: ce.cobranca.copiaECola, link: ce.cobranca.link, venc: ce.cobranca.venc } : null });
       } else {
         const motivo = String(b.motivo || "").slice(0, 300);
         await d.ref.set({ status: "CANCELADA", canceladoEm: agora, motivoCancelamento: "Cliente n\xE3o concordou com a proposta" + (motivo ? ": " + motivo : ""), comercial: { ...v.comercial, etapa: "RECUSADA", proposta: { ...pr, resposta: "NAO_CONCORDO", respondidaEm: agora, motivo } } }, { merge: true });
@@ -1713,7 +1833,24 @@ async function handler2(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
-    const q = await exigirEquipe(req, ["DONO", "COMERCIAL", "SUPORTE"]), b = req.body || {};
+    const q = await exigirEquipe(req, ["DONO", "COMERCIAL", "SUPORTE", "FINANCEIRO"]), b = req.body || {};
+    if (q.role === "FINANCEIRO" && b.acao !== "entradaManual") throw erro("sem permiss\xE3o", 403);
+    if (b.acao === "cobrarEntrada") return res.status(200).json(await cobrarEntrada(b.vendaId));
+    if (b.acao === "entradaManual") {
+      if (!["DONO", "FINANCEIRO"].includes(q.role)) throw erro("S\xF3 o Dono ou o Financeiro registra entrada recebida por fora.", 403);
+      const v = (await db.collection("vendas").doc(String(b.vendaId)).get()).data();
+      if (!v || v.canal !== "COMERCIAL") throw erro("Venda n\xE3o encontrada", 404);
+      const valor = r22(b.valor);
+      if (!(valor > 0)) throw erro("Informe o valor recebido.");
+      if (v.comercial?.entradaCobranca?.id) {
+        try {
+          await asaas("/payments/" + v.comercial.entradaCobranca.id, { method: "DELETE" });
+        } catch (e) {
+        }
+      }
+      await entradaPaga(null, { vendaId: String(b.vendaId), valor, forma: String(b.forma || "PIX direto").slice(0, 40), por: q.nome, role: q.role });
+      return res.status(200).json({ ok: true });
+    }
     if (b.acao === "criar") return res.status(200).json(await criar(b, q));
     if (b.acao === "oferta") return res.status(200).json(await oferta(b, q));
     if (b.acao === "transferir") return res.status(200).json(await transferir(b, q));
@@ -2879,6 +3016,10 @@ async function handler11(req, res) {
     }
     if (["PAYMENT_RECEIVED", "PAYMENT_CONFIRMED"].includes(event) && String(payment?.externalReference || "").startsWith("estorno:")) {
       await estornoPago(payment);
+      return res.status(200).json({ ok: true });
+    }
+    if (["PAYMENT_RECEIVED", "PAYMENT_CONFIRMED"].includes(event) && String(payment?.externalReference || "").startsWith("entrada:")) {
+      await entradaPaga(payment);
       return res.status(200).json({ ok: true });
     }
     if (String(payment?.externalReference || "").startsWith("lic:")) {
@@ -5232,6 +5373,12 @@ async function rotinas(qual) {
     await filaRotina(vendas);
   } catch (e) {
     console.error("fila", e.message);
+  }
+  try {
+    const pr = await propostasRotina();
+    if (pr.lembretes || pr.canceladas || pr.entradas) console.log("propostas", JSON.stringify(pr));
+  } catch (e) {
+    console.error("propostas", e.message);
   }
   let aniv = {};
   try {

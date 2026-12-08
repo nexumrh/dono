@@ -3495,6 +3495,26 @@ ofertaVCom = propostaVCom;
     ${o.rastreio ? `<span>Rastreio</span><b class="mono">${esc(o.rastreio.codigo)}</b>` : ''}</div><button class="btn sm" id="pfVc" style="margin-top:8px">Abrir a venda</button></div>`);
   $('#pfVc').onclick = () => abrirVCom(v.id); } catch (e) { } return r; }; }
 
+/* entrada da venda a distância: PIX do Asaas, envio só depois de pago; propostas vencidas */
+{ const _et2 = etapaVCom; etapaVCom = function (v) { const o = v.comercial || {};
+  if (v.status === 'CANCELADA' && o.proposta?.resposta === 'VENCIDA') return ['fim', 'Proposta vencida: cancelada pelo sistema', '#6B7280'];
+  if (v.status === 'APROVADA' && o.aceiteEm && !o.transferidoEm && +o.proposta?.entrada > 0 && !v.entradaPaga?.valor) return ['oferta', 'Concordou: aguardando o PIX da entrada', '#B45309'];
+  if (v.status === 'APROVADA' && o.aceiteEm && !o.transferidoEm && v.entradaPaga?.valor) return ['aprov', 'Entrada paga: transferir para a loja enviar', '#15803D'];
+  return _et2(v); }; }
+{ const _ab2 = abrirVCom; abrirVCom = async function (id) { await _ab2(id); const m = $('#mr .md'); if (!m) return; const v = await DB.get('vendas', id); if (!v) return; const o = v.comercial || {}, pr = o.proposta, corpo = $('.md-b', m), pe = $('.md-f', m);
+  if (!pr || !o.aceiteEm || !(+pr.entrada > 0)) return; const ec = o.entradaCobranca, ep = v.entradaPaga;
+  corpo?.insertAdjacentHTML('beforeend', ep?.valor ? `<div class="ret" style="margin-bottom:10px;border-color:#BBF7D0;background:#F0FDF4">💰 Entrada recebida: <b>${brl(ep.valor)}</b> · ${esc(ep.forma || '')} · ${new Date(ep.em).toLocaleString('pt-BR')} · ${esc(ep.por || '')}</div>`
+    : `<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">⏳ Entrada de <b>${brl(pr.entrada)}</b> ainda não paga. ${ec ? `PIX enviado ao cliente (vale até ${esc(String(ec.venc).split('-').reverse().join('/'))}). Quando cair, o sistema libera o envio sozinho.` : 'O PIX ainda não foi gerado.'} O envio fica bloqueado até a entrada entrar.</div>`);
+  if (ep?.valor || !pe) return; const bts = [`<button class="btn sec" id="vcPix">${ec ? 'Gerar o PIX de novo' : 'Gerar o PIX da entrada'}</button>`];
+  if (ec?.copiaECola) bts.push('<button class="btn sec" id="vcPixC">Copiar PIX</button>');
+  if (['DONO', 'FINANCEIRO'].includes(C.me.role)) bts.push('<button class="btn sec" id="vcEntM">Registrar entrada recebida</button>');
+  $('[data-x]', pe)?.insertAdjacentHTML('afterend', bts.join(''));
+  $('#vcPix').onclick = async () => { try { const r = await api('comercial', { acao: 'cobrarEntrada', vendaId: id }); if (r.semAsaas) return toast('O Asaas não está ligado: cobre a entrada por fora e o Dono registra.', 'err'); if (r.cobranca?.copiaECola) navigator.clipboard?.writeText(r.cobranca.copiaECola).catch(() => {}); toast('PIX da entrada pronto (copiado). O cliente também vê na página da proposta.'); fechar(); } catch (e) { toast(e.message, 'err'); } };
+  $('#vcPixC') && ($('#vcPixC').onclick = () => { navigator.clipboard?.writeText(ec.copiaECola); toast('PIX copia e cola copiado'); });
+  $('#vcEntM') && ($('#vcEntM').onclick = async () => { const val = prompt('Valor da entrada recebida por fora (PIX direto, dinheiro…):', String(pr.entrada).replace('.', ',')); if (!val) return; const f = prompt('Como foi pago?', 'PIX direto') || 'PIX direto';
+    if (!confirm(`Confirmar entrada de ${brl(+val.replace(',', '.'))} (${f})? O PIX pendente do Asaas é cancelado e o envio é liberado.`)) return;
+    try { await api('comercial', { acao: 'entradaManual', vendaId: id, valor: +val.replace(',', '.'), forma: f }); toast('Entrada registrada: envio liberado'); fechar(); } catch (e) { toast(e.message, 'err'); } });
+}; }
 (async () => {
   if (!CFG.apiKey) { $('#root').innerHTML = '<div class="vazio">Configuração do Firebase não encontrada (nexumcell-config.js).</div>'; return; }
   try { await fbInit(); } catch (e) { $('#root').innerHTML = '<div class="vazio">Sem conexão com o servidor. Confira a internet e recarregue.</div>'; return; }

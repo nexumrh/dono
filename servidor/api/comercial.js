@@ -9,7 +9,9 @@
 //       → agenda a entrega com o instalador da loja e avisa o cliente; o instalador conclui no portal (IMEI, contrato, entrada e trava).
 //   {acao:'reenviar', vendaId} → manda o link de novo.
 //   {acao:'parecer', vendaId, texto} → parecer do comercial para a análise de crédito.
-import { db, cors, exigirEquipe, config, hoje } from './_base.js';
+//   {acao:'cobrarEntrada', vendaId} → PIX do Asaas da entrada (gerado sozinho quando o cliente concorda); o envio só sai depois de pago.
+//   {acao:'entradaManual', vendaId, valor, forma} (Dono/Financeiro) → entrada paga por fora: cancela o PIX pendente e libera o envio.
+import { db, cors, exigirEquipe, config, hoje, asaas, asaasLigadoSrv, clienteAsaas } from './_base.js';
 
 const erro = (m, s = 400) => Object.assign(new Error(m), { status: s });
 const so = (x) => String(x || '').replace(/\D/g, '');
@@ -77,6 +79,7 @@ async function transferir(b, q) {
   const ref = db.collection('vendas').doc(String(b.vendaId)), v = (await ref.get()).data();
   if (!v || v.canal !== 'COMERCIAL') throw erro('Venda do comercial não encontrada', 404);
   if (!v.comercial?.oferta) throw erro('Monte e envie a oferta antes de transferir para a instalação.');
+  if ((b.modalidade || v.comercial?.proposta?.modalidade) === 'ENVIO' && precisaEntrada(v) && (await asaasLigadoSrv() || v.comercial?.entradaCobranca)) throw erro(`Envio bloqueado: a entrada de ${brl(v.comercial.proposta.entrada)} ainda não foi paga. Ela cai sozinha pelo PIX; se o cliente pagou de outro jeito, o Dono ou o Financeiro registra a entrada recebida.`);
   const e = b.entrega || {}; if (!String(e.endereco || '').trim() || !String(e.bairro || '').trim()) throw erro('Informe o endereço e o bairro da entrega.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.data || '') || e.data < hoje()) throw erro('Informe a data da entrega.');
   const inst = v.comercial.instaladorUid ? { uid: v.comercial.instaladorUid, nome: v.comercial.instaladorNome } : null, agora = Date.now(), c = v.cliente || {};
@@ -180,6 +183,73 @@ async function datacon(b, q) {
   await log('Venda do comercial lançada no DATACON', b.vendaId, prot, q); return { ok: true };
 }
 
+// ---- entrada da venda a distância: PIX do Asaas gerado quando o cliente concorda; o envio só sai depois de pago ----
+const cpfFmt = (c) => so(c).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+export async function cobrarEntrada(vendaId) {
+  const ref = db.collection('vendas').doc(String(vendaId)), v = (await ref.get()).data();
+  if (!v || v.canal !== 'COMERCIAL') throw erro('Venda do comercial não encontrada', 404);
+  const pr = v.comercial?.proposta, valor = r2(pr?.entrada);
+  if (!pr || !v.comercial?.aceiteEm) throw erro('O cliente ainda não concordou com a proposta.');
+  if (v.entradaPaga?.valor) return { ok: true, paga: true };
+  if (!(valor > 0)) return { ok: true, semEntrada: true };
+  if (!(await asaasLigadoSrv())) return { ok: true, semAsaas: true };
+  const ext = 'entrada:' + vendaId, ant = v.comercial.entradaCobranca;
+  if (ant?.id && ant.valor === valor) { try { const c = await asaas('/payments/' + ant.id); if (['PENDING', 'OVERDUE'].includes(c.status)) return { ok: true, cobranca: ant }; } catch (e) {} }
+  const cli = await clienteAsaas(v), venc = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  const cob = await asaas('/payments', { method: 'POST', body: JSON.stringify({ customer: cli.id, billingType: 'PIX', value: valor, dueDate: venc, externalReference: ext,
+    description: `NexumCell · entrada da venda nº ${v.numero} · ${pr.itens?.[0]?.nome || 'celular'} · pagador ${v.clienteNome || ''} · CPF ${cpfFmt(v.clienteCpf)}`.slice(0, 500) }) });
+  let copia = ''; try { copia = (await asaas(`/payments/${cob.id}/pixQrCode`)).payload || ''; } catch (e) {}
+  const ec = { id: cob.id, valor, link: cob.invoiceUrl || '', copiaECola: copia, venc, criadaEm: Date.now() };
+  await ref.set({ comercial: { ...v.comercial, entradaCobranca: ec, etapa: 'AGUARDANDO_ENTRADA' } }, { merge: true });
+  return { ok: true, cobranca: ec };
+}
+// webhook do Asaas (externalReference "entrada:<vendaId>")
+export async function entradaPaga(payment, manual) {
+  const vendaId = manual ? manual.vendaId : String(payment.externalReference).slice(8);
+  const ref = db.collection('vendas').doc(vendaId), v = (await ref.get()).data(); if (!v) return;
+  if (v.entradaPaga?.valor) return;
+  const forma = manual ? manual.forma : payment.billingType === 'PIX' ? 'PIX' : payment.billingType === 'CREDIT_CARD' ? 'Cartão' : 'Boleto';
+  const ep = { valor: r2(manual ? manual.valor : payment.value), forma, em: Date.now(), por: manual ? manual.por : 'Asaas (automático)', ...(payment ? { asaasId: payment.id } : {}) };
+  await ref.set({ entradaPaga: ep, comercial: { ...v.comercial, etapa: v.comercial?.transferidoEm ? v.comercial.etapa : 'ENTRADA_PAGA' } }, { merge: true });
+  await notaNaConversa(v, `💰 Entrada de ${brl(ep.valor)} recebida (${forma}) na venda nº ${v.numero}. ${v.comercial?.transferidoEm ? 'A loja já pode enviar.' : 'Transfira para a loja instalar a trava e enviar.'}`);
+  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell · Entrada recebida* ✅\n\nRecebemos a sua entrada de ${brl(ep.valor)}. Agora a loja instala o app NexumCell no seu celular, manda o contrato para você assinar e envia o aparelho.`, 'Comercial NexumCell');
+  await db.collection('logs').add({ em: Date.now(), acao: 'Entrada da venda a distância recebida', alvo: vendaId, detalhe: `nº ${v.numero} · ${brl(ep.valor)} · ${forma}`, nome: ep.por, role: manual ? manual.role : 'SISTEMA' }).catch(() => {});
+}
+const precisaEntrada = (v) => r2(v.comercial?.proposta?.entrada) > 0 && !v.entradaPaga?.valor;
+
+// ---- rotina diária: lembrete das propostas sem resposta, cancelamento das vencidas e lembrete da entrada ----
+export async function propostasRotina(max = 12) {
+  const agora = Date.now(), r = { lembretes: 0, canceladas: 0, entradas: 0 }; let usos = 0;
+  for (const d of (await db.collection('vendas').where('comercial.etapa', '==', 'OFERTA').get()).docs) {
+    if (usos >= max) break;
+    const v = d.data(), pr = v.comercial?.proposta, tel = v.remota?.tel || v.cliente?.telefones?.[0], nome = String(v.clienteNome || '').split(' ')[0];
+    if (!pr?.token || !pr.validaAte || pr.resposta || v.status !== 'APROVADA') continue;
+    if (agora > pr.validaAte) {
+      await d.ref.set({ status: 'CANCELADA', canceladoEm: agora, motivoCancelamento: 'Proposta vencida sem resposta do cliente', comercial: { ...v.comercial, etapa: 'VENCIDA', proposta: { ...pr, resposta: 'VENCIDA', respondidaEm: agora } } }, { merge: true });
+      await notaNaConversa(v, `⏰ A proposta da venda nº ${v.numero} venceu sem resposta e o sistema cancelou a venda. Se o cliente voltar, crie uma venda nova.`);
+      await whats(tel, `*NexumCell* · Olá, ${nome}. A sua proposta venceu e foi cancelada. Se ainda quiser o celular, é só responder aqui que o Comercial monta uma nova para você.`, 'Comercial NexumCell');
+      await db.collection('logs').add({ em: agora, acao: 'Proposta vencida: venda cancelada pelo sistema', alvo: d.id, detalhe: `nº ${v.numero}`, nome: 'Servidor', role: 'SISTEMA' }).catch(() => {});
+      r.canceladas++; usos++; continue;
+    }
+    if (agora - pr.enviadaEm > 2 * 864e5 - 3 * 36e5 && !pr.lembreteEm) {
+      await d.ref.set({ comercial: { ...v.comercial, proposta: { ...pr, lembreteEm: agora } } }, { merge: true });
+      await whats(tel, `*NexumCell* · Oi, ${nome}! A sua proposta vence amanhã. Confira e responda *Concordo* ou *Não concordo* pelo link:\n${URL_CLIENTE}proposta.html?t=${encodeURIComponent(pr.token)}`, 'Comercial NexumCell');
+      r.lembretes++; usos++;
+    }
+  }
+  for (const d of (await db.collection('vendas').where('comercial.etapa', '==', 'AGUARDANDO_ENTRADA').get()).docs) {
+    if (usos >= max) break;
+    const v = d.data(), ec = v.comercial?.entradaCobranca; if (!ec || v.entradaPaga?.valor || v.status !== 'APROVADA') continue;
+    if (agora - ec.criadaEm > 864e5 && !ec.lembreteEm) {
+      await d.ref.set({ comercial: { ...v.comercial, entradaCobranca: { ...ec, lembreteEm: agora } } }, { merge: true });
+      await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell* · Oi, ${String(v.clienteNome || '').split(' ')[0]}! Falta só a entrada de ${brl(ec.valor)} para enviarmos o seu celular. Pague pelo PIX:\n${URL_CLIENTE}proposta.html?t=${encodeURIComponent(v.comercial.proposta.token)}`, 'Comercial NexumCell');
+      await notaNaConversa(v, `⏳ A entrada da venda nº ${v.numero} ainda não foi paga (1 dia). O sistema mandou um lembrete ao cliente.`);
+      r.entradas++; usos++;
+    }
+  }
+  return r;
+}
+
 // ---- páginas do cliente (sem login, pelo token do link) ----
 export async function comercialCliente(req, res) {
   if (cors(req, res)) return;
@@ -207,6 +277,8 @@ export async function comercialCliente(req, res) {
       const qs = await db.collection('vendas').where('comercial.proposta.token', '==', t).limit(1).get(); if (qs.empty) throw erro('Link inválido ou vencido.', 404);
       const d = qs.docs[0], v = d.data(), pr = v.comercial.proposta, resp = v.comercial.aceiteEm ? 'CONCORDO' : v.status === 'CANCELADA' ? 'NAO_CONCORDO' : '';
       const dados = { ok: true, numero: v.numero, nome: v.clienteNome || '', cpf: v.clienteCpf ? '***.' + v.clienteCpf.slice(3, 6) + '.***-' + v.clienteCpf.slice(9) : '', empresa: cfg.empresa || 'NexumCell', ...pr, token: undefined, resposta: resp, vencida: Date.now() > (pr.validaAte || 0) && !resp };
+      if (resp === 'CONCORDO') { const ec = v.comercial.entradaCobranca; dados.entradaPaga = !!v.entradaPaga?.valor || !(r2(pr.entrada) > 0); dados.pix = !dados.entradaPaga && ec ? { valor: ec.valor, copiaECola: ec.copiaECola, link: ec.link, venc: ec.venc } : null;
+        if (dados.pix && b.acao === 'proposta' && b.qr) { try { dados.pix.qr = (await asaas(`/payments/${ec.id}/pixQrCode`)).encodedImage || ''; } catch (e) {} } }
       if (b.acao === 'proposta') return res.status(200).json(dados);
       if (resp) throw erro('Esta proposta já foi respondida.', 409);
       if (dados.vencida) throw erro('A proposta venceu. Peça uma nova ao Comercial NexumCell.', 410);
@@ -214,8 +286,13 @@ export async function comercialCliente(req, res) {
       const agora = Date.now(), tel = v.remota?.tel || v.cliente?.telefones?.[0];
       if (b.concordo) {
         await d.ref.set({ comercial: { ...v.comercial, aceiteEm: agora, etapa: 'ACEITA', proposta: { ...pr, resposta: 'CONCORDO', respondidaEm: agora } } }, { merge: true });
-        await notaNaConversa(v, `✅ O cliente CONCORDOU com a proposta da venda nº ${v.numero}. Transfira para a loja instalar a trava e enviar.`);
-        await whats(tel, `*NexumCell · Proposta aceita* ✅\n\nObrigado! Agora a loja prepara o seu celular: instala o app NexumCell, envia o contrato para você assinar pelo celular e combina o pagamento da entrada. Em seguida o aparelho é enviado.`, 'Comercial NexumCell');
+        await db.collection('logs').add({ em: agora, acao: 'Cliente concordou com a proposta', alvo: d.id, detalhe: `nº ${v.numero}`, nome: 'Cliente', role: 'CLIENTE' }).catch(() => {});
+        let ce = {}; try { ce = await cobrarEntrada(d.id); } catch (e) { ce = { erro: e.message }; await db.collection('logs').add({ em: agora, acao: 'Falha ao gerar o PIX da entrada', alvo: d.id, detalhe: String(e.message).slice(0, 300), nome: 'Servidor', role: 'SISTEMA' }).catch(() => {}); }
+        const link = URL_CLIENTE + 'proposta.html?t=' + encodeURIComponent(t);
+        await notaNaConversa(v, `✅ O cliente CONCORDOU com a proposta da venda nº ${v.numero}. ${ce.cobranca ? `PIX da entrada (${brl(ce.cobranca.valor)}) enviado: o envio libera quando cair.` : ce.semEntrada || ce.paga ? 'Transfira para a loja instalar a trava e enviar.' : 'Não deu para gerar o PIX da entrada automaticamente: cobre a entrada e registre no CRM antes de enviar.'}`);
+        await whats(tel, ce.cobranca ? `*NexumCell · Proposta aceita* ✅\n\nObrigado! Para enviarmos o seu celular, pague a entrada de *${brl(ce.cobranca.valor)}* pelo PIX (vale até ${fmtD(ce.cobranca.venc)}):\n${link}\n\nAssim que cair, a loja instala o app NexumCell, manda o contrato para você assinar e envia o aparelho.`
+          : `*NexumCell · Proposta aceita* ✅\n\nObrigado! Agora a loja prepara o seu celular: instala o app NexumCell, envia o contrato para você assinar pelo celular e combina o pagamento da entrada. Em seguida o aparelho é enviado.`, 'Comercial NexumCell');
+        return res.status(200).json({ ok: true, pix: ce.cobranca ? { valor: ce.cobranca.valor, copiaECola: ce.cobranca.copiaECola, link: ce.cobranca.link, venc: ce.cobranca.venc } : null });
       } else {
         const motivo = String(b.motivo || '').slice(0, 300);
         await d.ref.set({ status: 'CANCELADA', canceladoEm: agora, motivoCancelamento: 'Cliente não concordou com a proposta' + (motivo ? ': ' + motivo : ''), comercial: { ...v.comercial, etapa: 'RECUSADA', proposta: { ...pr, resposta: 'NAO_CONCORDO', respondidaEm: agora, motivo } } }, { merge: true });
@@ -234,7 +311,17 @@ export default async function handler(req, res) {
   if (cors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
   try {
-    const q = await exigirEquipe(req, ['DONO', 'COMERCIAL', 'SUPORTE']), b = req.body || {};
+    const q = await exigirEquipe(req, ['DONO', 'COMERCIAL', 'SUPORTE', 'FINANCEIRO']), b = req.body || {};
+    if (q.role === 'FINANCEIRO' && b.acao !== 'entradaManual') throw erro('sem permissão', 403);
+    if (b.acao === 'cobrarEntrada') return res.status(200).json(await cobrarEntrada(b.vendaId));
+    if (b.acao === 'entradaManual') {
+      if (!['DONO', 'FINANCEIRO'].includes(q.role)) throw erro('Só o Dono ou o Financeiro registra entrada recebida por fora.', 403);
+      const v = (await db.collection('vendas').doc(String(b.vendaId)).get()).data(); if (!v || v.canal !== 'COMERCIAL') throw erro('Venda não encontrada', 404);
+      const valor = r2(b.valor); if (!(valor > 0)) throw erro('Informe o valor recebido.');
+      if (v.comercial?.entradaCobranca?.id) { try { await asaas('/payments/' + v.comercial.entradaCobranca.id, { method: 'DELETE' }); } catch (e) {} }
+      await entradaPaga(null, { vendaId: String(b.vendaId), valor, forma: String(b.forma || 'PIX direto').slice(0, 40), por: q.nome, role: q.role });
+      return res.status(200).json({ ok: true });
+    }
     if (b.acao === 'criar') return res.status(200).json(await criar(b, q));
     if (b.acao === 'oferta') return res.status(200).json(await oferta(b, q));
     if (b.acao === 'transferir') return res.status(200).json(await transferir(b, q));
