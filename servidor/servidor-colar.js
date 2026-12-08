@@ -1342,11 +1342,45 @@ init_base();
 init_brevo();
 var PERFIS_MFA = ["DONO", "FINANCEIRO", "SUPORTE", "COMERCIAL"];
 var DIAS = 30;
+var EMISSOR = "NexumCell";
 var erro = (m, s = 400) => Object.assign(new Error(m), { status: s });
 var sha = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 var mascara = (e) => String(e || "").replace(/^(.{2})[^@]*(@.*)$/, "$1***$2");
+var B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+var b32enc = (bytes) => {
+  let bits = "", out = "";
+  for (const b of bytes) bits += b.toString(2).padStart(8, "0");
+  for (let i = 0; i + 5 <= bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
+  return out;
+};
+var b32dec = (s) => {
+  let bits = "";
+  for (const c of String(s).replace(/=+$/, "").toUpperCase()) {
+    const v = B32.indexOf(c);
+    if (v < 0) continue;
+    bits += v.toString(2).padStart(5, "0");
+  }
+  const out = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  return new Uint8Array(out);
+};
+async function totpCodigo(segredo, passo) {
+  const key = await crypto.subtle.importKey("raw", b32dec(segredo), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const msg = new ArrayBuffer(8), dv = new DataView(msg);
+  dv.setUint32(0, Math.floor(passo / 2 ** 32));
+  dv.setUint32(4, passo >>> 0);
+  const h = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg)), o = h[h.length - 1] & 15;
+  return String(((h[o] & 127) << 24 | h[o + 1] << 16 | h[o + 2] << 8 | h[o + 3]) % 1e6).padStart(6, "0");
+}
+async function totpConfere(segredo, codigo2, ultimoPasso = 0) {
+  const c = String(codigo2 || "").replace(/\D/g, "");
+  if (c.length !== 6) return 0;
+  const agora = Math.floor(Date.now() / 3e4);
+  for (const p of [agora, agora - 1, agora + 1]) if (p > ultimoPasso && await totpCodigo(segredo, p) === c) return p;
+  return 0;
+}
 async function perfilDe(u) {
-  const dono = String(u.email || "").toLowerCase() === String(process.env.DONO_EMAIL || "").toLowerCase() && !!u.email;
+  const dono = !!u.email && String(u.email).toLowerCase() === String(process.env.DONO_EMAIL || "").toLowerCase();
   const me = (await db.collection("users").doc(u.uid).get()).data() || {};
   return { role: dono ? "DONO" : me.role || "", me };
 }
@@ -1363,23 +1397,26 @@ async function handler2(req, res) {
     }
     const { role, me } = await perfilDe(u), b = req.body || {}, ref = db.collection("mfa").doc(u.uid), agora = Date.now(), at = Number(u.auth_time);
     if (!PERFIS_MFA.includes(role)) return res.status(200).json({ ok: true, precisa: false });
-    const d = (await ref.get()).data() || {};
+    const d = (await ref.get()).data() || {}, nome = me.nome || u.email || "";
     const em = Object.fromEntries(Object.entries(d.em || {}).filter(([, t]) => agora - t < DIAS * 864e5));
-    const sessoes = (d.sessoes || []).filter((s) => em[s]);
-    const aprovar = async (por) => {
+    const sessoes = (d.sessoes || []).filter((s) => em[s]), aprovada = sessoes.includes(at);
+    const log4 = (acao, detalhe) => db.collection("logs").add({ em: agora, uid: u.uid, nome, role, acao, alvo: u.uid, detalhe }).catch(() => {
+    });
+    const aprovar = async (por, extra = {}) => {
       em[at] = agora;
       const ss = [.../* @__PURE__ */ new Set([...sessoes, at])].sort((x, y) => em[y] - em[x]).slice(0, 8);
       for (const k of Object.keys(em)) if (!ss.includes(Number(k))) delete em[k];
-      await ref.set({ sessoes: ss, em, codigo: null, ultimoOk: agora, ultimoPor: por }, { merge: true });
-      await db.collection("logs").add({ em: agora, uid: u.uid, nome: me.nome || u.email || "", role, acao: "Entrou com verifica\xE7\xE3o em duas etapas", alvo: u.uid, detalhe: por }).catch(() => {
-      });
+      await ref.set({ sessoes: ss, em, codigo: null, ultimoOk: agora, ultimoPor: por, ...extra }, { merge: true });
+      await log4("Entrou com verifica\xE7\xE3o em duas etapas", por);
     };
-    const email = me.email || u.email || "";
+    const email = me.email || u.email || "", temTotp = !!d.totp?.ativo;
+    const emailOk2 = d.emailOk && d.emailOk.authTime === at && agora - d.emailOk.em < 15 * 6e4;
     if (b.acao === "status") {
-      if (process.env.MFA_DESLIGADO === "1" && !sessoes.includes(at)) await aprovar("emerg\xEAncia (MFA_DESLIGADO)");
-      return res.status(200).json({ ok: process.env.MFA_DESLIGADO === "1" || sessoes.includes(at), precisa: true, email: mascara(email) });
+      if (process.env.MFA_DESLIGADO === "1" && !aprovada) await aprovar("emerg\xEAncia (MFA_DESLIGADO)");
+      return res.status(200).json({ ok: process.env.MFA_DESLIGADO === "1" || aprovada, precisa: true, totp: temTotp, emailOk: !!emailOk2, email: mascara(email) });
     }
     if (b.acao === "enviar") {
+      if (temTotp) throw erro("Use o c\xF3digo do Google Authenticator. Se perdeu o celular, pe\xE7a ao Dono para redefinir.", 409);
       const env2 = (d.envios || []).filter((t) => agora - t < 36e5);
       if (env2.length && agora - env2[env2.length - 1] < 6e4) throw erro("Espere 1 minuto para pedir outro c\xF3digo.", 429);
       if (env2.length >= 6) throw erro("Muitos c\xF3digos pedidos. Tente de novo daqui a 1 hora.", 429);
@@ -1387,29 +1424,69 @@ async function handler2(req, res) {
       const n = new Uint32Array(1);
       crypto.getRandomValues(n);
       const cod = String(n[0] % 1e6).padStart(6, "0");
-      await ref.set({ codigo: { hash: await sha(u.uid + ":" + cod), ate: agora + 10 * 6e4, tentativas: 0, authTime: at }, envios: [...env2, agora], sessoes, em }, { merge: true });
+      await ref.set({ codigo: { hash: await sha(u.uid + ":" + cod), ate: agora + 10 * 6e4, tentativas: 0, authTime: at }, envios: [...env2, agora] }, { merge: true });
       await enviarEmail({ para: email, assunto: `Seu c\xF3digo de acesso NexumCell: ${cod}`, html: moldura(
         "C\xF3digo de acesso",
-        `Seu c\xF3digo para entrar no sistema NexumCell \xE9:
+        `Seu c\xF3digo para ativar a verifica\xE7\xE3o em duas etapas no sistema NexumCell \xE9:
 
 ${cod}
 
-Ele vale por 10 minutos. Se n\xE3o foi voc\xEA que tentou entrar, troque a sua senha agora e avise o Dono.`
+Ele vale por 10 minutos. Se n\xE3o foi voc\xEA, troque a sua senha agora e avise o Dono.`
       ) });
       return res.status(200).json({ ok: true, email: mascara(email) });
     }
     if (b.acao === "verificar") {
+      if (temTotp) throw erro("Use o c\xF3digo do Google Authenticator.", 409);
       const c = d.codigo;
       if (!c || agora > c.ate) throw erro("C\xF3digo vencido. Pe\xE7a outro.", 410);
       if (c.authTime !== at) throw erro("Pe\xE7a um c\xF3digo novo neste aparelho.", 409);
       if (c.tentativas >= 5) throw erro("Muitas tentativas. Pe\xE7a outro c\xF3digo.", 429);
       if (await sha(u.uid + ":" + String(b.codigo || "").replace(/\D/g, "")) !== c.hash) {
         await ref.set({ codigo: { ...c, tentativas: c.tentativas + 1 } }, { merge: true });
-        if (c.tentativas + 1 >= 3) await db.collection("logs").add({ em: agora, uid: u.uid, nome: me.nome || u.email || "", role, acao: "C\xF3digo de acesso errado v\xE1rias vezes", alvo: u.uid, detalhe: `${c.tentativas + 1} tentativas` }).catch(() => {
-        });
+        if (c.tentativas + 1 >= 3) await log4("C\xF3digo de acesso errado v\xE1rias vezes", `${c.tentativas + 1} tentativas (e-mail)`);
         throw erro(`C\xF3digo errado. Restam ${4 - c.tentativas} tentativa(s).`, 401);
       }
-      await aprovar("c\xF3digo por e-mail");
+      await ref.set({ codigo: null, emailOk: { authTime: at, em: agora } }, { merge: true });
+      return res.status(200).json({ ok: true });
+    }
+    if (b.acao === "totpNovo") {
+      if (temTotp) throw erro("O Google Authenticator j\xE1 est\xE1 ativo nesta conta.", 409);
+      if (!emailOk2) throw erro("Confirme primeiro o c\xF3digo enviado ao seu e-mail.", 403);
+      const seg = d.totpPendente?.authTime === at && d.totpPendente.segredo ? d.totpPendente.segredo : b32enc(crypto.getRandomValues(new Uint8Array(20)));
+      await ref.set({ totpPendente: { segredo: seg, authTime: at, em: agora } }, { merge: true });
+      const conta2 = encodeURIComponent(`${EMISSOR}:${email || nome}`);
+      return res.status(200).json({ ok: true, segredo: seg.replace(/(.{4})/g, "$1 ").trim(), uri: `otpauth://totp/${conta2}?secret=${seg}&issuer=${EMISSOR}&algorithm=SHA1&digits=6&period=30` });
+    }
+    if (b.acao === "totpAtivar") {
+      const pend = d.totpPendente;
+      if (!emailOk2 || !pend || pend.authTime !== at) throw erro("Comece de novo o cadastro do Google Authenticator.", 409);
+      const passo = await totpConfere(pend.segredo, b.codigo);
+      if (!passo) throw erro("C\xF3digo n\xE3o confere. Veja se o rel\xF3gio do celular est\xE1 na hora certa e digite o c\xF3digo atual do app.", 401);
+      await aprovar("Google Authenticator (cadastro)", { totp: { ativo: true, segredo: pend.segredo, ativadoEm: agora, ultimoPasso: passo, erros: 0 }, totpPendente: null, emailOk: null });
+      await log4("Ativou o Google Authenticator", "");
+      return res.status(200).json({ ok: true });
+    }
+    if (b.acao === "totp") {
+      if (!temTotp) throw erro("O Google Authenticator ainda n\xE3o foi cadastrado.", 409);
+      const tt = d.totp;
+      if (tt.bloqueadoAte && agora < tt.bloqueadoAte) throw erro(`Muitos c\xF3digos errados. Tente de novo em ${Math.ceil((tt.bloqueadoAte - agora) / 6e4)} min.`, 429);
+      const passo = await totpConfere(tt.segredo, b.codigo, tt.ultimoPasso || 0);
+      if (!passo) {
+        const e2 = (tt.erros || 0) + 1, bloq = e2 >= 5 ? agora + 15 * 6e4 : null;
+        await ref.set({ totp: { ...tt, erros: bloq ? 0 : e2, bloqueadoAte: bloq } }, { merge: true });
+        if (e2 >= 3) await log4("C\xF3digo do Google Authenticator errado v\xE1rias vezes", `${e2} erros${bloq ? " \xB7 bloqueado 15 min" : ""}`);
+        throw erro(bloq ? "Muitos c\xF3digos errados. Aguarde 15 minutos." : "C\xF3digo incorreto ou j\xE1 usado. Digite o c\xF3digo que aparece agora no app.", 401);
+      }
+      await aprovar("Google Authenticator", { totp: { ...tt, ultimoPasso: passo, erros: 0, bloqueadoAte: null } });
+      return res.status(200).json({ ok: true });
+    }
+    if (b.acao === "resetar") {
+      if (role !== "DONO" || !aprovada) throw erro("S\xF3 o Dono, j\xE1 verificado, redefine o autenticador.", 403);
+      const alvo = String(b.uid || "");
+      if (!alvo) throw erro("Escolha a pessoa.");
+      await db.collection("mfa").doc(alvo).set({ totp: null, totpPendente: null, sessoes: [], em: {}, resetadoEm: agora, resetadoPor: nome }, { merge: true });
+      await db.collection("logs").add({ em: agora, uid: u.uid, nome, role, acao: "Redefiniu o Google Authenticator", alvo, detalhe: String(b.nome || "") }).catch(() => {
+      });
       return res.status(200).json({ ok: true });
     }
     if (b.acao === "sairTodos") {
