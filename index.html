@@ -564,11 +564,13 @@ const PORTAIS = {
               h1:'Bem-vindo(a) ao<b>Portal do Vendedor</b>', txt:'Lance vendas parceladas, acompanhe a aprovação do crédito, colha a assinatura do cliente e instale a trava do aparelho em poucos minutos.', tag:'Venda mais.<br>Venda com<br>segurança.', p:'Acesse sua conta para continuar no Portal do Vendedor.'},
   financeiro:{nome:'Portal do Financeiro', arq:'../financeiro/', roles:['FINANCEIRO','DONO'],         tabs:['comercial','equipeNexum','suporteTrava','painel','analise','preanalises','confirmacoes','fila','conciliacao','cobranca','caixa','despesas','vendas','aparelhos','recolher','pedidos','chamados','aprovacoes','relDono','relatorios','seminovos','estoque','trocas','repasses','listanegra','ajuda'],
               h1:'Bem-vindo(a) ao<b>Portal do Financeiro</b>', txt:'Análise de crédito, baixas, cobrança e controle da trava dos aparelhos.', tag:'Crédito certo.<br>Carteira<br>saudável.', p:'Acesse sua conta para continuar no Portal do Financeiro.'},
-  suporte:   {nome:'Portal do Suporte',    arq:'../suporte/',    roles:['SUPORTE','DONO'],            tabs:['suporteTrava','atendimentos','aparelhos','recolher','pedidos','chamados','fila','confirmacoes','vendas','aprovacoes','ajuda'],
-              h1:'Bem-vindo(a) ao<b>Portal do Suporte</b>', txt:'Trave, libere e acompanhe os aparelhos e atenda os chamados das lojas.', tag:'Atendimento<br>rápido e<br>seguro.', p:'Acesse sua conta para continuar no Portal do Suporte.'},
+  suporte:   {nome:'SOLUTION',    arq:'../suporte/',    roles:['SUPORTE','DONO'],            tabs:['suporteTrava','atendimentos','aparelhos','recolher','pedidos','chamados','fila','confirmacoes','vendas','aprovacoes','ajuda'],
+              h1:'Bem-vindo(a) ao<b>SOLUTION</b>', txt:'Atendimento da NexumCell: chat das lojas, chamados, trava dos aparelhos e liberações, num só lugar.', tag:'Problema<br>resolvido<br>de primeira.', p:'Acesse com a sua matrícula para continuar no SOLUTION.'},
+  comercial: {nome:'Portal do Comercial',   arq:'../comercial-nexumcell/', roles:['COMERCIAL','DONO'],     tabs:['painelCom','simulador','ajuda'],
+              h1:'Bem-vindo(a) ao<b>Portal do Comercial</b>', txt:'Venda aparelhos pelo WhatsApp e pelo CRM: proposta, análise de crédito, oferta ao cliente e entrega pela loja.', tag:'Venda a<br>distância,<br>com segurança.', p:'Acesse com a sua matrícula para continuar no Portal do Comercial.'},
 };
 const P = PORTAIS[PORTAL];
-const PORTAL_DO_PERFIL = {DONO:'dono',GERENTE:'gerente',VENDEDOR:'vendedor',FINANCEIRO:'financeiro',SUPORTE:'suporte'};
+const PORTAL_DO_PERFIL = {DONO:'dono',GERENTE:'gerente',VENDEDOR:'vendedor',FINANCEIRO:'financeiro',SUPORTE:'suporte',COMERCIAL:'comercial'};
 const URLS = window.NEXUMCELL_URLS || {};   // endereço de cada portal (nexumcell-config.js)
 const urlPortal = role => { const k=PORTAL_DO_PERFIL[role]; return URLS[k] || new URL(PORTAIS[k].arq, location.href).href; };
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -5186,7 +5188,7 @@ async function salvarUsuario(btn){
     await DB.batch([{c:'users',id:uid,data:{nome,email,telefone:tel,codigo,role,lojaId,ativo:true,senhaTemporaria:true,criadoEm:Date.now(),criadoPor:S.me.nome}},{c:'logins',id:codigo,data:{email,uid}}]);
     await log('Usuário criado',uid,`${nome} (${ROLES[role]}) ${codigo}`);
     const url=urlPortal(role), assunto=`Seu acesso ao ${PORTAIS[PORTAL_DO_PERFIL[role]].nome} — NexumCell`;
-    const corpo=`Olá, ${primeiroNome(nome)}!\n\nSeu acesso à NexumCell foi criado.\n\nPortal: ${url}\nSeu ID: ${codigo}\nSenha temporária: ${senha}\n\nEntre com o ID e a senha temporária. No primeiro acesso você vai criar a sua própria senha.\nSe esquecer a senha, toque em “Esqueci minha senha” na tela de login: o link para criar uma nova chega neste e-mail (${email}).\n\nO acesso é pessoal e intransferível.\n\nEquipe NexumCell`;
+    const corpo=`Olá, ${primeiroNome(nome)}!\n\nSeu acesso à NexumCell foi criado.\n\nPortal: ${url}\n${['SUPORTE','FINANCEIRO','COMERCIAL'].includes(role)?'Sua matrícula':'Seu ID'}: ${codigo}\nSenha temporária: ${senha}\n\nEntre com ${['SUPORTE','FINANCEIRO','COMERCIAL'].includes(role)?'a matrícula':'o ID'} e a senha temporária. No primeiro acesso você vai criar a sua própria senha.\nSe esquecer a senha, toque em “Esqueci minha senha” na tela de login: o link para criar uma nova chega neste e-mail (${email}).\n\nO acesso é pessoal e intransferível.\n\nEquipe NexumCell`;
     closeModal(); openModal(`<h2>Acesso criado</h2><p>Envie os dados para <b>${esc(nome)}</b>:</p><div id="emailAuto" class="small mb"></div><div class="msg mono" style="white-space:pre-wrap">${esc(corpo)}</div>
       <div class="row mt" style="justify-content:flex-end">
         <button class="btn" data-act="copiarTexto" data-t="${esc(corpo)}">Copiar</button>
@@ -5522,7 +5524,7 @@ async function criarAcesso({nome,email,tel,senha,role,lojaId='',extra={}}){
   await DB.batch([{c:'users',id:uid,data:{nome,email,telefone:tel,codigo,role,lojaId,ativo:true,senhaTemporaria:true,criadoEm:Date.now(),criadoPor:S.me.nome,...(loja?.bloqueada?{lojaBloqueada:true,motivoBloqueio:loja.motivoBloqueio||''}:{}),...extra}},{c:'logins',id:codigo,data:{email,uid}}]);
   await log('Acesso criado',uid,`${nome} (${ROLES[role]}) ${codigo}`);
   const url=urlPortal(role), assunto=`Seu acesso ao ${PORTAIS[PORTAL_DO_PERFIL[role]].nome} — ${MARCA}`;
-  const corpo=`Olá, ${primeiroNome(nome)}!\n\nSeu acesso à ${MARCA} foi criado${loja?` (${loja.nome})`:''}.\n\nPortal: ${url}\nSeu ID: ${codigo}\nSenha temporária: ${senha}\n\nEntre com o ID e a senha temporária. No primeiro acesso você vai criar a sua própria senha.\nSe esquecer a senha, toque em “Esqueci minha senha” na tela de login: o link para criar uma nova chega neste e-mail (${email}).\n\nO acesso é pessoal e intransferível.\n\nEquipe ${MARCA}`;
+  const corpo=`Olá, ${primeiroNome(nome)}!\n\nSeu acesso à ${MARCA} foi criado${loja?` (${loja.nome})`:''}.\n\nPortal: ${url}\n${['SUPORTE','FINANCEIRO','COMERCIAL'].includes(role)?'Sua matrícula':'Seu ID'}: ${codigo}\nSenha temporária: ${senha}\n\nEntre com ${['SUPORTE','FINANCEIRO','COMERCIAL'].includes(role)?'a matrícula':'o ID'} e a senha temporária. No primeiro acesso você vai criar a sua própria senha.\nSe esquecer a senha, toque em “Esqueci minha senha” na tela de login: o link para criar uma nova chega neste e-mail (${email}).\n\nO acesso é pessoal e intransferível.\n\nEquipe ${MARCA}`;
   return {uid,codigo,email,tel,nome,assunto,corpo};
 }
 function modalAcessoCriado(a){
@@ -13207,6 +13209,176 @@ const metasLigado=()=>S.cfg?.metasLigado==='sim';
     <div style="flex:1;min-width:240px"><h2 style="margin:0 0 4px">Metas e bônus (sistema DATACON)</h2><p class="small muted" style="margin:0">É o sistema à parte, ligado ao DATACON. ${on?'Está <b>ligado</b>: “Metas e bônus” e o app de metas aparecem nos portais.':'Está <b>desligado</b>: não aparece nada de metas e bônus na NexumCell. Ligue só para empresas que optaram pelo DATACON.'}</p></div>
     <button class="btn ${on?'':'gold'}" id="cfgMetasBt">${on?'Bloquear metas e bônus':'Liberar metas e bônus'}</button></div></div>`);
   $('#cfgMetasBt').onclick=async()=>{ const novo=on?'nao':'sim'; try{ await DB.set('config','sistema',{metasLigado:novo}); S.cfg.metasLigado=novo; await log(novo==='sim'?'Liberou metas e bônus (DATACON)':'Bloqueou metas e bônus (DATACON)','config',''); toast(novo==='sim'?'Metas e bônus liberados':'Metas e bônus bloqueados','ok'); await renderNav(); render(); }catch(e){ toast(e.message,'err'); } }; }; }
+
+/* ======================= dez/2026 (2): cada área com o seu portal =======================
+   FINANCEIRO: só o financeiro (parcelas, boletos, carnês, contratos, links, baixas, cobrança, repasses, PIX e bloqueio das lojas, licenças, relatórios)
+   COMERCIAL: portal próprio (vendas pelo WhatsApp e pelo CRM)
+   SOLUTION: o novo nome do portal do suporte, com painel do dia e sem nada do financeiro
+   Equipe NexumCell (Solution, Financeiro e Comercial) entra só com a MATRÍCULA criada pelo dono. */
+PORTAL_DO_PERFIL.COMERCIAL='comercial'; ROLES.COMERCIAL='Comercial'; ROLES.SUPORTE='Solution (suporte)';
+Object.assign(PORTAIS.suporte,{nome:'SOLUTION',h1:'Bem-vindo(a) ao<b>SOLUTION</b>',txt:'Atendimento da NexumCell: chat das lojas, chamados, trava dos aparelhos e liberações, num só lugar.',tag:'Problema<br>resolvido<br>de primeira.',p:'Acesse com a sua matrícula para continuar no SOLUTION.'});
+if(PORTAL==='suporte'){ try{ document.title=document.title.replace(/Portal do Suporte|Suporte/,'SOLUTION'); }catch(e){} }
+const EQUIPE_NX=['SUPORTE','FINANCEIRO','COMERCIAL'];
+
+/* ---- login só por matrícula para a equipe NexumCell ---- */
+{ const _fl=fazerLogin; fazerLogin=async function(...a){
+  const v=($('#lEmail')?.value||'').trim().toLowerCase(), dono=String(window.NEXUMCELL_DONO||'').toLowerCase();
+  if(['suporte','financeiro','comercial'].includes(PORTAL)&&v.includes('@')&&v!==dono){ $('#lMsg').textContent='Entre com a sua matrícula (ex.: FIN-1234), enviada pela NexumCell por e-mail.'; return; }
+  return _fl.apply(this,a); }; }
+if(['suporte','financeiro','comercial'].includes(PORTAL)){ const i=document.getElementById('lEmail'); if(i) i.placeholder='Sua matrícula (ex.: '+({suporte:'SUP',financeiro:'FIN',comercial:'COM'}[PORTAL])+'-1234)'; }
+{ const _nu=novoUsuario; novoUsuario=function(...a){ const r=_nu.apply(this,a);
+  try{ const s=$('#uRole'); if(s&&can('DONO')&&!s.querySelector('option[value="COMERCIAL"]')) s.insertAdjacentHTML('beforeend','<option value="COMERCIAL">Comercial</option>');
+    const lj=$('#uLoja option[value=""]'); if(lj) lj.textContent='Nenhuma (equipe NexumCell: Solution, Financeiro, Comercial)';
+    const em=$('#uEmail')?.closest('label'); if(em) em.firstChild.textContent='E-mail (recebe a matrícula e a senha)';
+    s?.addEventListener('change',()=>{ const nx=EQUIPE_NX.includes(s.value); if(nx&&$('#uLoja')) $('#uLoja').value=''; });
+  }catch(e){} return r; }; }
+
+/* ---- FINANCEIRO: só o que é financeiro ---- */
+['licencasLojas','simulador','comercial'].forEach(id=>{ const t=TABS.find(x=>x.id===id); if(!t) return;
+  if(id==='licencasLojas'&&!t.roles.includes('FINANCEIRO')) t.roles.push('FINANCEIRO');
+  if(id!=='licencasLojas'&&!t.roles.includes('COMERCIAL')) t.roles.push('COMERCIAL'); });
+TABS.push({id:'lojasFin',label:'Lojas: PIX, licenças e bloqueio',roles:['DONO','FINANCEIRO']},{id:'relAparelhos',label:'Relatório de aparelhos',roles:['DONO','FINANCEIRO']},
+  {id:'painelSol',label:'Painel do SOLUTION',roles:['DONO','SUPORTE']},{id:'painelCom',label:'Minhas vendas',roles:['DONO','COMERCIAL']});
+IC.lojasFin=IC.lojasFin||'<path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>';
+IC.relAparelhos=IC.relAparelhos||'<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>';
+IC.painelSol=IC.painelSol||'<path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/>';
+IC.painelCom=IC.painelCom||'<path d="M3 3h18v4H3z"/><path d="M5 7v14h14V7"/><path d="M9 12h6"/>';
+{ const rel=TABS.find(x=>x.id==='relatorios'); if(rel&&PORTAL==='financeiro') rel.label='Relatórios de vendas'; }
+if(PORTAL==='financeiro'){
+  P.tabs.splice(0,P.tabs.length,'painel','cobranca','fila','vendas','aparelhos','liberacoes','emprestimos','conciliacao','repasses','lojasFin','licencasLojas','relAparelhos','relDono','relatorios','risco','safras','resultado','crm','localizar','assistente','ajuda');
+  NAV_GRUPOS.splice(0,NAV_GRUPOS.length,['',['painel','assistente']],['Parcelas e cobrança',['cobranca','fila','liberacoes','crm','localizar']],['Vendas e contratos',['vendas','aparelhos','emprestimos','conciliacao']],
+    ['Lojas',['repasses','lojasFin','licencasLojas']],['Relatórios',['relAparelhos','relDono','relatorios','risco','safras','resultado']],['Sistema',['ajuda']]);
+}
+if(PORTAL==='suporte'){
+  const fora=['fila','repasses','cobranca','conciliacao','caixa','despesas','relDono','risco','resultado','safras','emprestimos'];
+  P.tabs=P.tabs.filter(t=>!fora.includes(t)); NAV_GRUPOS.forEach(g=>{ g[1]=g[1].filter(t=>!fora.includes(t)); });
+  if(!P.tabs.includes('painelSol')) P.tabs.unshift('painelSol'); const g0=NAV_GRUPOS.find(g=>g[0]===''); if(g0&&!g0[1].includes('painelSol')) g0[1].unshift('painelSol');
+}
+if(PORTAL==='comercial'){
+  P.tabs.splice(0,P.tabs.length,'painelCom','simulador','ajuda');
+  NAV_GRUPOS.splice(0,NAV_GRUPOS.length,['',['painelCom']],['Vendas',['simulador']],['Sistema',['ajuda']]);
+  const tc=TABS.find(x=>x.id==='comercial'); if(tc) tc.label='Leads';
+}
+/* o gerente pede o link do estorno ao FINANCEIRO (o Solution não mexe com financeiro) */
+estSuporte=async function(id){ const v=await DB.get('vendas',id); if(!v) return;
+  await DB.add('chamados',{criadoEm:Date.now(),status:'ABERTO',setor:'FINANCEIRO',assunto:`Pagamento do estorno — venda nº ${v.numero}`,cliente:v.clienteNome||'',vendaId:id,lojaId:S.me.lojaId||'',
+    abertoPor:S.me.uid,abertoPorNome:S.me.nome,descricao:`A loja ${lojaNome(S.me.lojaId)||''} precisa devolver ${brl(estValor(v))} da venda nº ${v.numero} (cancelada depois do repasse). Peço o link de pagamento do Asaas (Financeiro → Repasses → Link de pagamento).`,respostas:[]});
+  await log('Pediu ao financeiro o link do estorno',id,''); toast('Pedido enviado ao financeiro. Ele manda o link de pagamento.','ok'); };
+Object.assign(ACT,{ estSuporte:d=>estSuporte(d.id) });
+{ const _rp10=PAGES.repasses; PAGES.repasses=async(...a)=>{ await _rp10(...a); document.querySelectorAll('#view [data-act="estSuporte"]').forEach(b=>b.textContent='Pedir o link ao financeiro');
+  const t=[...document.querySelectorAll('#view .card .mt')].find(x=>/chama o suporte/.test(x.textContent)); if(t) t.innerHTML=t.innerHTML.replace('chama o suporte','pede o link ao financeiro'); }; }
+
+/* ---- Lojas: PIX do repasse, licenças, mensalidade e bloqueio por inadimplência ou falta de pagamento ---- */
+const BLOQ_TIPO={INADIMPLENCIA:'Inadimplência (repasse/estorno não devolvido)',MENSALIDADE:'Falta de pagamento da mensalidade/licenças',OUTRO:'Outro motivo'};
+PAGES.lojasFin=async()=>{
+  const [vs,emps,peds]=await Promise.all([loadVendas().catch(()=>[]),DB.list('empresas').catch(()=>[]),DB.list('licencasPedidos').catch(()=>[])]);
+  const ls=(S.lojas||[]).filter(l=>!l.encerrada).map(l=>{ const est=vs.filter(v=>v.lojaId===l.id&&estPend(v)), e=emps.find(x=>x.id===l.empresaId), pend=peds.filter(p=>p.lojaId===l.id&&p.status==='PENDENTE');
+    const lic=(+l.licencasCompradas||0)-licUsadas(vs.filter(v=>v.lojaId===l.id)); return {l,est,estV:est.reduce((s,v)=>s+estValor(v),0),e,pend,lic}; }).sort((a,b)=>(b.l.bloqueada?1:0)-(a.l.bloqueada?1:0)||b.estV-a.estV);
+  const bloq=ls.filter(x=>x.l.bloqueada).length, semPix=ls.filter(x=>!x.l.pixChave||x.l.pixValidado!==true).length, devem=ls.filter(x=>x.estV>0);
+  $('#view').innerHTML=`<div class="kpis"><div class="kpi"><small>Lojas ativas</small><b>${ls.length-bloq}</b><span>${bloq} bloqueada(s)</span></div>
+    <div class="kpi ${devem.length?'alert':''}"><small>Estornos a receber</small><b style="color:${devem.length?'var(--bad)':'inherit'}">${brl(devem.reduce((s,x)=>s+x.estV,0))}</b><span>${devem.length} loja(s)</span></div>
+    <div class="kpi ${semPix?'alert':''}"><small>PIX do repasse pendente</small><b>${semPix}</b><span>sem chave ou sem validar</span></div>
+    <div class="kpi"><small>Licenças aguardando pagamento</small><b>${peds.filter(p=>p.status==='PENDENTE').length}</b><span>cobranças no Asaas</span></div></div>
+    <div class="card tablewrap mt"><table><tr><th>Loja</th><th>PIX do repasse</th><th>Licenças</th><th>Mensalidade</th><th class="right">Estornos</th><th>Situação</th><th></th></tr>
+    ${ls.map(({l,estV,est,e,pend,lic})=>`<tr><td><b>${esc(l.nome)}</b><br><span class="small muted">${esc(l.cidade||'')}${l.cnpj?' · CNPJ '+esc(l.cnpj):''}</span></td>
+      <td>${l.pixChave?`<span class="small">${esc(l.pixTipo||'')} ${esc(l.pixChave)}</span><br>${l.pixValidado===true?badge('Validada','green'):badge('Falta validar','amber')}`:badge('Sem chave','red')}<br><button class="btn sm" data-act="ljPix" data-id="${l.id}">Editar PIX</button></td>
+      <td>${badge('Saldo '+lic,lic<=0?'red':lic<=5?'amber':'green')}${pend.length?`<br><span class="small muted">${pend.length} cobrança(s) aberta(s)</span>`:''}<br><button class="btn sm" data-act="addLicencas" data-id="${l.id}">Cobrar licenças</button></td>
+      <td class="small">${e?`${esc(e.situacao||'—')}${e.mensalidade?' · '+brl(e.mensalidade):''}`:'—'}<br><span class="muted">cobrada pelo Nexum Pay</span></td>
+      <td class="right">${estV?`<b style="color:var(--bad)">${brl(estV)}</b><br><span class="small muted">${est.length} venda(s)</span>`:'—'}</td>
+      <td>${l.bloqueada?`${badge('Bloqueada','red')}<br><span class="small muted">${esc(BLOQ_TIPO[l.bloqueioTipo]||l.motivoBloqueio||'')}</span>`:badge('Ativa','green')}</td>
+      <td class="right">${l.bloqueada?`<button class="btn sm" data-act="ljDesbloq" data-id="${l.id}">Desbloquear</button>`:`<button class="btn sm" style="color:var(--bad)" data-act="ljBloq" data-id="${l.id}">Bloquear</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">Nenhuma loja.</td></tr>'}</table></div>
+    <p class="small muted mt">Bloquear a loja tira o acesso do gerente e dos vendedores na hora (eles veem o motivo e falam com a NexumCell). Os estornos têm o link de pagamento em Repasses. A mensalidade das lojas é cobrada pelo Nexum Pay.</p>`;
+};
+async function ljBloquear(id,bloquear){
+  const l=await DB.get('lojas',id); let tipo='', motivo='';
+  if(bloquear){ openModal(`<h2>Bloquear ${esc(l.nome)}</h2><p class="small muted">O gerente e todos os vendedores perdem o acesso na hora.</p><label>Motivo<select id="bqT">${Object.entries(BLOQ_TIPO).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select></label>
+      <label class="mt">Detalhe (vai na mensagem para a loja)<input id="bqM" placeholder="Ex.: estorno da venda nº 120 em aberto há 10 dias"></label><div class="row mt" style="justify-content:flex-end"><button class="btn red" id="bqOk">Bloquear a loja</button></div>`);
+    $('#bqOk').onclick=async()=>{ tipo=$('#bqT').value; motivo=$('#bqM').value.trim()||BLOQ_TIPO[tipo]; $('#bqOk').disabled=true; await ljAplicar(l,true,tipo,motivo); closeModal(); }; return; }
+  if(!confirm(`Desbloquear a loja ${l.nome}?`)) return; await ljAplicar(l,false,'','');
+}
+async function ljAplicar(l,bloquear,tipo,motivo){
+  try{ const us=await DB.list('users',[['lojaId','==',l.id]]).catch(()=>[]), agora=Date.now();
+    await DB.set('lojas',l.id,bloquear?{bloqueada:true,bloqueioTipo:tipo,motivoBloqueio:motivo,bloqueadaEm:agora,bloqueadaPor:S.me.nome}:{bloqueada:false,bloqueioTipo:'',motivoBloqueio:'',desbloqueadaEm:agora,desbloqueadaPor:S.me.nome});
+    for(const u of us.filter(u=>['GERENTE','VENDEDOR'].includes(u.role))) await DB.set('users',u.id,bloquear?{lojaBloqueada:true,motivoBloqueio:motivo,lojaNome:l.nome}:{lojaBloqueada:false,...(u.bloqueadoPeloDono||u.bloqueadoPeloSuporte?{}:{motivoBloqueio:''})}).catch(()=>{});
+    await log(bloquear?'Loja bloqueada pelo financeiro':'Loja desbloqueada pelo financeiro',l.id,`${l.nome}${motivo?': '+motivo:''}`);
+    const loc=S.lojas.find(x=>x.id===l.id); if(loc) Object.assign(loc,{bloqueada:bloquear,bloqueioTipo:tipo,motivoBloqueio:motivo});
+    toast(bloquear?`${l.nome} bloqueada.`:`${l.nome} desbloqueada.`,'ok'); render();
+  }catch(e){ toast('Não foi possível: '+(e.code||e.message),'err'); } }
+function ljPix(id){ const l=S.lojas.find(x=>x.id===id); if(!l) return;
+  const tipos=['CNPJ','CPF','EMAIL','TELEFONE','ALEATORIA'];
+  openModal(`<h2>PIX do repasse — ${esc(l.nome)}</h2><p class="small muted">O repasse automático só vai para a chave PIX do CNPJ da empresa, depois de validada.</p><div class="grid g2">
+    <label>Tipo<select id="pxT">${tipos.map(t=>`<option ${l.pixTipo===t?'selected':''}>${t}</option>`).join('')}</select></label><label>Chave<input id="pxC" value="${esc(l.pixChave||'')}"></label></div>
+    <label class="mt" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pxV" style="width:auto" ${l.pixValidado===true?'checked':''}> Titularidade conferida (a conta é da empresa da loja)</label>
+    <div class="row mt" style="justify-content:flex-end"><button class="btn gold" id="pxOk">Salvar</button></div>`);
+  $('#pxOk').onclick=async()=>{ const d={pixTipo:$('#pxT').value,pixChave:$('#pxC').value.trim(),pixValidado:$('#pxV').checked,pixValidadoEm:Date.now(),pixValidadoPor:S.me.nome};
+    try{ await DB.set('lojas',id,d); Object.assign(l,d); await log('PIX do repasse alterado',id,`${l.nome}: ${d.pixTipo} ${d.pixChave}${d.pixValidado?' (validada)':''}`); closeModal(); toast('PIX salvo','ok'); render(); }catch(e){ toast('Não foi possível: '+(e.code||e.message),'err'); } }; }
+Object.assign(ACT,{ ljBloq:d=>ljBloquear(d.id,true), ljDesbloq:d=>ljBloquear(d.id,false), ljPix:d=>ljPix(d.id) });
+
+/* ---- Relatório de aparelhos: bloqueados, em dia, atrasados, quitados, sem sinal ---- */
+const RA={f:'todos'};
+PAGES.relAparelhos=async()=>{
+  const [vs,aps]=await Promise.all([loadVendas().catch(()=>[]),DB.list('aparelhos').catch(()=>[])]), h=hoje(), am={}; aps.forEach(a=>am[a.id]=a);
+  const linhas=vs.filter(v=>['ATIVA','QUITADA','RETOMADA'].includes(v.status)).map(v=>{ const a=am[v.aparelhoToken]||{}, ab=(v.parcelas||[]).filter(p=>!p.pago), atr=ab.filter(p=>p.venc<h), dias=atr.length?Math.max(...atr.map(p=>diasEntre(p.venc,h))):0;
+    const sit=v.status==='QUITADA'?'QUITADO':v.status==='RETOMADA'?'RETOMADO':a.checkin?.travado?'BLOQUEADO':atr.length?'ATRASADO':'EM_DIA';
+    const semSinal=a.checkin?.em&&Date.now()-a.checkin.em>5*864e5;
+    return {v,a,sit,dias,semSinal,aberto:ab.reduce((s,p)=>s+(+p.valor||0),0)}; });
+  const ST={EM_DIA:['Em dia','green'],ATRASADO:['Atrasado','amber'],BLOQUEADO:['Bloqueado','red'],QUITADO:['Quitado','gray'],RETOMADO:['Retomado','gray']};
+  const cont=k=>linhas.filter(x=>x.sit===k).length, l=linhas.filter(x=>RA.f==='todos'||x.sit===RA.f||(RA.f==='SEM_SINAL'&&x.semSinal)).sort((a,b)=>b.dias-a.dias);
+  S._relAp=l;
+  $('#view').innerHTML=`<div class="kpis">${Object.entries(ST).map(([k,[t,c]])=>`<div class="kpi" style="cursor:pointer" data-act="raF" data-k="${k}"><small>${t}</small><b>${cont(k)}</b><span>${RA.f===k?'filtrando':'ver lista'}</span></div>`).join('')}<div class="kpi" style="cursor:pointer" data-act="raF" data-k="SEM_SINAL"><small>Sem sinal há 5+ dias</small><b>${linhas.filter(x=>x.semSinal).length}</b><span>possível reset ou chip</span></div></div>
+    <div class="row mt" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${RA.f==='todos'?'gold':''}" data-act="raF" data-k="todos">Todos (${linhas.length})</button><span style="flex:1"></span><button class="btn" data-act="raCsv">Planilha (CSV)</button><button class="btn" onclick="window.print()">Imprimir</button></div>
+    <div class="card tablewrap mt"><table><tr><th>Contrato</th><th>Cliente</th><th>Aparelho</th><th>Loja</th><th>Situação</th><th class="right">Dias de atraso</th><th class="right">Em aberto</th><th>Último sinal</th></tr>
+    ${l.slice(0,500).map(x=>`<tr><td>nº ${x.v.numero}</td><td>${esc(x.v.clienteNome||'')}</td><td>${esc(apNome(x.v))}<br><span class="small muted">${esc(x.v.aparelho?.imei||'')}</span></td><td>${esc(x.v.lojaNome||'')}</td><td>${badge(ST[x.sit][0],ST[x.sit][1])}</td><td class="right">${x.dias||'—'}</td><td class="right">${brl(x.aberto)}</td><td class="small">${x.a.checkin?.em?fmtDT(x.a.checkin.em):'—'}${x.semSinal?' ⚠️':''}</td></tr>`).join('')||'<tr><td colspan="8" class="muted">Nada aqui.</td></tr>'}</table></div>`;
+};
+Object.assign(ACT,{ raF:d=>{ RA.f=RA.f===d.k?'todos':d.k; render(); },
+  raCsv:()=>{ const l=S._relAp||[], cab=['Contrato','Cliente','CPF','Aparelho','IMEI','Loja','Situação','Dias de atraso','Em aberto','Último sinal'];
+    const q=s=>`"${String(s??'').replace(/"/g,'""')}"`, csv=[cab.join(';'),...l.map(x=>[x.v.numero,x.v.clienteNome,x.v.clienteCpf,apNome(x.v),x.v.aparelho?.imei,x.v.lojaNome,x.sit,x.dias,String(x.aberto).replace('.',','),x.a.checkin?.em?new Date(x.a.checkin.em).toLocaleString('pt-BR'):''].map(q).join(';'))].join('\n');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'})); a.download=`aparelhos-${hoje()}.csv`; a.click(); } });
+
+/* ---- SOLUTION: painel do dia ---- */
+PAGES.painelSol=async()=>{
+  const q=async(c,w)=>{ try{ return await DB.list(c,w); }catch(e){ return []; } }, d1=Date.now()-864e5;
+  const [at,ch,sa,lb,aps,vs]=await Promise.all([q('atendimentos',[['status','==','HUMANO']]),q('chamados',[['status','in',['ABERTO','ANDAMENTO']]]),q('suporteApp',[['naoLidoSuporte','==',true]]),q('liberacoes',[['status','==','PENDENTE']]),q('aparelhos',[['status','==','ATIVO']]),loadVendas().catch(()=>[])]);
+  const ativos=aps.filter(a=>!a.quitado&&!a.semTrava), ck=a=>a.checkin||{};
+  const grupos=[
+    ['Chat das lojas esperando',at.map(a=>({t:`${a.nome||'Loja'} · protocolo ${a.protocolo}`,s:a.categoria||a.pedido?.resumo||''})),'crm','Abrir no CRM'],
+    ['Chamados abertos',ch.filter(c=>c.setor!=='FINANCEIRO').map(c=>({t:c.assunto||'Chamado',s:`${c.abertoPorNome||''} · ${fmtDT(c.criadoEm)}`})),'crm','Abrir no CRM'],
+    ['App do cliente sem resposta',sa.map(x=>({t:x.clienteNome||'Cliente',s:`contrato nº ${x.vendaNumero||'—'}`})),'crm','Abrir no CRM'],
+    ['Pedidos de liberação',lb.map(x=>({t:x.clienteNome||'Cliente',s:`parcela ${x.parcela||''} · ${x.diasAtraso||0} dia(s)`})),'crm','Abrir no CRM'],
+    ['Possível formatação (desligou e não voltou)',ativos.filter(a=>ck(a).desligadoEm&&ck(a).desligadoEm>=(ck(a).em||0)-6e4&&Date.now()-ck(a).desligadoEm>864e5).map(a=>({t:`nº ${a.vendaNumero||''} · ${a.clienteNome||''}`,s:`desligou ${fmtDT(ck(a).desligadoEm)}`})),'aparelhos','Ver aparelhos'],
+    ['Vulnerável a reset (FRP desligado)',ativos.filter(a=>ck(a).deviceOwner&&ck(a).frpOk===false).map(a=>({t:`nº ${a.vendaNumero||''} · ${a.clienteNome||''}`,s:a.modelo||ck(a).modelo||''})),'aparelhos','Ver aparelhos'],
+    ['IMEI não confere com o contrato',ativos.filter(a=>ck(a).imeiConfere===false).map(a=>({t:`nº ${a.vendaNumero||''} · ${a.clienteNome||''}`,s:ck(a).imei||''})),'aparelhos','Ver aparelhos'],
+    ['Sem sinal há mais de 3 dias',ativos.filter(a=>ck(a).em&&Date.now()-ck(a).em>3*864e5).map(a=>({t:`nº ${a.vendaNumero||''} · ${a.clienteNome||''}`,s:`último sinal ${fmtDT(ck(a).em)}`})),'aparelhos','Ver aparelhos'],
+    ['Trava não instalada (venda parada há 1 dia+)',vs.filter(v=>v.status==='INSTALANDO'&&(+v.atualizadoEm||+v.criadoEm||0)<d1).map(v=>({t:`nº ${v.numero} · ${v.clienteNome||''}`,s:v.lojaNome||''})),'vendas','Ver vendas'],
+  ];
+  const tot=grupos.reduce((s,g)=>s+g[1].length,0);
+  $('#topActions').innerHTML=`<a class="btn gold" href="${esc(typeof urlCrm==='function'?urlCrm():'../dono/crm/')}" target="_blank" rel="noopener">Abrir o CRM</a>`;
+  $('#view').innerHTML=`<div class="card" style="background:linear-gradient(135deg,#0A1733,#16306B);color:#fff;border:0"><small style="opacity:.75;letter-spacing:.08em">SOLUTION</small><h2 style="color:#fff;margin:4px 0">${tot?`${tot} coisa(s) pedindo atenção agora`:'Tudo em dia por aqui ✓'}</h2><p style="margin:0;opacity:.85;font-size:14px">Atendimento, chamados e a saúde da trava dos aparelhos, em ordem de prioridade.</p></div>
+    <div class="grid g2 mt">${grupos.map(([t,l,tab,bt])=>`<div class="card" style="border-left:4px solid ${l.length?'#DC2626':'#15803D'}"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${t}</h3><b style="font-size:22px;color:${l.length?'#DC2626':'#15803D'}">${l.length}</b></div>
+      ${l.length?`<ul class="small" style="margin:8px 0 0;padding-left:18px">${l.slice(0,5).map(x=>`<li><b>${esc(x.t)}</b>${x.s?` <span class="muted">· ${esc(String(x.s).slice(0,80))}</span>`:''}</li>`).join('')}${l.length>5?`<li class="muted">e mais ${l.length-5}</li>`:''}</ul>
+        ${tab==='crm'?`<a class="btn sm mt" href="${esc(typeof urlCrm==='function'?urlCrm():'../dono/crm/')}" target="_blank" rel="noopener">${bt}</a>`:`<button class="btn sm mt" data-act="go" data-tab="${tab}">${bt}</button>`}`:'<p class="small muted" style="margin:6px 0 0">Nada pendente.</p>'}</div>`).join('')}</div>`;
+};
+
+/* ---- COMERCIAL: minhas vendas (WhatsApp e CRM) ---- */
+function etapaCom(v){ const o=v.comercial||{};
+  if(v.status==='CANCELADA') return ['Cancelada','gray']; if(v.status==='REPROVADA') return ['Crédito reprovado','red'];
+  if(v.status==='REMOTA') return ['Aguardando documentos e biometria','amber']; if(v.status==='ANALISE') return ['Em análise de crédito','amber'];
+  if(['ATIVA','QUITADA'].includes(v.status)) return ['Concluída: trava instalada','green']; if(o.etapa==='INSTALACAO') return ['Com a loja: entrega e trava','blue'];
+  if(o.oferta) return [o.aceiteEm?'Cliente aceitou':'Oferta enviada','blue']; if(v.status==='APROVADA') return ['Aprovada: montar a oferta','green']; return [v.status||'—','gray']; }
+PAGES.painelCom=async()=>{
+  const crm=typeof urlCrm==='function'?urlCrm():'../dono/crm/';
+  const todas=(await DB.list('vendas',[['canal','==','COMERCIAL']]).catch(()=>[])).filter(v=>can('DONO')||v.comercial?.uid===S.me.uid).sort((a,b)=>(b.criadoEm||0)-(a.criadoEm||0));
+  const mes=hoje().slice(0,7), doMes=todas.filter(v=>isoDate(new Date(v.criadoEm||0)).slice(0,7)===mes), fechadas=doMes.filter(v=>['ATIVA','QUITADA'].includes(v.status));
+  const andamento=todas.filter(v=>!['ATIVA','QUITADA','CANCELADA','REPROVADA'].includes(v.status));
+  $('#topActions').innerHTML=`<a class="btn gold" href="${esc(crm)}#vcom" target="_blank" rel="noopener">Nova venda</a>`;
+  $('#view').innerHTML=`<div class="card" style="background:linear-gradient(135deg,#0A1733,#16306B);color:#fff;border:0"><div class="row" style="justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center"><div style="max-width:620px"><small style="opacity:.75;letter-spacing:.08em">COMERCIAL NEXUMCELL</small>
+      <h2 style="color:#fff;margin:4px 0">Venda pelo WhatsApp e pelo CRM</h2><p style="margin:0;opacity:.85;font-size:14px">1) Atenda no WhatsApp do CRM · 2) mande o link para o cliente enviar documento e selfie · 3) crédito aprovado, monte a oferta · 4) cliente aceita · 5) a loja entrega, colhe o contrato, recebe a entrada e instala a trava.</p></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="${esc(crm)}#canal=wa" target="_blank" rel="noopener">WhatsApp</a><a class="btn" href="${esc(crm)}#vcom" target="_blank" rel="noopener">Vendas no CRM</a><button class="btn" data-act="go" data-tab="simulador">Simulador</button></div></div></div>
+    <div class="kpis mt"><div class="kpi"><small>Em andamento</small><b>${andamento.length}</b><span>vendas abertas</span></div><div class="kpi"><small>Fechadas no mês</small><b>${fechadas.length}</b><span>${doMes.length} iniciada(s)</span></div>
+      <div class="kpi"><small>Valor fechado no mês</small><b>${brl(fechadas.reduce((s,v)=>s+(+v.valor||0),0))}</b><span>aparelhos</span></div><div class="kpi"><small>Conversão no mês</small><b>${doMes.length?Math.round(fechadas.length/doMes.length*100):0}%</b><span>fechadas ÷ iniciadas</span></div></div>
+    <div class="card tablewrap mt"><table><tr><th>Data</th><th>Cliente</th><th>Aparelho</th><th>Origem</th><th>Etapa</th><th class="right">Valor</th></tr>
+    ${todas.slice(0,200).map(v=>{ const [t,c]=etapaCom(v); return `<tr><td>${fmtDT(v.criadoEm)}</td><td>${esc(v.clienteNome||'—')}<br><span class="small muted">nº ${v.numero||'—'}</span></td><td>${esc(v.comercial?.oferta?`${v.comercial.oferta.marca||''} ${v.comercial.oferta.modelo||''}`:apNome(v)||'—')}</td><td class="small">${esc(v.comercial?.origem==='SITE'?'Site':'WhatsApp')}</td><td>${badge(t,c)}</td><td class="right">${v.valor?brl(v.valor):'—'}</td></tr>`; }).join('')||'<tr><td colspan="6" class="muted">Nenhuma venda ainda. Comece pelo WhatsApp do CRM.</td></tr>'}</table></div>`;
+};
 
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>

@@ -2316,7 +2316,7 @@ async function handler9(req, res) {
   try {
     const b0 = req.body || {};
     if (b0.acao === "licSaldo" || b0.acao === "licComprar") {
-      const eu = await exigirEquipe(req, b0.acao === "licSaldo" ? void 0 : ["DONO", "GERENTE"]);
+      const eu = await exigirEquipe(req, b0.acao === "licSaldo" ? void 0 : ["DONO", "GERENTE", "FINANCEIRO"]);
       const lojaId = ["DONO", "FINANCEIRO", "SUPORTE"].includes(eu.role) ? String(b0.lojaId || "") : eu.lojaId;
       if (!lojaId) throw Object.assign(new Error("loja n\xE3o informada"), { status: 400 });
       if (b0.acao === "licSaldo") return res.status(200).json({ ok: true, ...await saldoLicencas(lojaId) });
