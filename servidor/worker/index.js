@@ -41,13 +41,15 @@ import assistenteDono from '../api/assistente-dono.js';
 import vendaAcoes from '../api/venda-acoes.js';
 import { ajudaArtigos } from '../api/crm-extra.js';
 import religar from '../api/religar.js';
+import conciliar, { guiaFeedback } from '../api/conciliar.js';
 
-const ROTAS = { religar, 'nexum-pay': nexumPay, 'datacon-metas': dataconMetas, 'datacon-suporte': dataconSuporte, comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
+const ROTAS = { religar, conciliar, 'guia-feedback': guiaFeedback, 'nexum-pay': nexumPay, 'datacon-metas': dataconMetas, 'datacon-suporte': dataconSuporte, comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
 
 function carregarEnv(env) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};
   for (const [k, v] of Object.entries(env || {})) if (typeof v === 'string') globalThis.process.env[k] = v;
+  globalThis.__ligacoes = env || {};   // Service Bindings (ex.: NEXUMPAY) para chamar workers da mesma conta
 }
 
 async function atender(request) {

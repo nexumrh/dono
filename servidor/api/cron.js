@@ -12,7 +12,7 @@ import { backupRotina } from './seguranca.js';
 import { instalacoesRotina } from './instalacao.js';
 import { negativacaoRotina } from './negativacao.js';
 import { cashbackRotina, aniversarioRotina, posVendaRotina } from './fidelidade.js';
-import { relatorioSemanal } from './relatorio-semanal.js';
+import { relatorioSemanal, relatorioTrava } from './relatorio-semanal.js';
 import { relatorioCrm } from './relatorio-crm.js';
 import { nota } from './motor.js';
 import { brevoLigado, enviarEmail, avisarCliente, enviarWhatsapp, enviarSms, MODELOS, moldura } from './_brevo.js';
@@ -51,7 +51,15 @@ async function vendasAtivas() { return (await db.collection('vendas').where('sta
 // cfg.regua = [{ dia: -3, canais: ['sms','email','app'], texto: '...' }]  dia < 0 = antes do vencimento, 0 = no dia, > 0 = dias de atraso
 const preencher = (t, dd) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => ({ nome: dd.params.NOME, valor: dd.params.VALOR, vencimento: dd.params.VENCIMENTO, dias: dd.params.DIAS, link: dd.params.LINK, loja: dd.params.LOJA }[k.toLowerCase()] ?? m));
 async function regua(cfg, vendas) {
-  const passos = (cfg.regua || []).filter((x) => x && Number.isFinite(+x.dia) && (x.canais || []).length);
+  // régua padrão já ligada enquanto o dono/financeiro não mexer (regua: [] = desligada de propósito)
+  const REGUA_PADRAO = [
+    { dia: -3, canais: ['app', 'email'], texto: '{loja}: {nome}, sua parcela de {valor} vence em {vencimento}. Pagando antes você ganha desconto: {link}' },
+    { dia: 0, canais: ['app', 'sms'], texto: '{loja}: {nome}, sua parcela de {valor} vence HOJE. Pague pelo PIX no app ou em {link}' },
+    { dia: 1, canais: ['app', 'sms'], texto: '{loja}: {nome}, sua parcela venceu ontem. Valor hoje {valor}. Pague agora e evite o bloqueio: {link}' },
+    { dia: 5, canais: ['app', 'sms', 'email'], texto: '{loja}: {nome}, sua parcela está atrasada há {dias} dias ({valor}). O aparelho será limitado em breve. Pague em {link}' },
+    { dia: 10, canais: ['app', 'whatsapp', 'email'], texto: '{loja}: {nome}, parcela atrasada há {dias} dias ({valor}). Para evitar o bloqueio total, pague em {link} ou fale com a loja.' },
+  ];
+  const passos = (Array.isArray(cfg.regua) ? cfg.regua : REGUA_PADRAO).filter((x) => x && Number.isFinite(+x.dia) && (x.canais || []).length);
   const max = Number(process.env.ROTINA_MAX) || 1000; let enviados = 0, falhas = 0, restantes = 0;
   const promessas = {}; try { (await db.collection('crmPromessas').where('status', '==', 'PENDENTE').get()).docs.forEach((d) => { const p = d.data(); if (p.vendaId && p.data) promessas[p.vendaId] = p.data > (promessas[p.vendaId] || '') ? p.data : promessas[p.vendaId]; }); } catch (e) { }
   for (const v of vendas) {
@@ -145,7 +153,7 @@ export async function preAprovados(cfg) {
 }
 
 async function lembretes(cfg, vendas) {
-  if (Array.isArray(cfg.regua) && cfg.regua.length) return regua(cfg, vendas);
+  if (!Array.isArray(cfg.regua) || cfg.regua.length) return regua(cfg, vendas);
   const canal = cfg.brevoCanal || 'nenhum';
   if (!brevoLigado() || canal === 'nenhum' || cfg.brevoLembretes !== 'sim') return { lembretes: 'desligado' };
   const antes = Number(cfg.lembreteDiasAntes ?? 2), atrasos = String(cfg.lembreteDiasAtraso || '1,3,7').split(',').map(Number).filter((x) => x > 0);
@@ -348,6 +356,7 @@ export async function rotinas(qual) {
   try { await filaRotina(vendas); } catch (e) { console.error('fila', e.message); }
   let aniv = {}; try { aniv = await aniversarioRotina(cfg); } catch (e) { console.error('aniversario', e.message); }
   try { Object.assign(aniv, await relatorioSemanal(cfg)); } catch (e) { console.error('relsemanal', e.message); }
+  try { Object.assign(aniv, await relatorioTrava(cfg)); } catch (e) { console.error('reltrava', e.message); }
   try { Object.assign(aniv, await relatorioCrm(cfg)); } catch (e) { console.error('relcrm', e.message); }
   try { Object.assign(aniv, await posVendaRotina(cfg)); } catch (e) { console.error('posvenda', e.message); }
   let cw = {}; try { cw = await cobrancaWa(cfg, vendas); } catch (e) { console.error('cobrancaWa', e.message); }

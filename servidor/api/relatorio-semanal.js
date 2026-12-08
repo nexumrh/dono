@@ -42,3 +42,29 @@ export async function relatorioSemanal(cfg, forcar = false) {
   await db.collection('notificacoes').doc('relsemanal-' + h).set({ tipo: 'REL_SEMANAL', para: 'DONO', em: Date.now(), enviados, lojas: Object.keys(lojas).length, lida: true });
   return { relatorioSemanal: enviados };
 }
+
+// ---- Saúde da trava (toda segunda, para o dono): aparelhos sem proteção contra reset, sem sinal, com IMEI trocado e possível formatação ----
+export async function relatorioTrava(cfg, forcar = false) {
+  const h = hoje();
+  if (!forcar && new Date(h + 'T12:00:00Z').getUTCDay() !== 1) return { relTrava: 'não é segunda' };
+  const marca = db.collection('notificacoes').doc('reltrava-' + h);
+  if (!forcar && (await marca.get()).exists) return { relTrava: 'já enviado hoje' };
+  const aps = (await db.collection('aparelhos').where('status', '==', 'ATIVO').get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.quitado && !a.semTrava);
+  const ck = (a) => a.checkin || {}, agora = Date.now(), n = (a) => `nº ${a.vendaNumero || '—'} · ${a.clienteNome || ''} · ${a.lojaNome || ''}`;
+  const grupos = [
+    ['Vulneráveis a reset (FRP desligado)', aps.filter((a) => ck(a).deviceOwner && ck(a).frpOk === false)],
+    ['Instalados por link (sem proteção contra formatação)', aps.filter((a) => ck(a).em && ck(a).deviceOwner === false)],
+    ['Possível formatação (desligou e não voltou)', aps.filter((a) => ck(a).desligadoEm && ck(a).desligadoEm >= (ck(a).em || 0) - 6e4 && agora - ck(a).desligadoEm > 864e5)],
+    ['IMEI não confere com o contrato', aps.filter((a) => ck(a).imeiConfere === false)],
+    ['Sem sinal há mais de 5 dias', aps.filter((a) => ck(a).em && agora - ck(a).em > 5 * 864e5)],
+    ['Nunca deram sinal', aps.filter((a) => !ck(a).em && (a.criadoEm || 0) < agora - 864e5)],
+  ];
+  const tot = grupos.reduce((s, [, l]) => s + l.length, 0);
+  const texto = `Saúde da trava em ${aps.length} aparelho(s) ativo(s): ${tot ? tot + ' ponto(s) de atenção' : 'tudo em ordem'}.\n\n`
+    + grupos.map(([t, l]) => `${t}: ${l.length}${l.length ? '\n' + l.slice(0, 15).map((a) => '  • ' + n(a)).join('\n') + (l.length > 15 ? `\n  … e mais ${l.length - 15}` : '') : ''}`).join('\n\n')
+    + `\n\nVeja tudo no Painel do SOLUTION e em Relatório de aparelhos.\n${cfg.empresa || 'NexumCell'}`;
+  let email = 'sem e-mail';
+  if (brevoLigado() && process.env.DONO_EMAIL) { try { await enviarEmail({ para: process.env.DONO_EMAIL, assunto: `Saúde da trava: ${tot} ponto(s) de atenção`, titulo: 'Saúde da trava da semana', texto }); email = 'ok'; } catch (e) { email = e.message; } }
+  await marca.set({ tipo: 'REL_TRAVA', para: 'DONO', em: agora, lida: false, titulo: `Saúde da trava: ${tot} ponto(s) de atenção`, texto: texto.slice(0, 3000), numeros: Object.fromEntries(grupos.map(([t, l]) => [t, l.length])) });
+  return { relTrava: tot, email };
+}
