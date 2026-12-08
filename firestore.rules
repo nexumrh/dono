@@ -38,6 +38,8 @@ service cloud.firestore {
 
     // ---------- Verificação em duas etapas: só o servidor lê e grava ----------
     match /mfa/{uid} { allow read, write: if false; }
+    // códigos de confirmação do telefone/e-mail do cliente (servidor api/contato-codigo)
+    match /codigosContato/{id} { allow read, write: if false; }
 
     // ---------- Configuração ----------
     match /config/{id} {
