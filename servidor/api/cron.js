@@ -4,6 +4,7 @@
 //   noite (19h de Brasília): resumo do dia para o dono (notificação no portal + e-mail + WhatsApp/SMS)
 // Cloudflare: roda sozinho pelos "Cron Triggers" do wrangler.toml.
 // Vercel: vercel.json chama GET /api/cron?r=manha e ?r=noite com o cabeçalho Authorization: Bearer CRON_SECRET.
+import { propostasRotina } from './comercial.js';
 import { emprestimoRotina } from './emprestimo.js';
 import { db, asaas, hoje, r2, encargos, config, asaasLigadoSrv, pushNotificacao } from './_base.js';
 import { saasRotina } from './saas.js';
@@ -354,6 +355,7 @@ export async function rotinas(qual) {
   const vendas = await vendasAtivas();
   try { await autoAprovarEquipe(); } catch (e) { console.error('equipe', e.message); }
   try { await filaRotina(vendas); } catch (e) { console.error('fila', e.message); }
+  try { const pr = await propostasRotina(); if (pr.lembretes || pr.canceladas || pr.entradas) console.log('propostas', JSON.stringify(pr)); } catch (e) { console.error('propostas', e.message); }
   let aniv = {}; try { aniv = await aniversarioRotina(cfg); } catch (e) { console.error('aniversario', e.message); }
   try { Object.assign(aniv, await relatorioSemanal(cfg)); } catch (e) { console.error('relsemanal', e.message); }
   try { Object.assign(aniv, await relatorioTrava(cfg)); } catch (e) { console.error('reltrava', e.message); }
