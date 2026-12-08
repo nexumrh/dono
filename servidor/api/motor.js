@@ -3,6 +3,8 @@
 // Resultado: APROVA sozinho, REPROVA sozinho ou deixa para a análise manual (com o parecer e os alertas).
 // Regras em config/sistema.motor (o Dono edita no painel). Modo "sugerir" só grava a recomendação.
 import { db, cors, exigirEquipe, hoje, config, asaas, asaasLigadoSrv } from './_base.js';
+import { contatoConfirmado } from './contato-codigo.js';
+import { brevoLigado } from './_brevo.js';
 
 export const MOTOR_PADRAO = {
   modo: 'sugerir',            // desligado | sugerir | automatico
@@ -21,13 +23,32 @@ export const MOTOR_PADRAO = {
   comprPrazoRef: 10,          // prazo de referência (parcelas) para calcular o comprometimento
   entOuroPct: 20, entPrataPct: 20, entBronzePct: 35, entRiscoPct: 50, // entrada mínima sugerida por faixa de risco
   limiteAprovMin: 1700, limiteAprovMax: 4000, // faixa do limite pré-aprovado quando o sistema aprova
+  // ---- padrão de mercado (CrediSmart/PayJoy) ----
+  diasNovaAnalise: 60,        // reprovado só pode pedir de novo depois de N dias (0 = sem espera)
+  docMaxAnos: 10,             // documento com mais de N anos de emissão não é aceito (0 = sem limite)
+  rgExigeCpf: true,           // RG precisa ter o CPF impresso
+  exigirTelConfirmado: true,  // WhatsApp do cliente confirmado por código na venda
+  exigirEmailConfirmado: true,// e-mail do cliente confirmado por código na venda
+  faixasLigado: true,         // pontuação MA/AL/ME/BA/MB define entrada mínima, limite e parcelas
+  faixas: { MA: { min: 800, entradaPct: 20, limite: 2500, parcelas: 12 }, AL: { min: 680, entradaPct: 25, limite: 2000, parcelas: 12 },
+            ME: { min: 560, entradaPct: 30, limite: 1700, parcelas: 10 }, BA: { min: 440, entradaPct: 35, limite: 1400, parcelas: 8 },
+            MB: { min: 0, entradaPct: 40, limite: 1000, parcelas: 6 } },
 };
+export const FAIXAS_NOMES = { MA: 'Muito alto', AL: 'Alto', ME: 'Médio', BA: 'Baixo', MB: 'Muito baixo' };
+// sigla da pontuação (como a CrediSmart): MA, AL, ME, BA, MB
+export function siglaPontuacao(R, score, atraso) {
+  const F = { ...MOTOR_PADRAO.faixas, ...(R.faixas || {}) };
+  if (atraso) return 'MB';
+  for (const k of ['MA', 'AL', 'ME', 'BA']) if (score >= (Number(F[k]?.min) || 0)) return k;
+  return 'MB';
+}
 // entrada mínima sugerida pela faixa de risco
 function entradaDaFaixa(R, faixa) {
   const m = { Ouro: R.entOuroPct, Prata: R.entPrataPct, Bronze: R.entBronzePct, Risco: R.entRiscoPct };
   return Math.max(0, Math.min(90, Number(m[faixa]) || 0));
 }
 const r2 = (x) => Math.round(x * 100) / 100;
+const brl0 = (x) => 'R$ ' + Math.round(Number(x) || 0).toLocaleString('pt-BR');
 const dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 const sem = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
@@ -98,6 +119,20 @@ export async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
   else if (idade > R.idadeMax) reprova.push(`idade ${idade} acima de ${R.idadeMax}`);
   if (!(c.renda >= R.rendaMin)) reprova.push(`renda abaixo do mínimo (R$ ${R.rendaMin})`);
   if (R.cidades) { const lista = R.cidades.split(',').map(sem).filter(Boolean); if (lista.length && !lista.includes(sem(c.cidade))) manual.push(`cidade fora da área (${c.cidade || '—'})`); }
+  // ---- nova análise só depois de N dias da última reprovação ----
+  const espera = Number(R.diasNovaAnalise) || 0; let esperaAte = '';
+  if (espera > 0) {
+    const ult = hist.filter((x) => x.status === 'REPROVADA').map((x) => x.analise?.em || x.criadoEm || 0).sort((a, b) => b - a)[0];
+    if (ult && Date.now() - ult < espera * 864e5) { const ate = new Date(ult + espera * 864e5).toISOString().slice(0, 10); esperaAte = ate; reprova.push(`reprovado há menos de ${espera} dias: nova análise só a partir de ${ate.split('-').reverse().join('/')}`); }
+  }
+  // ---- documento: até N anos de emissão; RG com CPF impresso ----
+  const maxAnos = Number(R.docMaxAnos) || 0;
+  if (maxAnos > 0 && c.docEmissao && !vf.docDigital) { const anos = (Date.now() - new Date(c.docEmissao + 'T12:00:00')) / 31557600000; if (anos > maxAnos) manual.push(`documento emitido há ${Math.floor(anos)} anos (aceito até ${maxAnos})`); }
+  if (R.rgExigeCpf && c.docTipo === 'RG' && vf.rgSemCpf) manual.push('RG sem o CPF impresso');
+  // ---- telefone e e-mail confirmados por código na venda ----
+  const tel1 = (c.telefones || [])[0];
+  if (R.exigirTelConfirmado && v.canal !== 'COMERCIAL' && !(await contatoConfirmado('whats', tel1).catch(() => false))) manual.push('WhatsApp do cliente não confirmado por código');
+  if (R.exigirEmailConfirmado && brevoLigado() && v.canal !== 'COMERCIAL' && !(c.email && (await contatoConfirmado('email', c.email).catch(() => false)))) manual.push('e-mail do cliente não confirmado por código');
   if (R.exigirDocOriginal && vf.documentoOriginal === false) manual.push('documento parece cópia ou foto de tela');
   if (R.exigirRosto && vf.face?.mesma_pessoa && vf.face.mesma_pessoa !== 'sim') manual.push(`rosto x documento: ${vf.face.mesma_pessoa}`);
   if (!R.aceitarEditados && (vf.editados || []).length) manual.push('dados do documento editados à mão: ' + vf.editados.join(', '));
@@ -159,17 +194,31 @@ export async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
     }
   }
   // ---- entrada mínima sugerida pela faixa de risco ----
-  const entradaMin = entradaDaFaixa(R, N.faixa);
+  let entradaMin = entradaDaFaixa(R, N.faixa);
+  // ---- pontuação MA/AL/ME/BA/MB: entrada mínima, teto do limite e máximo de parcelas ----
+  const sigla = siglaPontuacao(R, N.score, N.atrasoAberto), FX = { ...MOTOR_PADRAO.faixas, ...(R.faixas || {}) }[sigla] || {};
+  let parcelasMax = 0;
+  if (R.faixasLigado) {
+    entradaMin = Math.max(0, Math.min(90, Number(FX.entradaPct) || entradaMin));
+    if (Number(FX.limite) > 0 && limite > Number(FX.limite)) limite = Math.floor(Number(FX.limite) / 50) * 50;
+    parcelasMax = Number(FX.parcelas) || 0;
+    ok.push(`pontuação ${sigla} (${FAIXAS_NOMES[sigla]}): entrada mínima ${entradaMin}%, até ${brl0(FX.limite)} e ${parcelasMax || '—'} parcelas`);
+  }
   const resultado = reprova.length ? 'REPROVAR' : manual.length ? 'MANUAL' : 'APROVAR';
   // aprovado pelo sistema: o limite pré-aprovado fica entre R$ 1.700 e R$ 4.000 (editável nas regras do motor)
   if (resultado === 'APROVAR') limite = Math.round(Math.min(Number(R.limiteAprovMax) || 4000, Math.max(Number(R.limiteAprovMin) || 1700, limite || 0)) / 50) * 50;
-  const parecer = { resultado, modo: R.modo, score: N.score, faixa: N.faixa, limite, entradaMin, parcelaMax, comprometimentoMax: comprMax, reprova, manual, ok: [...ok, ...N.motivos], alertas, em: Date.now() };
+  if (resultado === 'APROVAR' && R.faixasLigado && Number(FX.limite) > 0) limite = Math.min(limite, Math.floor(Number(FX.limite) / 50) * 50);
+  const parecer = { resultado, modo: R.modo, score: N.score, faixa: N.faixa, sigla, parcelasMax, limite, entradaMin, parcelaMax, comprometimentoMax: comprMax, reprova, manual, ok: [...ok, ...N.motivos], alertas, em: Date.now() };
   const upd = { motor: parecer, ...(alertas.length ? { alertasFraude: alertas } : {}), ...(serasa ? { serasa } : {}) };
+  if (esperaAte && R.modo !== 'desligado' && R.modo !== 'automatico') {   // espera de reanálise vale em qualquer modo
+    Object.assign(upd, { status: 'REPROVADA', analise: { resultado: 'REPROVADA', por: 'motor', porNome: 'Motor de crédito', em: Date.now(), score: N.score, sigla, limite: 0, novaAnaliseEm: esperaAte, automatico: true,
+      obs: `Cliente reprovado há menos de ${espera} dias. Nova solicitação a partir de ${esperaAte.split('-').reverse().join('/')}.`, checklist: { cpf: true, bio: true, doc: true } } });
+  }
   if (R.modo === 'automatico' && resultado !== 'MANUAL') {
     const status = resultado === 'APROVAR' ? 'APROVADA' : 'REPROVADA';
     const entBase = Number((cfg.entradaPct)) || 30;
     const contra = (status === 'APROVADA' && entradaMin > entBase) ? { entradaPct: entradaMin, limite: limite || null } : null;
-    Object.assign(upd, { status, analise: { resultado: status, por: 'motor', porNome: 'Motor de crédito', em: Date.now(), score: N.score, limite: status === 'APROVADA' ? limite : 0,
+    Object.assign(upd, { status, analise: { resultado: status, por: 'motor', porNome: 'Motor de crédito', em: Date.now(), score: N.score, sigla, parcelasMax: status === 'APROVADA' ? parcelasMax : 0, entradaMinPct: status === 'APROVADA' ? entradaMin : 0, novaAnaliseEm: esperaAte || null, limite: status === 'APROVADA' ? limite : 0,
       obs: status === 'APROVADA' ? ('Aprovado automaticamente pelas regras de crédito.' + (contra ? ` Entrada mínima ${entradaMin}% pela faixa ${N.faixa}.` : '')) : 'Reprovado pelas regras: ' + reprova.join('; '), checklist: { cpf: true, bio: true, doc: true }, automatico: true, ...(contra ? { contraproposta: contra } : {}) } });
   }
   // 2º celular liberado pela NexumCell (Análise de crédito → Propostas já analisadas): aprova sozinho, em qualquer modo do motor,

@@ -732,7 +732,7 @@ function rodapeCompliance(){ const c=S.cfg;
 const quinzenalAtivo = () => S.cfg.quinzenalAtivo==='sim';
 const jurosQDo = x => (x&&x.jurosQuinzenal!=null&&x.jurosQuinzenal!=='')?Number(x.jurosQuinzenal):(Number(S.cfg.jurosQuinzenalPct)||35);
 const jurosFreq = (x,freq) => freq==='QUINZENAL' ? jurosQDo(x) : jurosDo(x);
-const opsFreq = freq => String(freq==='QUINZENAL'?(S.cfg.parcelasOpcoesQuinzenal||'8,12,16,20,24'):(S.cfg.parcelasOpcoes||'6,10,12')).split(',').map(x=>+String(x).trim()).filter(Boolean);
+const opsFreq = freq => { const l=String(freq==='QUINZENAL'?(S.cfg.parcelasOpcoesQuinzenal||'8,12,16,20,24'):(S.cfg.parcelasOpcoes||'6,10,12')).split(',').map(x=>+String(x).trim()).filter(Boolean), mx=+S.w?._parcMax||0; if(!mx) return l; const f=l.filter(n=>(freq==='QUINZENAL'?n/2:n)<=mx); return f.length?f:[l[0]]; };
 const vencDe = (primeiro,i,freq) => freq==='QUINZENAL' ? addDays(primeiro,15*i) : addMonths(primeiro,i);
 function pmt(pv,i,n){ if(n<=0) return 0; if(!i) return pv/n; return pv*i/(1-Math.pow(1+i,-n)); }
 const badge = (t,c) => `<span class="badge b-${c}">${esc(t)}</span>`;
@@ -764,6 +764,7 @@ function avaliar(ap, now=Date.now()){
   const ab=(ap.parcelas||[]).filter(p=>!p.pago).map(p=>diasEntre(p.venc,h)).filter(d=>d>0), maior=ab.length?Math.max(...ab):0;
   if(maior>=et.total) return {travar:true, nivel:3, motivo:`${ab.length} parcela(s) em atraso (${maior} dias)`};
   if(ap.acaoTrocaChip==='travar'&&ap.checkin?.chip?.trocado&&ap.chipAceito!==ap.checkin.chip.id) return {travar:true, motivo:'Chip trocado — confira e libere'};
+  if(ap.acaoTrocaChip==='travar'&&ap.checkin?.chip?.removido) return {travar:true, motivo:'Chip retirado do aparelho'};
   if(maior>=et.parcial) return {travar:false, nivel:2, motivo:`Funções limitadas — ${maior} dias de atraso`};
   if(maior>=et.aviso) return {travar:false, nivel:1, motivo:`Aviso de atraso — ${maior} dia(s)`};
   // aparelho sem falar com o sistema: o app reage sozinho (aviso → limitado → bloqueio no prazo máximo)
@@ -780,7 +781,7 @@ function etapasDe(ap){
 function camposEtapas(cfg){ const t=Math.max(1,+cfg.etapaTotalDias||7), pa=Math.min(t,Math.max(1,+cfg.etapaParcialDias||3));
   return {promessaMaxDias:cfg.promessaApp==='nao'?0:Math.min(10,Math.max(1,+cfg.promessaMaxDias||5)),etapaAvisoDias:1,etapaParcialDias:pa,etapaTotalDias:t,toleranciaDias:t-1,confiancaMensal:cfg.confiancaMensal==='nao'?'nao':'sim',appsParcial:String(cfg.appsParcial||''),pontosPorParcela:+cfg.pontosPorParcela||0,pontosValor:+cfg.pontosValor||0,
     bloquearAviao:cfg.bloquearAviao==='nao'?'nao':'sim',bloquearVpn:cfg.bloquearVpn==='nao'?'nao':'sim',bloquearFontes:cfg.bloquearFontes==='nao'?'nao':'sim',bloquearUsb:cfg.bloquearUsb==='nao'?'nao':'sim',
-    acaoTrocaChip:cfg.acaoTrocaChip==='travar'?'travar':'avisar',codigoHoras:Math.min(240,Math.max(1,+cfg.codigoHoras||48)),
+    acaoTrocaChip:cfg.acaoTrocaChip==='travar'?'travar':'avisar',horasSemChip:Math.min(168,Math.max(1,+cfg.horasSemChip||6)),codigoHoras:Math.min(240,Math.max(1,+cfg.codigoHoras||48)),
     frpContas:String(cfg.frpContas||'').trim(),knoxChave:String(cfg.knoxChave||'').trim(),
     fcm:{appId:String(cfg.fcmAppId||'').trim(),senderId:String((typeof FIREBASE_CONFIG!=='undefined'&&FIREBASE_CONFIG?.messagingSenderId)||'')}}; }
 function apSituacao(ap){
@@ -1681,6 +1682,14 @@ async function enviarAnalise(btn){
   }catch(e){ console.error(e); toast('Erro ao enviar: '+e.message,'err'); btn.disabled=false; }
 }
 
+/* ---- pontuação de crédito (MA/AL/ME/BA/MB) mostrada na aprovação ---- */
+function pontuacaoHtml(v){ const R={...MOTOR_PADRAO,...(S.cfg.motor||{})}, sg=v.analise?.sigla||v.motor?.sigla; if(!R.faixasLigado||!sg) return '';
+  const F={...MOTOR_PADRAO.faixas,...(R.faixas||{})}[sg]||{}, nome={MA:'Muito alto',AL:'Alto',ME:'Médio',BA:'Baixo',MB:'Muito baixo'}[sg], cor={MA:'#0E8A5F',AL:'#16A34A',ME:'#1A5CFF',BA:'#D97706',MB:'#DC2626'}[sg];
+  const ent=v.analise?.entradaMinPct||v.motor?.entradaMin||F.entradaPct, parc=v.analise?.parcelasMax||v.motor?.parcelasMax||F.parcelas;
+  return `<div style="display:flex;gap:14px;align-items:center;justify-content:center;margin:6px auto 14px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;max-width:460px;background:#fff">
+    <div style="width:54px;height:54px;border-radius:12px;background:${cor};color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px;letter-spacing:.04em">${sg}</div>
+    <div style="text-align:left"><div class="small muted">Pontuação do cliente</div><b>${nome}</b><div class="small">Entrada mínima <b>${ent}%</b> · até <b>${parc}</b> parcelas mensais</div></div></div>`; }
+
 /* ---- 4. Análise ao vivo ---- */
 let unwatch=null;
 async function passoAnalise(){
@@ -1695,6 +1704,7 @@ async function passoAnalise(){
       $('#wz').innerHTML=`<div class="card resultado ok"><div class="res-ic">${svg('<path d="M20 6 9 17l-5-5"/>')}</div>
         <h2 style="justify-content:center;font-size:26px">Parabéns, você foi aprovado!</h2>
         <p class="muted">Crédito aprovado para <b>${esc(v.clienteNome)}</b>${v.analise?.limite?` · valor financiado de até <b>${brl(v.analise.limite)}</b>`:''}.</p>
+        ${pontuacaoHtml(v)}
         ${v.analise?.contraproposta?`<div class="warn" style="text-align:left"><b>Aprovado com contraproposta.</b> Condições para este cliente: entrada mínima de <b>${v.analise.contraproposta.entradaPct}%</b>${v.analise.contraproposta.limite?` e valor financiado de até <b>${brl(v.analise.contraproposta.limite)}</b>`:''}. Explique ao cliente: com essa entrada a compra sai aprovada.
           <div class="row mt"><button class="btn sm green" data-act="contraWa" data-id="${v.id}">Enviar a contraproposta pelo WhatsApp</button></div></div>`:''}
         <button class="btn gold lg" data-act="irPasso" data-n="5">${svg(IC.aparelhos)}Vamos escolher o aparelho</button></div>`;
@@ -1702,6 +1712,7 @@ async function passoAnalise(){
       unwatch&&unwatch(); unwatch=null;
       $('#wz').innerHTML=`<div class="card resultado bad"><div class="res-ic">${svg('<path d="M18 6 6 18M6 6l12 12"/>')}</div>
         <h2 style="justify-content:center;font-size:24px">Este cliente é inelegível para uma proposta de crédito no momento.</h2>
+        ${v.analise?.novaAnaliseEm||(+({...MOTOR_PADRAO,...(S.cfg.motor||{})}).diasNovaAnalise>0)?`<p class="muted">Uma nova solicitação para este CPF só pode ser feita a partir de <b>${fmtD(v.analise?.novaAnaliseEm||addDays(hoje(),+({...MOTOR_PADRAO,...(S.cfg.motor||{})}).diasNovaAnalise))}</b>.</p>`:''}
         <p class="muted">Proposta nº ${v.numero} · ${esc(v.clienteNome)}</p>
         <button class="btn lg" data-act="novaProposta">Voltar ao início</button></div>`;
     } else if(v.status==='REMOTA'){
@@ -1747,7 +1758,7 @@ async function passoAparelho(){
       ${(()=>{ const pe=item.semTrava?(Number(S.cfg.entradaSemTravaPct)||50):pct; return `<label>Entrada total (mín. ${pe}%)<input id="nEntrada" type="number" step="0.01" min="${r2(item.preco*pe/100)}" value="${w.sel.entrada||r2(item.preco*pe/100)}"></label>`; })()}
       ${quinzenalAtivo()&&!item.semTrava?`<label>Pagamento<select id="nFreq"><option value="MENSAL" ${freq==='MENSAL'?'selected':''}>Mensal</option><option value="QUINZENAL" ${freq==='QUINZENAL'?'selected':''}>Quinzenal (a cada 15 dias)</option></select></label>`:''}
       <label>Parcelas<select id="nParc">${ops.map(n=>`<option value="${n}" ${n===(w.sel.n||(ops.includes(12)?12:ops[ops.length-1]))?'selected':''}>${n}x${freq==='QUINZENAL'?' quinzenais':''}</option>`).join('')}</select></label>
-      ${freq!=='QUINZENAL'?`<label>Dia do pagamento (salário do cliente)<select id="nDiaVenc"><option value="">Escolher…</option>${[1,5,10,15,20,25,28].map(d=>`<option value="${d}" ${+w.sel.diaVenc===d?'selected':''}>Todo dia ${d}</option>`).join('')}</select></label>`:''}
+      ${freq!=='QUINZENAL'?`<label>Dia do pagamento (salário do cliente)<select id="nDiaVenc"><option value="">Escolher…</option>${Array.from({length:28},(_,i)=>i+1).map(d=>`<option value="${d}" ${+w.sel.diaVenc===d?'selected':''}>Todo dia ${d}</option>`).join('')}</select></label>`:''}
       <label>1º vencimento<input id="nVenc" type="date" min="${addDays(hoje(),1)}" max="${addDays(hoje(),+S.cfg.vencMaxDias||45)}" value="${w.sel.venc||(freq==='QUINZENAL'?addDays(hoje(),15):addMonths(hoje(),1))}"></label>
       <label>Cor<input id="nCor" value="${esc(w.sel.cor||'')}"></label>
     </div>
@@ -6371,7 +6382,7 @@ async function apCodigo(id){
   const sn=[['sim','Bloquear'],['nao','Permitir']];
   const html=`<div class="card mt"><h2>Proteções da trava</h2><p class="small muted" style="margin-top:-6px">Valem para os aparelhos com o app da trava 1.2 ou mais novo (ele se atualiza sozinho). Depois de mudar, salve e toque em “Aplicar as regras atuais em todos os aparelhos”.</p>
     <div class="grid g4">${sel('bloquearAviao','Modo avião',sn,'sim')}${sel('bloquearVpn','VPN',sn,'sim')}${sel('bloquearFontes','Instalar apps fora da Play Store',sn,'sim')}${sel('bloquearUsb','Passar arquivos pelo cabo USB',sn,'sim')}
-      ${sel('acaoTrocaChip','Quando trocarem o chip',[['avisar','Só avisar o painel'],['travar','Travar até a loja conferir']],'avisar')}
+      ${sel('acaoTrocaChip','Quando trocarem ou tirarem o chip',[['avisar','Só avisar o painel'],['travar','Travar até a loja conferir']],'avisar')}${f('horasSemChip','Sem chip por (horas) conta como retirada','number','min="1" max="168"')}
       ${f('codigoHoras','Código sem internet libera por (horas)','number','min="1" max="240"')}${f('alertaSemSinalDias','Alerta de aparelho sem sinal após (dias)','number','min="1" max="60"')}</div>
     <h3 class="mt">Aviso instantâneo (travar e liberar na hora)</h3>
     <div class="grid g2">${f('fcmAppId','ID do app Android no Firebase (1:…:android:…)')}</div>
@@ -6866,7 +6877,7 @@ Object.assign(ACT,{ abrirAtendimento:d=>abrirAtendimento(d.id), atResponder:d=>a
 { const _om=openModal; openModal=function(...x){ const mb=$('#mbody'); if(mb) delete mb.dataset.at; return _om(...x); }; }
 
 /* ======================= MOTOR DE CRÉDITO (regras do Dono) E FRAUDE ENTRE LOJAS ======================= */
-const MOTOR_PADRAO={modo:'sugerir',idadeMin:18,idadeMax:75,rendaMin:1000,fatorRendaNovo:1,limiteMaxNovo:2500,scoreAprovar:600,scoreReprovar:300,exigirDocOriginal:true,exigirRosto:true,aceitarEditados:false,maxContratosAtivos:2,cidades:'',fraudeDias:7,fraudeReprova:false,serasaAuto:false,comprometimentoMax:30,comprPrazoRef:10,entOuroPct:20,entPrataPct:20,entBronzePct:35,entRiscoPct:50};
+const MOTOR_PADRAO={diasNovaAnalise:60,docMaxAnos:10,rgExigeCpf:true,exigirTelConfirmado:true,exigirEmailConfirmado:true,faixasLigado:true,faixas:{MA:{min:800,entradaPct:20,limite:2500,parcelas:12},AL:{min:680,entradaPct:25,limite:2000,parcelas:12},ME:{min:560,entradaPct:30,limite:1700,parcelas:10},BA:{min:440,entradaPct:35,limite:1400,parcelas:8},MB:{min:0,entradaPct:40,limite:1000,parcelas:6}},modo:'sugerir',idadeMin:18,idadeMax:75,rendaMin:1000,fatorRendaNovo:1,limiteMaxNovo:2500,scoreAprovar:600,scoreReprovar:300,exigirDocOriginal:true,exigirRosto:true,aceitarEditados:false,maxContratosAtivos:2,cidades:'',fraudeDias:7,fraudeReprova:false,serasaAuto:false,comprometimentoMax:30,comprPrazoRef:10,entOuroPct:20,entPrataPct:20,entBronzePct:35,entRiscoPct:50};
 function blocoMotor(v){
   const m=v.motor; if(!m) return '';
   const cor={APROVAR:'green',REPROVAR:'red',MANUAL:'amber'}[m.resultado], tit={APROVAR:'Motor de crédito: APROVAR',REPROVAR:'Motor de crédito: REPROVAR',MANUAL:'Motor de crédito: precisa da sua análise'}[m.resultado];
@@ -6915,10 +6926,24 @@ async function regrasCredito(){
     <div class="grid g2">${n('comprometimentoMax','Parcela não passa de (% da renda)')}${n('comprPrazoRef','Prazo de referência (parcelas)')}</div>
     <p class="small muted">A entrada mínima sugerida sobe conforme o risco do cliente (entra sozinha na contraproposta):</p>
     <div class="grid g4">${n('entOuroPct','Entrada Ouro (%)')}${n('entPrataPct','Entrada Prata (%)')}${n('entBronzePct','Entrada Bronze (%)')}${n('entRiscoPct','Entrada Risco (%)')}</div>
+    <h3 class="mt">Pontuação de crédito (MA · AL · ME · BA · MB)</h3>
+    <p class="small muted">Como nas financeiras de celular: a nota da proposta vira uma sigla, e a sigla define a entrada mínima, o teto do valor financiado e o máximo de parcelas. O vendedor vê a sigla na tela de aprovação.</p>
+    ${sn('faixasLigado','Usar a pontuação para definir entrada, limite e parcelas')}
+    <div class="tablewrap mt"><table><tr><th>Sigla</th><th>Nota a partir de</th><th>Entrada mínima (%)</th><th>Financiado até (R$)</th><th>Máx. de parcelas (mensais)</th></tr>
+      ${['MA','AL','ME','BA','MB'].map(k=>{ const F={...MOTOR_PADRAO.faixas,...(R.faixas||{})}[k]||{}; return `<tr><td><b>${k}</b> <span class="small muted">${({MA:'Muito alto',AL:'Alto',ME:'Médio',BA:'Baixo',MB:'Muito baixo'})[k]}</span></td>
+        <td><input type="number" id="fx_${k}_min" value="${F.min}" ${k==='MB'?'disabled':''} style="max-width:110px"></td><td><input type="number" id="fx_${k}_entradaPct" value="${F.entradaPct}" style="max-width:110px"></td>
+        <td><input type="number" id="fx_${k}_limite" value="${F.limite}" style="max-width:130px"></td><td><input type="number" id="fx_${k}_parcelas" value="${F.parcelas}" style="max-width:110px"></td></tr>`; }).join('')}</table></div>
+    <h3 class="mt">Padrão de mercado (antifraude)</h3>
+    <div class="grid g3">${n('diasNovaAnalise','Reprovado só pede de novo depois de (dias)')}${n('docMaxAnos','Documento aceito até (anos de emissão)')}${sn('rgExigeCpf','RG precisa ter o CPF impresso')}${sn('exigirTelConfirmado','WhatsApp do cliente confirmado por código')}${sn('exigirEmailConfirmado','E-mail do cliente confirmado por código')}</div>
+    <p class="small muted">0 = desligado. Sem a confirmação por código, a proposta vai para a sua análise.</p>
     <div class="row mt" style="justify-content:flex-end"><button class="btn gold" id="mtOk">Salvar regras</button></div>`,true);
   $('#mtOk').onclick=async()=>{ const g=k=>$('#mt_'+k).value, m={modo:g('modo'),cidades:g('cidades').trim()};
     ['idadeMin','idadeMax','rendaMin','scoreReprovar','scoreAprovar','fatorRendaNovo','limiteMaxNovo','maxContratosAtivos','fraudeDias','comprometimentoMax','comprPrazoRef','entOuroPct','entPrataPct','entBronzePct','entRiscoPct'].forEach(k=>m[k]=+g(k)||0);
     ['exigirDocOriginal','exigirRosto','aceitarEditados','fraudeReprova','serasaAuto'].forEach(k=>m[k]=!!g(k));
+    if($('#fx_MA_min')){ ['faixasLigado','rgExigeCpf','exigirTelConfirmado','exigirEmailConfirmado'].forEach(k=>m[k]=!!g(k));
+      ['diasNovaAnalise','docMaxAnos'].forEach(k=>m[k]=Math.max(0,+g(k)||0));
+      m.faixas={}; ['MA','AL','ME','BA','MB'].forEach(k=>{ m.faixas[k]={}; ['min','entradaPct','limite','parcelas'].forEach(c=>m.faixas[k][c]=Math.max(0,+$(`#fx_${k}_${c}`).value||0)); }); m.faixas.MB.min=0; }
+    else ['faixasLigado','rgExigeCpf','exigirTelConfirmado','exigirEmailConfirmado','diasNovaAnalise','docMaxAnos','faixas'].forEach(k=>{ if(S.cfg.motor?.[k]!==undefined) m[k]=S.cfg.motor[k]; });
     await DB.set('config','sistema',{motor:m}); S.cfg.motor=m; await log('Regras de crédito alteradas','config',m.modo); closeModal(); toast('Regras salvas','ok'); render(); };
 }
 Object.assign(ACT,{ regrasCredito:()=>regrasCredito() });
@@ -7731,7 +7756,8 @@ Object.assign(ACT,{ abrirCurso:d=>abrirCurso(d.id),
 /* ---------- negativação automática: exceção por contrato ---------- */
 Object.assign(ACT,{ naoNegativar:async d=>{ const v=await DB.get('vendas',d.id); const nv=!v.naoNegativar; await DB.set('vendas',d.id,{naoNegativar:nv}); await log(nv?'Contrato fora da negativação automática':'Negativação automática liberada',d.id,''); toast(nv?'Este contrato não será negativado automaticamente':'Negativação automática liberada','ok'); render(); } });
 /* ======================= VENDAS: CONTRAPROPOSTA, RETOMAR, PROPOSTA EM IMAGEM, MEU LINK, SUGESTÃO DE COMPRA, CASHBACK ======================= */
-function entradaMinPct(v){ const b0=Number(S.cfg.entradaPct)||30, c=v?v.analise?.contraproposta:S.w?._contra, rc=v?v.analise?.recompra:S.w?._recompra, base=(!c&&rc&&rc.entradaPct!=null)?Math.min(b0,+rc.entradaPct):b0; return Math.max(base,+(c?.entradaPct)||0); }
+function entradaDaPontuacao(v){ const R={...MOTOR_PADRAO,...(S.cfg.motor||{})}; if(!R.faixasLigado) return null; const x=v?.analise?.entradaMinPct||(v?.motor?.sigla?v.motor.entradaMin:0); return x>0?+x:null; }
+function entradaMinPct(v){ const fx=v?entradaDaPontuacao(v):S.w?._fxEnt, b0=fx!=null&&fx>0?fx:(Number(S.cfg.entradaPct)||30), c=v?v.analise?.contraproposta:S.w?._contra, rc=v?v.analise?.recompra:S.w?._recompra, base=(!c&&rc&&rc.entradaPct!=null)?Math.min(b0,+rc.entradaPct):b0; return Math.max(base,+(c?.entradaPct)||0); }
 const abateEntrada=v=>r2((v.usado?.valor||0)+(+v.cashbackUsado||0));
 async function cashbackDe(cpf){ if(S.cfg.cashbackAtivo!=='sim'||!cpf) return null; try{ const c=(await DB.get('clientes',onlyDig(cpf)))?.cashback; return c&&c.saldo>0?c:null; }catch(e){ return null; } }
 document.addEventListener('change',e=>{ if(e.target.id==='nCashback'){ if(S.w?.sel) S.w.sel.usarCashback=e.target.checked; } });
@@ -13624,6 +13650,107 @@ const metaDia=()=>Math.max(0,+S.cfg?.metaDiaVendedor||0);
       <button class="btn" id="segOk">Redefinir autenticador</button></div></div>`);
   $('#segOk').onclick=async()=>{ const id=$('#segU').value, n=$('#segU').selectedOptions[0]?.textContent||''; if(!id||!confirm(`Redefinir o Google Authenticator de ${n}? A pessoa sai de todos os aparelhos.`)) return;
     try{ await apiServ('mfa',{acao:'resetar',uid:id,nome:n}); toast('Autenticador redefinido','ok'); }catch(e){ toast(e.message,'err'); } }; }; }
+
+/* ======================= PADRÃO DE MERCADO (CrediSmart/PayJoy): contato confirmado por código, pontuação MA–MB,
+   espera de reanálise, regras do documento, simulador com cronograma e aparelhos aceitos ======================= */
+const regrasMercado=()=>({...MOTOR_PADRAO,...(S.cfg.motor||{})});
+/* ---- 1. Documento: até N anos de emissão, RG com CPF impresso, espera de N dias depois de uma reprovação ---- */
+{ const _dok=docOk; docOk=async function(...a){ const w=S.w, R=regrasMercado(), lerCampo=k=>document.querySelector(`[data-dado="${k}"]`)?.value;
+  const cpf=onlyDig(lerCampo('cpf')||w.dados?.cpf||''), emissao=w.dados?.emissao||'';
+  if(+R.docMaxAnos>0&&emissao&&!w.digital){ const anos=(Date.now()-new Date(emissao+'T12:00:00'))/31557600000;
+    if(anos>+R.docMaxAnos){ if(!can('DONO')){ toast(`Documento emitido em ${fmtD(emissao)} (há ${Math.floor(anos)} anos). Só aceitamos documento com até ${R.docMaxAnos} anos de emissão: peça a CNH ou um RG mais novo.`,'err'); await log('Venda bloqueada: documento antigo',cpf,`emitido em ${emissao}`).catch(()=>{}); return; }
+      if(!confirm(`Documento com ${Math.floor(anos)} anos de emissão (limite ${R.docMaxAnos}). Como Dono, seguir assim mesmo?`)) return; } }
+  if(R.rgExigeCpf&&w.docTipo==='RG'&&!w.digital&&!w.ia?.manual&&w.lidos&&!onlyDig(w.lidos.cpf)){
+    if(!confirm('A leitura não encontrou o CPF impresso neste RG.\n\nRG sem o número do CPF não é aceito. O CPF ESTÁ impresso no documento (frente ou verso)?\n\nOK = está impresso · Cancelar = não está')){ toast('RG sem CPF não é aceito. Peça a CNH ou um RG com o CPF impresso.','err'); return; }
+    w.rgCpfConfirmadoVendedor=true; }
+  if(+R.diasNovaAnalise>0&&cpfOk(cpf)){ try{ const rep=(await DB.list('vendas',[['clienteCpf','==',cpf]])).filter(v=>v.status==='REPROVADA').map(v=>v.analise?.em||v.criadoEm||0).sort((x,y)=>y-x)[0];
+    if(rep&&Date.now()-rep<+R.diasNovaAnalise*864e5){ const ate=isoDate(new Date(rep+(+R.diasNovaAnalise)*864e5));
+      if(!can('DONO')){ toast(`Este CPF foi reprovado em ${fmtD(isoDate(new Date(rep)))}. Uma nova solicitação só pode ser feita a partir de ${fmtD(ate)}.`,'err'); return; }
+      if(!confirm(`CPF reprovado há menos de ${R.diasNovaAnalise} dias (nova análise a partir de ${fmtD(ate)}). Como Dono, enviar mesmo assim?`)) return; } }catch(e){} }
+  return _dok.apply(this,a); }; }
+
+/* ---- 2. Contato: WhatsApp e e-mail do cliente confirmados por código (o cliente recebe e fala o código) ---- */
+{ const _pc2=passoContato; passoContato=async function(...a){ const r=await _pc2.apply(this,a); contatoCodigosUi().catch(e=>console.warn('codigos',e)); return r; }; }
+async function canaisContato(){ if(S._vcCanais) return S._vcCanais; let c={email:true}; if(fb&&servLigado()){ try{ c=await apiServ('contato-codigo',{acao:'status'}); }catch(e){} } return S._vcCanais=c; }
+const exigeEmailConf=()=>regrasMercado().exigirEmailConfirmado&&S._vcCanais?.email!==false;
+async function contatoCodigosUi(){
+  await canaisContato(); const R={...regrasMercado(),exigirEmailConfirmado:exigeEmailConf()}; if(!R.exigirTelConfirmado&&!R.exigirEmailConfirmado) return; if($('#vcBox')) return;
+  S.w.vc=S.w.vc||{};
+  const linha=(canal,tit,campo)=>`<div class="vc-l" data-canal="${canal}" style="display:grid;grid-template-columns:1fr auto 130px auto;gap:8px;align-items:end">
+    <div><div class="small muted">${tit}</div><b class="vc-dest" style="font-size:15px">—</b> <span class="vc-st"></span></div>
+    <button type="button" class="btn sm" data-vcenv="${canal}">Enviar código</button>
+    <input inputmode="numeric" maxlength="6" placeholder="código" data-vccod="${canal}" style="text-align:center;letter-spacing:4px">
+    <button type="button" class="btn sm gold" data-vcok="${canal}">Confirmar</button></div>`;
+  const alvo=$('#telErro'); if(!alvo) return;
+  alvo.insertAdjacentHTML('beforebegin',`<style>@media(max-width:640px){#vcBox .vc-l{grid-template-columns:1fr 1fr!important}#vcBox .vc-l>div:first-child{grid-column:1/-1}#vcBox .vc-l>button:first-of-type{grid-column:1/-1}}</style><div class="card mt" id="vcBox" style="background:#F8FAFF;border-color:#DCE6FF"><h3 style="margin:0 0 4px">Confirmação do cliente</h3>
+    <p class="small muted" style="margin:0 0 12px">Mande um código para o WhatsApp${R.exigirEmailConfirmado?' e para o e-mail':''} do cliente. Ele lê o código no celular e fala para você digitar. Isso prova que o telefone${R.exigirEmailConfirmado?' e o e-mail são':' é'} dele de verdade.</p>
+    <div style="display:grid;gap:12px">${R.exigirTelConfirmado?linha('whats','WhatsApp do cliente (Telefone 1)','#cTel1'):''}${R.exigirEmailConfirmado?linha('email','E-mail do cliente','#cEmail'):''}</div></div>`);
+  const dest=c=>c==='email'?String($('#cEmail')?.value||'').trim().toLowerCase():fone($('#cTel1')?.value||'');
+  const pinta=()=>document.querySelectorAll('#vcBox .vc-l').forEach(l=>{ const c=l.dataset.canal, d=dest(c), ok=d&&S.w.vc[c]===d;
+    l.querySelector('.vc-dest').textContent=d?(c==='email'?d:fmtFone(d)):(c==='email'?'preencha o e-mail acima':'preencha o Telefone 1 acima');
+    l.querySelector('.vc-st').innerHTML=ok?badge('confirmado','green'):d?badge('não confirmado','amber'):''; l.querySelectorAll('button,input').forEach(x=>x.disabled=ok||!d); });
+  ['#cTel1','#cEmail'].forEach(s=>$(s)?.addEventListener('input',pinta)); pinta();
+  document.querySelectorAll('[data-vcenv]').forEach(b=>b.onclick=async()=>{ const c=b.dataset.vcenv, d=dest(c); if(!d) return;
+    if(!fb||!servLigado()){ S.w.vc[c]=d; toast('Modo demonstração: contato marcado como confirmado.'); pinta(); return; }
+    b.disabled=true; try{ await apiServ('contato-codigo',{acao:'enviar',canal:c,destino:d,nome:S.w.dados?.nome||''}); toast(c==='email'?'Código enviado para o e-mail do cliente':'Código enviado para o WhatsApp do cliente (e por SMS, se configurado)','ok');
+      let s=60; const t=setInterval(()=>{ b.textContent=s>0?`Reenviar em ${s}s`:'Reenviar código'; if(s--<=0){ clearInterval(t); b.disabled=false; } },1000); document.querySelector(`[data-vccod="${c}"]`)?.focus(); }
+    catch(e){ toast(e.message,'err'); b.disabled=false; } });
+  document.querySelectorAll('[data-vcok]').forEach(b=>b.onclick=async()=>{ const c=b.dataset.vcok, d=dest(c), cod=onlyDig(document.querySelector(`[data-vccod="${c}"]`).value); if(cod.length!==6) return toast('Digite os 6 números do código','err');
+    b.disabled=true; try{ await apiServ('contato-codigo',{acao:'conferir',canal:c,destino:d,codigo:cod}); S.w.vc[c]=d; toast(c==='email'?'E-mail confirmado':'WhatsApp confirmado','ok'); pinta(); }catch(e){ toast(e.message,'err'); b.disabled=false; } });
+}
+{ const _ea=enviarAnalise; enviarAnalise=async function(btn,...a){ await canaisContato(); const R={...regrasMercado(),exigirEmailConfirmado:exigeEmailConf()}, err=$('#telErro'), vc=S.w.vc||{};
+  const t1=fone($('#cTel1')?.value||''), em=String($('#cEmail')?.value||'').trim().toLowerCase();
+  if(R.exigirEmailConfirmado&&!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em)){ if(err) err.textContent='Informe o e-mail do cliente (obrigatório) e confirme com o código.'; return; }
+  if(fb&&servLigado()){
+    if(R.exigirTelConfirmado&&vc.whats!==t1){ if(err) err.textContent='Confirme o WhatsApp do cliente com o código antes de enviar (quadro "Confirmação do cliente").'; $('#vcBox')?.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(R.exigirEmailConfirmado&&vc.email!==em){ if(err) err.textContent='Confirme o e-mail do cliente com o código antes de enviar.'; $('#vcBox')?.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+  }
+  return _ea.call(this,btn,...a); }; }
+
+/* ---- 3. Aparelho: entrada e parcelas pela pontuação; aparelhos aceitos na trava ---- */
+{ const _pa9=passoAparelho; passoAparelho=async function(...a){ try{ const v=await DB.get('vendas',S.w.vendaId); const R=regrasMercado();
+    S.w._fxEnt=R.faixasLigado?entradaDaPontuacao(v):null; S.w._parcMax=R.faixasLigado?(+v?.analise?.parcelasMax||(v?.motor?.sigla?+v.motor.parcelasMax:0)||0):0; S.w._sigla=v?.analise?.sigla||v?.motor?.sigla||''; }catch(e){}
+  const r=await _pa9.apply(this,a);
+  try{ const card=document.querySelector('#wz .card'); if(card&&S.w._sigla&&regrasMercado().faixasLigado&&!$('#fxAviso')) card.insertAdjacentHTML('afterbegin',`<div id="fxAviso" style="float:right">${pontuacaoMini(S.w._sigla)}</div>`);
+    if(S.cfg.soAparelhosAceitos==='sim'){ const ok=new Set(await aparelhosAceitosIds()); document.querySelectorAll('[data-act="selItem"][data-id]').forEach(b=>{ if(!ok.has(b.dataset.id)){ b.disabled=true; b.title='Modelo ainda não aceito na trava (Catálogo → Aparelhos aceitos)'; b.style.opacity=.45; } }); } }catch(e){}
+  return r; }; }
+const pontuacaoMini=sg=>{ const cor={MA:'#0E8A5F',AL:'#16A34A',ME:'#1A5CFF',BA:'#D97706',MB:'#DC2626'}[sg]||'#64708A'; return `<span title="Pontuação do cliente" style="display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--mut)">Pontuação <b style="background:${cor};color:#fff;border-radius:8px;padding:3px 8px;font-size:13px">${esc(sg)}</b>${S.w?._parcMax?` · até ${S.w._parcMax}x`:''}</span>`; };
+
+/* ---- 4. Simulador: barra da entrada e cronograma de todas as parcelas ---- */
+{ const _sm9=simular; simular=function(...a){ _sm9.apply(this,a); try{ simuladorExtra(); }catch(e){ console.warn('cronograma',e); } }; }
+function simuladorExtra(){
+  const ent=$('#nEntrada'), sim=$('#nSim'); if(!ent||!sim||S.w?.sel?.semTrava) return;
+  const preco=S.w.sel.preco+(S.w.sel.acessValor||0), min=+ent.min||0, max=Math.max(min,Math.floor(preco*0.9));
+  if(!$('#nEntRange')){ ent.closest('label').insertAdjacentHTML('beforeend',`<input type="range" id="nEntRange" min="${min}" max="${max}" step="10" value="${+ent.value||min}" style="width:100%;margin-top:6px;accent-color:var(--gold,#E2B33B)"><span class="small muted" id="nEntPct"></span>`);
+    $('#nEntRange').oninput=e=>{ ent.value=e.target.value; simular(); }; }
+  else { $('#nEntRange').min=min; $('#nEntRange').max=max; $('#nEntRange').value=+ent.value||min; }
+  const pe=$('#nEntPct'); if(pe) pe.textContent=preco?`${Math.round((+ent.value||0)/preco*100)}% do valor · arraste para ajustar`:'';
+  const n=+$('#nParc')?.value||0, e=+ent.value||0, jp=S.w.sel.juros!=null?S.w.sel.juros:jurosDo(null), prot=S.w.sel.protecao?(Number(S.cfg.protecaoMensal)||0):0;
+  const p=r2(parcelaPlano(preco,e,jp,n)+prot), v1=$('#nVenc')?.value, freq=S.w.sel.freq==='QUINZENAL'&&quinzenalAtivo()?'QUINZENAL':'MENSAL';
+  if(!n||!v1) return;
+  const linhas=Array.from({length:n},(_,i)=>{ const d=vencDe(v1,i,freq); return `<tr><td>Parcela ${i+1}</td><td>${fmtD(d)}</td><td class="right"><b>${brl(p)}</b></td></tr>`; }).join('');
+  $('#nCrono')?.remove();
+  sim.insertAdjacentHTML('afterend',`<details class="card mt" id="nCrono" ${S.w._cronoAberto?'open':''}><summary style="cursor:pointer;font-weight:600">Cronograma das ${n} parcelas · total a prazo ${brl(p*n+e)}</summary>
+    <div class="tablewrap mt"><table><tr><th>Parcela</th><th>Vencimento</th><th class="right">Valor</th></tr>${linhas}</table></div>
+    <p class="small muted">Pagando até o vencimento, o cliente tem ${S.cfg.descontoAntecipadoPct||5}% de desconto em cada parcela.</p></details>`);
+  $('#nCrono').ontoggle=ev=>{ S.w._cronoAberto=ev.target.open; };
+}
+
+/* ---- 5. Aparelhos aceitos na trava (lista oficial, como a PayJoy) ---- */
+async function aparelhosAceitosIds(){ const m=new Set(S.cfg.aparelhosAceitos||[]);
+  try{ (await loadVendas()).filter(v=>['ATIVA','QUITADA'].includes(v.status)&&v.aparelho?.catalogoId&&!v.aparelho.semTrava).forEach(v=>m.add(v.aparelho.catalogoId)); }catch(e){} return [...m]; }
+{ const _cat9=PAGES.catalogo; PAGES.catalogo=async(...a)=>{ await _cat9(...a); const v=$('#view'); if(!v||!can('DONO')||$('#aceitosBox')) return;
+  const cat=(await DB.list('catalogo')).filter(x=>x.ativo!==false&&x.preco>0&&!x.semTrava), vs=await loadVendas().catch(()=>[]), inst={};
+  vs.filter(x=>['ATIVA','QUITADA'].includes(x.status)&&x.aparelho?.catalogoId).forEach(x=>inst[x.aparelho.catalogoId]=(inst[x.aparelho.catalogoId]||0)+1);
+  const manual=new Set(S.cfg.aparelhosAceitos||[]);
+  v.insertAdjacentHTML('beforeend',`<div class="card tablewrap mt" id="aceitosBox"><h2 style="padding:16px 16px 0;margin:0">Aparelhos aceitos na trava</h2>
+    <p class="small muted" style="padding:0 16px">Um modelo entra na lista sozinho quando já tem instalação da trava concluída, ou quando você marca aqui (testado). Com a regra ligada, o vendedor só vende com trava os modelos da lista.</p>
+    <div class="row" style="padding:0 16px;gap:10px;align-items:center"><label class="check"><input type="checkbox" id="acOn" ${S.cfg.soAparelhosAceitos==='sim'?'checked':''}> Só vender com trava os aparelhos aceitos</label></div>
+    <table><tr><th>Aparelho</th><th class="right">Instalações concluídas</th><th>Situação</th><th>Testado manualmente</th></tr>
+    ${cat.sort((a,b)=>(a.marca+a.modelo).localeCompare(b.marca+b.modelo)).map(x=>{ const ok=inst[x.id]>0||manual.has(x.id); return `<tr><td><b>${esc(x.marca+' '+x.modelo)}</b> ${esc(x.capacidade||'')}</td><td class="right">${inst[x.id]||0}</td><td>${badge(ok?'Aceito':'Não testado',ok?'green':'amber')}</td><td><input type="checkbox" data-aceito="${esc(x.id)}" ${manual.has(x.id)?'checked':''}></td></tr>`; }).join('')||'<tr><td colspan="4" class="muted">Nenhum aparelho liberado no catálogo.</td></tr>'}</table></div>`);
+  $('#acOn').onchange=async e=>{ await DB.set('config','sistema',{soAparelhosAceitos:e.target.checked?'sim':'nao'}); S.cfg.soAparelhosAceitos=e.target.checked?'sim':'nao'; toast('Regra salva','ok'); };
+  document.querySelectorAll('[data-aceito]').forEach(i=>i.onchange=async()=>{ const l=[...document.querySelectorAll('[data-aceito]:checked')].map(x=>x.dataset.aceito); await DB.set('config','sistema',{aparelhosAceitos:l}); S.cfg.aparelhosAceitos=l; toast('Lista salva','ok'); });
+}; }
 
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>

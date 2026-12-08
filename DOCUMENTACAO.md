@@ -157,3 +157,13 @@ A tela "Inadimplência (loja, vendedor e safra)" mostra:
   - tempo de guarda dos dados;
   - canal do titular e encarregado (DPO).
 - **Venda a distância:** direito de arrependimento de 7 dias após o recebimento (CDC, art. 49), com a regra de devolução do aparelho e da entrada.
+
+## 11. Padrão de mercado na venda (dez/2026, referência CrediSmart/PayJoy)
+
+- **Confirmação do cliente por código** (`api/contato-codigo.js`): na etapa Contato, o vendedor manda um código para o WhatsApp (robô, e SMS se o Brevo estiver ligado) e para o e-mail do cliente. Os códigos ficam em `codigosContato`, que só o servidor lê. O motor manda para análise manual a proposta sem contato confirmado. Se o Brevo não estiver ligado, o e-mail não é exigido.
+- **Pontuação MA/AL/ME/BA/MB** (`motor.js`, `MOTOR_PADRAO.faixas`): a nota da proposta vira uma sigla, e a sigla define a entrada mínima, o teto financiado e o máximo de parcelas (`analise.sigla`, `entradaMinPct`, `parcelasMax`). O Dono edita em Regras de crédito.
+- **Espera de reanálise** (`diasNovaAnalise`, padrão 60): o CPF reprovado é bloqueado no portal e reprovado pelo motor até a data.
+- **Documento** (`docMaxAnos`, padrão 10; `rgExigeCpf`): no portal, bloqueia o documento antigo e pergunta sobre o RG sem CPF; no motor, manda o documento antigo para análise.
+- **Simulador**: tem barra da entrada, dia do pagamento de 1 a 28 e cronograma de parcelas.
+- **Aparelhos aceitos na trava**: no Catálogo, um modelo entra quando tem instalação concluída ou quando é marcado como testado (`config.aparelhosAceitos`). A regra `soAparelhosAceitos` bloqueia a venda com trava dos outros modelos.
+- **Chip retirado**: o app da trava (`Sync.kt`) trata como troca um aparelho sem chip por mais de `horasSemChip` (padrão 6 h). Isso vale quando "Quando trocarem ou tirarem o chip" está em "Travar".
