@@ -3413,6 +3413,88 @@ if (typeof ENVIOS !== 'undefined') ENVIOS.push(['Comercial', [['vendaCom', 'Inic
   $('#cfDescComOk', el).onclick = async () => { const v = Math.max(0, Math.min(50, +$('#cfDescCom', el).value || 0)); await DB.set('config', 'crm', { descontoComercialMax: v }); C.cfg.descontoComercialMax = v; VCOM.cfg = null; toast(`Desconto máximo do comercial: ${v}%`); }; }; }
 
 /* ---------- início ---------- */
+/* ===================== Venda a distância completa (dez/2026) =====================
+   escolha do aparelho pelo cliente (link) → proposta com acessórios, seguro e frete (PDF + Concordo/Não concordo)
+   → envio com a trava → código de rastreio → nota fiscal → lançamento no DATACON. Tudo aparece também na conversa do WhatsApp. */
+const LINK_CLI = () => ((window.NEXUMCELL_URLS || {}).cliente || 'https://nexumrh.github.io/cliente/');
+{ const _et = etapaVCom; etapaVCom = function (v) { const o = v.comercial || {};
+  if (v.status === 'CANCELADA' && o.proposta?.resposta === 'NAO_CONCORDO') return ['fim', 'Cliente não concordou: cancelada', '#6B7280'];
+  if (v.status === 'APROVADA' && !o.oferta && o.etapa === 'ESCOLHEU') return ['aprov', 'Cliente escolheu: montar a proposta', '#15803D'];
+  if (v.status === 'APROVADA' && !o.oferta && o.etapa === 'ESCOLHA') return ['aprov', 'Aguardando o cliente escolher o aparelho', '#B45309'];
+  if (v.status === 'APROVADA' && o.proposta && !o.aceiteEm) return ['oferta', 'Proposta enviada: aguardando Concordo', '#1D4ED8'];
+  return _et(v); }; }
+async function propostaVCom(v) {
+  await carregarVCom(); if (!VCOM.cat) VCOM.cat = (await DB.list('catalogo').catch(() => [])).filter(x => x.ativo !== false && x.preco > 0 && !x.semTrava).sort((a, b) => (a.marca + a.modelo).localeCompare(b.marca + b.modelo));
+  const cfg = VCOM.cfg, an = v.analise || {}, ct = an.contraproposta || {}, entPct = Math.max(+cfg.entradaPct || 30, +ct.entradaPct || 0), lim = +(ct.limite || an.limite) || 0, maxD = +cfg.descontoComercialMax || 10, es = v.comercial?.escolha || {};
+  const lista = (t, p) => String(t || p).split(/[\n;,]/).map(x => x.trim()).filter(Boolean).map(x => { const [n, val] = x.split('='); return { nome: (n || '').trim(), preco: +String(val || '0').replace(',', '.') || 0 }; });
+  const ACS = lista(cfg.acessoriosComercial, 'Capinha=39.90;Película de vidro=29.90;Carregador turbo=59.90;Fone de ouvido=39.90'), SEG = lista(cfg.seguroComercial, 'Seguro roubo e quebra (12 meses)=149.90')[0];
+  const escAcs = (es.acessorios || []).map(a => a.nome), ops = String(cfg.parcelasOpcoes || '6,10,12').split(',').map(x => +x.trim()).filter(Boolean), vc = new Date(Date.now() + 30 * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);
+  const m = modal('Proposta para o cliente', `<p class="hint" style="margin:0 0 10px">Entrada mínima ${entPct}% do total${lim ? ` · financiado até ${brl(lim)}` : ''} · desconto do comercial até ${maxD}% no aparelho.${es.aparelho ? ` <b>O cliente escolheu: ${esc(es.aparelho)}</b>.` : ''}</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="hint" style="grid-column:1/-1">Aparelho<select class="inp" id="pvA">${VCOM.cat.map(x => `<option value="${x.id}" ${x.id === es.catalogoId ? 'selected' : ''}>${esc(x.marca + ' ' + x.modelo + ' ' + (x.capacidade || ''))} · ${brl(x.preco)}</option>`).join('')}</select></label>
+    <label class="hint">Desconto no aparelho (%)<input class="inp" id="pvD" type="number" min="0" max="${maxD}" step="0.5" value="0"></label>
+    <label class="hint">Modalidade<select class="inp" id="pvM"><option value="ENVIO">Envio com a trava instalada (Correios/transportadora)</option><option value="ENTREGA">Entrega pela loja</option></select></label>
+    <div style="grid-column:1/-1"><span class="hint">Acessórios</span><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${ACS.map((a, k) => `<label style="display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px"><input type="checkbox" data-pva="${k}" ${escAcs.includes(a.nome) ? 'checked' : ''}> ${esc(a.nome)} · ${brl(a.preco)}</label>`).join('')}
+      ${SEG ? `<label style="display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px"><input type="checkbox" id="pvS" ${es.seguro ? 'checked' : ''}> ${esc(SEG.nome)} · ${brl(SEG.preco)}</label>` : ''}</div></div>
+    <label class="hint">CEP para o frete<div style="display:flex;gap:6px"><input class="inp" id="pvC" inputmode="numeric" value="${esc(es.cep || '')}"><button class="btn sec sm" id="pvCalc" type="button">Calcular</button></div></label>
+    <label class="hint">Frete<select class="inp" id="pvF"><option value="">Sem frete</option></select></label>
+    <label class="hint">Entrada (R$)<input class="inp" id="pvE" type="number" min="0" step="0.01"></label><label class="hint">Parcelas<select class="inp" id="pvN">${ops.map(n => `<option>${n}</option>`).join('')}</select></label>
+    <label class="hint">1º vencimento<input class="inp" id="pvV" type="date" value="${vc}"></label></div><div class="ret" id="pvR" style="margin-top:12px"></div>`,
+    `<button class="btn sec" data-x>Cancelar</button><button class="btn" id="pvOk">${I('wa')}Enviar proposta (PDF + Concordo)</button>`, true);
+  let FR = [];
+  const calc = (mud) => { const x = VCOM.cat.find(c => c.id === $('#pvA').value); if (!x) return; const d = Math.min(maxD, Math.max(0, +$('#pvD').value || 0)), preco = Math.round(x.preco * (1 - d / 100) * 100) / 100, j = x.juros != null && x.juros !== '' ? +x.juros : +cfg.jurosFinanciamentoPct || 0;
+    const acs = $$('[data-pva]:checked', m).map(c => ACS[+c.dataset.pva]), seg = $('#pvS')?.checked ? SEG : null, fr = FR[+$('#pvF').value] || null;
+    const total = Math.round((preco + acs.reduce((s, a) => s + a.preco, 0) + (seg?.preco || 0) + (fr?.valor || 0)) * 100) / 100, minE = Math.max(Math.round(total * entPct) / 100, lim ? total - lim : 0);
+    if (mud || !(+$('#pvE').value >= minE)) $('#pvE').value = Math.ceil(minE);
+    const e = +$('#pvE').value || 0, n = +$('#pvN').value, p = Math.round(((total * (1 + j / 100) - e) / n) * 100) / 100;
+    $('#pvR').innerHTML = `<b>${esc(x.marca + ' ' + x.modelo)}</b> ${brl(preco)}${acs.length ? ' + ' + acs.map(a => esc(a.nome)).join(', ') : ''}${seg ? ' + seguro' : ''}${fr ? ` + frete ${brl(fr.valor)}` : ''}<br>Total <b>${brl(total)}</b> · entrada ${brl(e)} · <b>${n}x ${brl(p)}</b>`; };
+  $('#pvCalc').onclick = async () => { const b = $('#pvCalc'); b.disabled = true;
+    try { const r = await api('comercial', { acao: 'frete', cep: $('#pvC').value }); FR = (r.opcoes || []).map(o => ({ ...o, cep: r.cep }));
+      $('#pvF').innerHTML = '<option value="">Sem frete</option>' + FR.map((o, k) => `<option value="${k}">${esc(o.nome)} · ${brl(o.valor)}${o.prazo ? ` · ${o.prazo} dia(s)` : ''}</option>`).join('');
+      if (FR.length) $('#pvF').value = '0'; toast(FR.length ? `Frete para ${r.cidade || ''}/${r.uf || ''}` : 'Sem opção de frete para este CEP'); calc(true); }
+    catch (e) { toast(e.message, 'err'); } b.disabled = false; };
+  $$('#pvE,#pvN', m).forEach(x => x.oninput = () => calc(false)); $$('#pvD,#pvA,#pvF,#pvS,[data-pva]', m).forEach(x => x.onchange = () => calc(true)); $('#pvD').oninput = () => calc(true);
+  calc(true); if (es.cep) $('#pvCalc').click(); $('[data-x]', m).onclick = fechar;
+  $('#pvOk').onclick = async () => { const b = $('#pvOk'); b.disabled = true;
+    try { const r = await api('comercial', { acao: 'proposta', vendaId: v.id, catalogoId: $('#pvA').value, desconto: +$('#pvD').value || 0, acessorios: $$('[data-pva]:checked', m).map(c => ({ nome: ACS[+c.dataset.pva].nome })), seguro: !!$('#pvS')?.checked,
+        frete: FR[+$('#pvF').value] || null, entrada: +$('#pvE').value || 0, n: +$('#pvN').value, venc: $('#pvV').value, modalidade: $('#pvM').value });
+      fechar(); toast('Proposta enviada: o cliente recebe o PDF e responde Concordo ou Não concordo'); await carregarVCom(); pintarVCom(); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; } };
+}
+ofertaVCom = propostaVCom;
+{ const _ab = abrirVCom; abrirVCom = async function (id) { await _ab(id); const m = $('#mr .md'); if (!m) return; const v = await DB.get('vendas', id); if (!v) return; const o = v.comercial || {}, pr = o.proposta, es = o.escolha, corpo = $('.md-b', m), pe = $('.md-f', m);
+  const cards = [];
+  if (es) cards.push(`<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">O cliente escolheu: <b>${esc(es.aparelho)}</b>${(es.acessorios || []).length ? ' + ' + es.acessorios.map(a => esc(a.nome)).join(', ') : ''}${es.seguro ? ' + seguro' : ''}${es.cep ? ' · CEP ' + esc(es.cep) : ''}</div>`);
+  if (pr) cards.push(`<div class="ret" style="margin-bottom:10px;border-color:${pr.resposta === 'CONCORDO' ? '#BBF7D0' : pr.resposta === 'NAO_CONCORDO' ? '#FECACA' : '#BFDBFE'};background:${pr.resposta === 'CONCORDO' ? '#F0FDF4' : pr.resposta === 'NAO_CONCORDO' ? '#FEF2F2' : '#EFF6FF'}">Proposta: ${pr.itens.map(i => esc(i.nome)).join(' + ')} · total <b>${brl(pr.total)}</b> · entrada ${brl(pr.entrada)} + ${pr.n}x ${brl(pr.parcela)} · ${pr.modalidade === 'ENVIO' ? 'envio com a trava' : 'entrega pela loja'}<br><b>${pr.resposta === 'CONCORDO' ? '✅ Cliente concordou' : pr.resposta === 'NAO_CONCORDO' ? '❌ Cliente não concordou' + (pr.motivo ? ': ' + esc(pr.motivo) : '') : 'Aguardando o cliente responder'}</b>${pr.respondidaEm ? ' · ' + fdt(pr.respondidaEm) : ''}</div>`);
+  if (o.rastreio) cards.push(`<div class="ret" style="margin-bottom:10px">Enviado · rastreio <b class="mono">${esc(o.rastreio.codigo)}</b>${o.rastreio.transportadora ? ' · ' + esc(o.rastreio.transportadora) : ''}</div>`);
+  if (o.datacon) cards.push(`<div class="ret" style="margin-bottom:10px">Lançada no DATACON · protocolo <b class="mono">${esc(o.datacon.protocolo)}</b></div>`);
+  if (cards.length && corpo) corpo.insertAdjacentHTML('beforeend', cards.join(''));
+  const bts = [];
+  if (v.status === 'APROVADA' && !pr?.resposta) bts.push(`<button class="btn sec" id="vcEsc">${o.escolhaToken ? 'Reenviar link de escolha' : 'Link de escolha do aparelho'}</button>`);
+  if (o.etapa === 'INSTALACAO' || ['ATIVA', 'QUITADA'].includes(v.status)) bts.push('<button class="btn sec" id="vcRas">Código de rastreio</button>');
+  if (['ATIVA', 'QUITADA'].includes(v.status)) bts.push('<button class="btn sec" id="vcNf">Emitir nota fiscal</button>', '<button class="btn sec" id="vcDc">Lançar no DATACON</button>');
+  if (pe && bts.length) $('[data-x]', pe)?.insertAdjacentHTML('afterend', bts.join(''));
+  $('#vcEsc') && ($('#vcEsc').onclick = async () => { try { const r = await api('comercial', { acao: 'linkEscolha', vendaId: id }); navigator.clipboard?.writeText(r.link); toast('Link enviado ao cliente pelo WhatsApp (e copiado)'); } catch (e) { toast(e.message, 'err'); } });
+  $('#vcRas') && ($('#vcRas').onclick = async () => { const c = prompt('Código de rastreio do envio:', o.rastreio?.codigo || ''); if (!c) return; const t = prompt('Transportadora (ex.: Correios, Jadlog):', o.rastreio?.transportadora || 'Correios') || '';
+    try { await api('comercial', { acao: 'rastreio', vendaId: id, codigo: c, transportadora: t }); toast('Rastreio enviado ao cliente'); fechar(); } catch (e) { toast(e.message, 'err'); } });
+  $('#vcNf') && ($('#vcNf').onclick = async () => { if (!confirm(`Emitir a nota fiscal da venda nº ${v.numero}? Entram o aparelho, os acessórios e o frete. O seguro vai nas informações (é contratado à parte).`)) return;
+    try { const r = await api('nf', { acao: 'emitir', vendaId: id }); toast(r.status === 'autorizado' || r.ok ? 'Nota fiscal enviada para emissão' : (r.mensagem || 'Nota enviada')); } catch (e) { toast(e.message, 'err'); } });
+  $('#vcDc') && ($('#vcDc').onclick = async () => { const resumo = [`Venda NexumCell nº ${v.numero} (comercial)`, `Cliente: ${v.clienteNome || ''} · CPF ${v.clienteCpf || ''}`, `Aparelho: ${v.aparelho ? `${v.aparelho.marca} ${v.aparelho.modelo} ${v.aparelho.capacidade || ''} · IMEI ${v.aparelho.imei || ''}` : (pr?.itens?.[0]?.nome || '')}`,
+      ...(pr ? pr.itens.slice(1).map(i => `${i.nome}: ${brl(i.valor)}`) : []), `Total: ${brl(pr?.total || v.valor || 0)} · entrada ${brl(pr?.entrada || v.entrada || 0)}`].join('\n');
+    navigator.clipboard?.writeText(resumo).catch(() => {}); window.open('https://nexumrh.github.io/datacon/', '_blank', 'noopener');
+    const p = prompt('O resumo da venda foi copiado e o DATACON foi aberto. Lance a venda lá e cole aqui o protocolo do DATACON:'); if (!p) return;
+    try { await api('comercial', { acao: 'datacon', vendaId: id, protocolo: p }); toast('Lançamento no DATACON registrado'); fechar(); } catch (e) { toast(e.message, 'err'); } });
+}; }
+/* ficha da venda do comercial dentro da conversa do WhatsApp */
+{ const _fi = ficha; ficha = async function (i) { const r = await _fi(i); try { if (i.canal !== 'wa') return r; const el = $('#pf'); if (!el || C.sel !== i.key) return r;
+  const tel = String(i.raw?.numero || i.id || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); if (tel.length < 10) return r;
+  const vs = (await DB.list('vendas', [['canal', '==', 'COMERCIAL'], ['remota.tel', '==', tel]]).catch(() => [])).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0)); if (!vs.length || C.sel !== i.key) return r;
+  const v = vs[0], [, t, c] = etapaVCom(v), o = v.comercial || {}, pr = o.proposta;
+  el.insertAdjacentHTML('afterbegin', `<div class="pf-sec" style="border-left:4px solid ${c};padding-left:12px"><h4>Venda do comercial nº ${v.numero}</h4><div class="kv"><span>Etapa</span><b style="color:${c}">${esc(t)}</b>
+    ${v.motor?.resultado || v.analise?.resultado ? `<span>Crédito</span><b>${esc(v.analise?.resultado || v.motor?.resultado)}${(v.analise?.limite || v.motor?.limite) ? ' · ' + brl(v.analise?.limite || v.motor?.limite) : ''}</b>` : ''}
+    ${o.escolha ? `<span>Escolheu</span><b>${esc(o.escolha.aparelho)}</b>` : ''}${pr ? `<span>Proposta</span><b>${brl(pr.total)} · ${pr.n}x ${brl(pr.parcela)}</b><span>Resposta</span><b>${pr.resposta === 'CONCORDO' ? '✅ Concordou' : pr.resposta === 'NAO_CONCORDO' ? '❌ Não concordou' : 'aguardando'}</b>` : ''}
+    ${o.rastreio ? `<span>Rastreio</span><b class="mono">${esc(o.rastreio.codigo)}</b>` : ''}</div><button class="btn sm" id="pfVc" style="margin-top:8px">Abrir a venda</button></div>`);
+  $('#pfVc').onclick = () => abrirVCom(v.id); } catch (e) { } return r; }; }
+
 (async () => {
   if (!CFG.apiKey) { $('#root').innerHTML = '<div class="vazio">Configuração do Firebase não encontrada (nexumcell-config.js).</div>'; return; }
   try { await fbInit(); } catch (e) { $('#root').innerHTML = '<div class="vazio">Sem conexão com o servidor. Confira a internet e recarregue.</div>'; return; }

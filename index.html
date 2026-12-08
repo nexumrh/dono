@@ -13470,6 +13470,18 @@ const metaDia=()=>Math.max(0,+S.cfg?.metaDiaVendedor||0);
   const l=(await DB.list('guiaFeedback').catch(()=>[])).map(x=>({...x,tot:(x.sim||0)+(x.nao||0)})).filter(x=>x.tot).sort((a,b)=>(b.nao||0)/b.tot-(a.nao||0)/a.tot);
   v.insertAdjacentHTML('beforeend',`<div class="card tablewrap mb"><h2 style="padding:16px 16px 0">Central de guias: “Isso resolveu?”</h2><p class="small muted" style="padding:0 16px">Os textos com mais “não” são os que precisam melhorar.</p><table><tr><th>Página</th><th>Assunto</th><th class="right">Sim</th><th class="right">Não</th></tr>${l.slice(0,40).map(x=>`<tr><td>${esc(x.pagina)}</td><td>${esc(x.secao)}</td><td class="right">${x.sim||0}</td><td class="right">${badge(String(x.nao||0),(x.nao||0)>(x.sim||0)?'red':'gray')}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">Ainda sem respostas.</td></tr>'}</table></div>`); }; }
 
+/* ---- Venda a distância (comercial): acessórios, seguro e frete (dono) ---- */
+{ const _cf12=PAGES.config; PAGES.config=async(...a)=>{ await _cf12(...a); const v=$('#view'); if(!v||!can('DONO')||$('#cfgVDist')) return; const c=S.cfg;
+  ($('#cfgMetaDia')||v.querySelector('.card')||v).insertAdjacentHTML('afterend',`<div class="card mt" id="cfgVDist"><h2 style="margin:0 0 4px">Venda a distância do comercial: acessórios, seguro e frete</h2>
+    <p class="small muted" style="margin:0 0 10px">Aparecem para o cliente no link de escolha do aparelho e na proposta do comercial. Um por linha no formato <b>Nome=valor</b>.</p>
+    <div class="grid g2"><label>Acessórios<textarea id="vdA" rows="5" placeholder="Capinha=39.90">${esc(c.acessoriosComercial||'Capinha=39.90\nPelícula de vidro=29.90\nCarregador turbo=59.90\nFone de ouvido=39.90')}</textarea></label>
+      <label>Seguro (deixe vazio para não oferecer)<textarea id="vdS" rows="2">${esc(c.seguroComercial??'Seguro roubo e quebra (12 meses)=149.90')}</textarea></label>
+      <label>Tabela de frete (cidade ou UF = valor : prazo em dias úteis; * = resto do Brasil)<textarea id="vdF" rows="4">${esc(c.freteTabela||'Foz do Iguaçu=0:1\nPR=25:3\n*=45:7')}</textarea></label>
+      <label>CEP de onde sai o envio<input id="vdC" inputmode="numeric" value="${esc(c.freteCepOrigem||'')}"><span class="small muted">Com o token do Melhor Envio no servidor (MELHOR_ENVIO_TOKEN), o frete sai das transportadoras; sem ele, usa a tabela.</span></label></div>
+    <div class="row mt" style="justify-content:flex-end"><button class="btn gold" id="vdOk">Salvar</button></div></div>`);
+  $('#vdOk').onclick=async()=>{ const d={acessoriosComercial:$('#vdA').value.trim(),seguroComercial:$('#vdS').value.trim(),freteTabela:$('#vdF').value.trim(),freteCepOrigem:$('#vdC').value.replace(/\D/g,'')};
+    try{ await DB.set('config','sistema',d); Object.assign(S.cfg,d); toast('Venda a distância salva','ok'); }catch(e){ toast(e.message,'err'); } }; }; }
+
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>
