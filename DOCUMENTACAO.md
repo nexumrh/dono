@@ -42,7 +42,7 @@ Nunca coloque segredos no GitHub.
 | `FIREBASE_SERVICE_ACCOUNT` | JSON da conta de serviço do Firebase (acesso total ao banco) |
 | `DONO_EMAIL` | E-mail do Dono (recebe alertas; sempre entra como Dono) |
 | `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN` | Cobranças. O ambiente sai da chave: `_hmlg_` = sandbox. A chave também pode ficar no cofre do Painel. |
-| `BREVO_API_KEY`, `BREVO_REMETENTE`, `BREVO_REMETENTE_NOME`, `BREVO_SMS_REMETENTE`, `BREVO_WHATSAPP_NUMERO` | E-mail, SMS e WhatsApp oficial. Também enviam o código da verificação em duas etapas. |
+| `BREVO_API_KEY`, `BREVO_REMETENTE`, `BREVO_REMETENTE_NOME`, `BREVO_SMS_REMETENTE`, `BREVO_WHATSAPP_NUMERO` | E-mail, SMS e WhatsApp oficial. O e-mail também manda o código do 1º acesso da verificação em duas etapas. |
 | `FOCUS_NFE_TOKEN`, `FOCUS_NFE_URL` | Nota fiscal |
 | `ZAPSIGN_TOKEN`, `ZAPSIGN_URL`, `ZAPSIGN_WEBHOOK_TOKEN` | Assinatura do contrato pela ZapSign (opcional) |
 | `GROQ_API_KEY` e `GROQ_MODELO*` | IA (assistentes, análise, CRM) |
@@ -78,11 +78,13 @@ Nunca coloque segredos no GitHub.
 ## 5. Segurança
 
 - **Perfis:** `DONO`, `FINANCEIRO`, `SUPORTE` (SOLUTION), `COMERCIAL`, `GERENTE` e `VENDEDOR`. As funções `staff()` e `hasRole()` das regras decidem o acesso.
-- **Verificação em duas etapas** (`api/mfa.js`): vale para Dono, Financeiro, SOLUTION e Comercial.
-  - Depois da senha, entra um código de 6 dígitos por e-mail. Ele vale 10 minutos, com 5 tentativas e no máximo 6 códigos por hora.
-  - A sessão aprovada fica presa ao `auth_time` do login, guardado em `mfa/{uid}.sessoes`, e vale por 30 dias. Um novo login pede código de novo.
+- **Verificação em duas etapas** (`api/mfa.js`): vale para Dono, Financeiro, SOLUTION e Comercial, com o **Google Authenticator**.
+  - No 1º acesso, a pessoa confirma um código enviado por e-mail e cadastra o app (QR Code ou chave). Depois, cada login novo pede o código de 6 dígitos do app.
+  - 5 códigos errados seguidos bloqueiam por 15 minutos, e um código já usado não vale de novo.
+  - A sessão aprovada fica presa ao `auth_time` do login, guardado em `mfa/{uid}.sessoes`, e vale por 30 dias.
   - A exigência fica nas regras (`mfaOk()`), no servidor (`exigirEquipe`) e na tela de login dos portais, do CRM e do app Metas.
-  - A coleção `mfa` não pode ser lida nem gravada por nenhum portal.
+  - A coleção `mfa` (com o segredo do autenticador) não pode ser lida nem gravada por nenhum portal.
+  - **Celular perdido ou trocado:** o Dono abre Configurações → Segurança da equipe → Redefinir autenticador. Se for o próprio Dono, use a variável `MFA_DESLIGADO=1` no Cloudflare, entre, redefina e apague a variável.
 - **Notebook aprovado para vender:** coleção `dispositivos`, com revisão mensal pelo gerente.
 - **Registro de ações:** coleção `logs`, com quem fez, o quê e quando.
 - **Cofre:** a coleção `segredos` (chave do Asaas colada pelo Painel) só é lida pelo servidor.

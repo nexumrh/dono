@@ -553,7 +553,7 @@ function telaLogin(msg = '', ok) {
   $('#lg').onsubmit = async e => { e.preventDefault(); const u = $('#lg-e').value.trim(), se = $('#lg-s').value; if (!u || !se) return telaLogin('Preencha o ID e a senha.'); const b = $('#lg-go'); b.disabled = true; b.innerHTML = I('seta') + 'Entrando…';
     try { await F.au.signInWithEmailAndPassword(F.auth, await emailDe(u), senhaFb(se)); } catch (er) { telaLogin(er.code === 'nx' ? er.message : 'ID ou senha incorretos.'); } };
 }
-/* ---- verificação em duas etapas (Dono, Financeiro, SOLUTION e Comercial): código por e-mail depois da senha ---- */
+/* ---- verificação em duas etapas (Dono, Financeiro, SOLUTION e Comercial) com o Google Authenticator ---- */
 const MFA_PERFIS_CRM=['DONO','FINANCEIRO','SUPORTE','COMERCIAL'];
 async function portaoMfaCrm(u){
   let srv=String(window.NEXUMCELL_SERVIDOR||'').replace(/\/$/,'');
@@ -561,25 +561,91 @@ async function portaoMfaCrm(u){
   const chamar=async(d)=>{ const r=await fetch(srv+'/api/mfa',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+await u.getIdToken()},body:JSON.stringify(d)}); const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(j.erro||('Erro '+r.status)),{status:r.status}); return j; };
   let st; try{ st=await chamar({acao:'status'}); }catch(e){ if(e.status===404) return true; /* servidor ainda sem a verificação: as regras decidem */ st={ok:false,erro:e.message}; }
   if(st.ok||st.precisa===false) return true;
+  if(!document.getElementById('mfaCss')) document.head.insertAdjacentHTML('beforeend',`<style id="mfaCss">
+    #mfaTela{position:fixed;inset:0;z-index:99999;overflow:auto;display:grid;place-items:center;padding:24px 18px;font-family:'Onest',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+      background:radial-gradient(1100px 560px at 50% -12%,#173A8F 0%,rgba(23,58,143,0) 62%),linear-gradient(180deg,#0A1733 0%,#060E22 100%);color:#0A1733;-webkit-font-smoothing:antialiased}
+    #mfaTela *{box-sizing:border-box}#mfaTela .mf-w{width:100%;max-width:420px}
+    #mfaTela .mf-logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:24px}
+    #mfaTela .mf-logo img{height:28px;width:auto;display:block}#mfaTela .mf-logo i{width:2px;height:28px;background:#2B7BFF;border-radius:2px}#mfaTela .mf-logo span{font-size:24px;font-weight:600;color:#8FB4FF;line-height:1}
+    #mfaTela .mf-c{background:#fff;border-radius:20px;padding:30px 26px 24px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+    #mfaTela .mf-ic{width:52px;height:52px;border-radius:14px;background:#EEF3FF;display:grid;place-items:center;margin:0 auto 16px}
+    #mfaTela h2{margin:0;text-align:center;font-size:21px;font-weight:700;letter-spacing:-.01em}
+    #mfaTela .mf-sub{margin:8px 0 0;text-align:center;color:#5F6B85;font-size:14px;line-height:1.5}#mfaTela .mf-sub b{color:#0A1733;font-weight:600}
+    #mfaTela .mf-cod{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:22px 0 4px}
+    #mfaTela .mf-cod input{width:100%;aspect-ratio:1/1.15;border:1.5px solid #DADDE8;border-radius:12px;text-align:center;font:600 24px 'Onest',system-ui,sans-serif;color:#0A1733;background:#FAFBFD;outline:none;transition:border-color .15s,box-shadow .15s;padding:0}
+    #mfaTela .mf-cod input:focus{border-color:#1A5CFF;background:#fff;box-shadow:0 0 0 4px rgba(26,92,255,.12)}
+    #mfaTela .mf-cod.err input{border-color:#E5484D;background:#FFF7F7;animation:mfSh .3s}@keyframes mfSh{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+    #mfaTela .mf-msg{min-height:20px;text-align:center;font-size:13px;color:#5F6B85;margin:6px 0 0}#mfaTela .mf-msg.e{color:#D93036}
+    #mfaTela .mf-btn{width:100%;margin-top:14px;height:50px;border:0;border-radius:12px;background:#1A5CFF;color:#fff;font:600 15px 'Onest',system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+    #mfaTela .mf-btn:hover{background:#144CDB}#mfaTela .mf-btn:disabled{opacity:.55;cursor:default}#mfaTela .mf-btn.s{background:#fff;color:#0A1733;border:1px solid #DADDE8}
+    #mfaTela .mf-rw{display:flex;justify-content:space-between;align-items:center;margin-top:16px;font-size:13px;gap:10px}
+    #mfaTela .mf-ln{background:none;border:0;padding:0;font:500 13px 'Onest',system-ui,sans-serif;color:#1A5CFF;cursor:pointer}#mfaTela .mf-ln:disabled{color:#9AA3B8;cursor:default}#mfaTela .mf-ln.cz{color:#5F6B85}
+    #mfaTela .mf-steps{display:grid;gap:14px;margin:20px 0 0}
+    #mfaTela .mf-st{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#334155}#mfaTela .mf-st>b{width:24px;height:24px;border-radius:50%;background:#EEF3FF;color:#1A5CFF;display:grid;place-items:center;font-size:12px;flex:none;margin-top:1px}
+    #mfaTela .mf-st small{display:block;color:#64708A;font-size:12.5px;margin-top:2px}
+    #mfaTela .mf-stores{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}#mfaTela .mf-stores a{font-size:12px;font-weight:600;color:#0A1733;border:1px solid #DADDE8;border-radius:8px;padding:6px 10px;text-decoration:none}
+    #mfaTela .mf-qr{display:grid;place-items:center;margin:10px 0 0;padding:14px;border:1px solid #E6E9F0;border-radius:14px;background:#fff}
+    #mfaTela .mf-qr canvas,#mfaTela .mf-qr img{width:176px!important;height:176px!important}
+    #mfaTela .mf-key{display:flex;align-items:center;gap:8px;background:#F6F7FB;border:1px solid #E6E9F0;border-radius:10px;padding:6px 6px 6px 10px;margin-top:8px}
+    #mfaTela .mf-key code{flex:1;font:600 12.5px ui-monospace,'SF Mono',Consolas,monospace;letter-spacing:.04em;color:#334155;word-break:normal;line-height:1.6}
+    #mfaTela .mf-key button{height:30px;border:0;border-radius:8px;background:#0A1733;color:#fff;font:600 12px 'Onest',system-ui,sans-serif;padding:0 10px;cursor:pointer}
+    #mfaTela .mf-ft{display:flex;gap:8px;align-items:flex-start;justify-content:center;margin-top:18px;color:rgba(255,255,255,.62);font-size:12px;line-height:1.5}
+    #mfaTela .mf-ajuda{margin-top:14px;font-size:13px;color:#5F6B85;background:#F6F7FB;border-radius:12px;padding:12px 14px;line-height:1.5}
+    @media(max-width:380px){#mfaTela .mf-c{padding:26px 18px 20px}#mfaTela .mf-cod{gap:6px}}
+  </style>`);
+  const logo=(document.querySelector('.side-brand img,.adl-mk img')||{}).src||'https://nexumrh.github.io/cliente/logo-nexum.webp';
+  const IC={shield:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1A5CFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+    mail:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1A5CFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+    app:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1A5CFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M9.5 10.5h5M12 8v5"/><path d="M11 18h2"/></svg>'};
   return new Promise(res=>{
     document.getElementById('mfaTela')?.remove();
-    document.body.insertAdjacentHTML('beforeend',`<div id="mfaTela" style="position:fixed;inset:0;z-index:99999;background:#0A1733;display:grid;place-items:center;padding:16px;font-family:inherit">
-      <div style="box-sizing:border-box;background:#fff;border-radius:18px;max-width:380px;width:100%;padding:26px 22px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35)">
-        <div style="font-size:38px">🔐</div><h2 style="margin:6px 0 4px;color:#0A1733">Verificação em duas etapas</h2>
-        <p id="mfaTx" style="color:#696784;margin:0 0 16px;font-size:14px">Enviando o código para o seu e-mail…</p>
-        <input id="mfaCod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="box-sizing:border-box;width:100%;text-align:center;font-size:30px;letter-spacing:10px;padding:12px;border:2px solid #E2E1EC;border-radius:14px;font-family:monospace">
-        <button id="mfaOk" style="box-sizing:border-box;width:100%;margin-top:12px;padding:14px;border:0;border-radius:14px;background:#1A5CFF;color:#fff;font-weight:700;font-size:16px;cursor:pointer">Entrar</button>
-        <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:13px"><a href="#" id="mfaRe" style="color:#1A5CFF">Mandar outro código</a><a href="#" id="mfaSair" style="color:#B91C1C">Sair</a></div>
-        <p style="color:#9a98b0;font-size:12px;margin:14px 0 0">Este aparelho fica liberado por 30 dias. Não passe o código para ninguém: a NexumCell nunca pede.</p></div></div>`);
-    const tx=document.getElementById('mfaTx'), cod=document.getElementById('mfaCod'), ok=document.getElementById('mfaOk');
-    const enviar=async()=>{ tx.style.color='#696784'; tx.textContent='Enviando o código…'; try{ const r=await chamar({acao:'enviar'}); tx.textContent=`Digite o código de 6 números enviado para ${r.email}.`; }catch(e){ tx.style.color='#B91C1C'; tx.textContent=e.message; } cod.focus(); };
-    const fim=v=>{ document.getElementById('mfaTela')?.remove(); res(v); };
-    ok.onclick=async()=>{ const c=cod.value.replace(/\D/g,''); if(c.length!==6){ tx.style.color='#B91C1C'; tx.textContent='Digite os 6 números do código.'; return; } ok.disabled=true;
-      try{ await chamar({acao:'verificar',codigo:c}); await u.getIdToken(true); fim(true); }catch(e){ tx.style.color='#B91C1C'; tx.textContent=e.message; ok.disabled=false; cod.select(); } };
-    cod.onkeydown=e=>{ if(e.key==='Enter') ok.click(); }; cod.oninput=()=>{ if(cod.value.replace(/\D/g,'').length===6) ok.click(); };
-    document.getElementById('mfaRe').onclick=e=>{ e.preventDefault(); enviar(); };
-    document.getElementById('mfaSair').onclick=async e=>{ e.preventDefault(); fim(false); try{ await F.au.signOut(F.auth); }catch(er){} };
-    if(st.erro && !/código|Entre/.test(st.erro)) { tx.style.color='#B91C1C'; tx.textContent='Não foi possível falar com o servidor: '+st.erro; } else enviar();
+    document.body.insertAdjacentHTML('beforeend',`<div id="mfaTela" role="dialog" aria-modal="true"><div class="mf-w">
+      <div class="mf-logo"><img src="${logo}" alt="NEXUM"><i></i><span>CELL</span></div><div class="mf-c" id="mfaC"></div>
+      <div class="mf-ft"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:1px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Verificação em duas etapas. Este aparelho fica confiável por 30 dias. A NexumCell nunca pede seus códigos por telefone ou WhatsApp.</span></div>
+    </div></div>`);
+    const C=document.getElementById('mfaC'); let tm=null;
+    const fim=v=>{ clearInterval(tm); document.getElementById('mfaTela')?.remove(); res(v); };
+    const sair=async()=>{ fim(false); try{ await F.au.signOut(F.auth); }catch(er){} };
+    const caixas=`<div class="mf-cod" id="mfaCod">${'<input inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Dígito">'.repeat(6)}</div><p class="mf-msg" id="mfaMsg"></p>`;
+    // liga as 6 caixas: digitar, colar, apagar; chama enviar(codigo) quando completa
+    function ligarCaixas(enviar,btn){ const box=C.querySelector('#mfaCod'), ins=[...box.querySelectorAll('input')], msg=C.querySelector('#mfaMsg'); const val=()=>ins.map(i=>i.value).join('');
+      const vai=async()=>{ const c=val(); if(c.length!==6) return; btn.disabled=true; const t0=btn.textContent; btn.textContent='Confirmando…'; box.classList.remove('err'); msg.className='mf-msg'; msg.textContent='';
+        try{ await enviar(c); }catch(e){ btn.textContent=t0; box.classList.add('err'); msg.className='mf-msg e'; msg.textContent=e.message; ins.forEach(i=>i.value=''); ins[0].focus(); btn.disabled=true; } };
+      ins.forEach((i,k)=>{ i.oninput=()=>{ box.classList.remove('err'); const d=i.value.replace(/\D/g,''); if(d.length>1){ d.slice(0,6).split('').forEach((x,j)=>{ if(ins[j]) ins[j].value=x; }); ins[Math.min(5,d.length-1)].focus(); } else { i.value=d; if(d&&k<5) ins[k+1].focus(); } btn.disabled=val().length!==6; if(val().length===6) vai(); };
+        i.onkeydown=e=>{ if(e.key==='Backspace'&&!i.value&&k>0){ ins[k-1].value=''; ins[k-1].focus(); e.preventDefault(); } else if(e.key==='Enter') vai(); else if(e.key==='ArrowLeft'&&k>0) ins[k-1].focus(); else if(e.key==='ArrowRight'&&k<5) ins[k+1].focus(); };
+        i.onpaste=e=>{ const d=(e.clipboardData||window.clipboardData).getData('text').replace(/\D/g,'').slice(0,6); if(!d) return; e.preventDefault(); d.split('').forEach((x,j)=>{ if(ins[j]) ins[j].value=x; }); ins[Math.min(5,d.length-1)].focus(); btn.disabled=val().length!==6; if(val().length===6) vai(); }; });
+      btn.onclick=vai; setTimeout(()=>ins[0].focus(),50); return msg; }
+    // A) login normal: código do Google Authenticator
+    function telaApp(){ C.innerHTML=`<div class="mf-ic">${IC.app}</div><h2>Código do Google Authenticator</h2><p class="mf-sub">Abra o app <b>Google Authenticator</b> no seu celular e digite o código de 6 dígitos da conta <b>NexumCell</b>.</p>${caixas}
+        <button class="mf-btn" id="mfaOk" disabled>Confirmar</button><div class="mf-rw"><button class="mf-ln" id="mfaPerdi">Perdi ou troquei de celular</button><button class="mf-ln cz" id="mfaSair">Usar outra conta</button></div><div id="mfaAj"></div>`;
+      ligarCaixas(async c=>{ await chamar({acao:'totp',codigo:c}); await u.getIdToken(true); fim(true); },C.querySelector('#mfaOk'));
+      C.querySelector('#mfaSair').onclick=sair;
+      C.querySelector('#mfaPerdi').onclick=()=>{ C.querySelector('#mfaAj').innerHTML=`<div class="mf-ajuda">Peça ao <b>Dono</b> para redefinir o seu Google Authenticator (Configurações → Segurança da equipe). Depois, entre de novo: você confirma um código no e-mail e cadastra o app no celular novo.<br><br>Se você é o Dono, crie no Cloudflare a variável <b>MFA_DESLIGADO = 1</b>, entre, redefina o seu autenticador e apague a variável.</div>`; }; }
+    // B) 1º acesso, passo 1: código por e-mail
+    function telaEmail(){ C.innerHTML=`<div class="mf-ic">${IC.mail}</div><h2>Ative a verificação em duas etapas</h2><p class="mf-sub" id="mfaTx">Primeiro confirmamos que é você. Enviando um código para o seu e-mail…</p>${caixas}
+        <button class="mf-btn" id="mfaOk" disabled>Continuar</button><div class="mf-rw"><button class="mf-ln" id="mfaRe" disabled>Reenviar código</button><button class="mf-ln cz" id="mfaSair">Usar outra conta</button></div>`;
+      const tx=C.querySelector('#mfaTx'), re=C.querySelector('#mfaRe'), msg=ligarCaixas(async c=>{ await chamar({acao:'verificar',codigo:c}); telaCadastro(); },C.querySelector('#mfaOk'));
+      const contar=s=>{ clearInterval(tm); re.disabled=true; const p=()=>{ re.textContent=s>0?`Reenviar em 0:${String(s).padStart(2,'0')}`:'Reenviar código'; if(s<=0){ re.disabled=false; clearInterval(tm); } s--; }; p(); tm=setInterval(p,1000); };
+      const enviar=async()=>{ try{ const r=await chamar({acao:'enviar'}); tx.innerHTML=`Passo 1 de 2: digite o código de 6 dígitos enviado para <b>${String(r.email||'o seu e-mail').replace(/[<>&]/g,'')}</b>.`; contar(60); }catch(e){ msg.className='mf-msg e'; msg.textContent=e.message; contar(e.status===429?60:5); } };
+      re.onclick=enviar; C.querySelector('#mfaSair').onclick=sair; enviar(); }
+    // C) 1º acesso, passo 2: cadastrar o Google Authenticator
+    async function telaCadastro(){ clearInterval(tm); let n; try{ n=await chamar({acao:'totpNovo'}); }catch(e){ C.innerHTML=`<h2>Não foi possível continuar</h2><p class="mf-sub">${String(e.message).replace(/[<>&]/g,'')}</p><button class="mf-btn" id="mfaV">Tentar de novo</button>`; C.querySelector('#mfaV').onclick=telaEmail; return; }
+      const cel=/Android|iPhone|iPad/i.test(navigator.userAgent);
+      C.innerHTML=`<div class="mf-ic">${IC.shield}</div><h2>Cadastre o Google Authenticator</h2><p class="mf-sub">Passo 2 de 2. Leva menos de 1 minuto e só é feito uma vez.</p>
+        <div class="mf-steps">
+          <div class="mf-st"><b>1</b><div>Instale o <b>Google Authenticator</b> no seu celular<div class="mf-stores"><a href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank" rel="noopener">Google Play</a><a href="https://apps.apple.com/app/google-authenticator/id388497605" target="_blank" rel="noopener">App Store</a></div></div></div>
+          <div class="mf-st"><b>2</b><div>${cel?'Toque em <b>Adicionar ao app</b> ou, no app, toque em <b>+</b> e use a chave abaixo':'No app, toque em <b>+</b> → <b>Ler código QR</b> e aponte para o código'}
+            ${cel?`<a class="mf-btn s" style="height:44px;margin-top:8px;font-size:14px" href="${n.uri}">Adicionar ao Google Authenticator</a>`:`<div class="mf-qr" id="mfaQr"></div>`}
+            <div class="mf-key"><code>${n.segredo}</code><button id="mfaCp">Copiar chave</button></div><small>Conta: NexumCell · tipo: baseada no tempo</small></div></div>
+          <div class="mf-st"><b>3</b><div>Digite o código de 6 dígitos que aparece no app</div></div></div>
+        ${caixas}<button class="mf-btn" id="mfaOk" disabled>Ativar e entrar</button><div class="mf-rw"><span></span><button class="mf-ln cz" id="mfaSair">Usar outra conta</button></div>`;
+      C.querySelector('#mfaCp').onclick=e=>{ navigator.clipboard?.writeText(n.segredo.replace(/ /g,'')).then(()=>{ e.target.textContent='Copiada'; setTimeout(()=>e.target.textContent='Copiar chave',1800); }); };
+      C.querySelector('#mfaSair').onclick=sair;
+      const qr=C.querySelector('#mfaQr'); if(qr){ const go=()=>{ try{ new window.QRCode(qr,{text:n.uri,width:176,height:176,correctLevel:window.QRCode.CorrectLevel.M}); }catch(e){} };
+        if(window.QRCode) go(); else { const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload=go; document.head.appendChild(s); } }
+      ligarCaixas(async c=>{ await chamar({acao:'totpAtivar',codigo:c}); await u.getIdToken(true); fim(true); },C.querySelector('#mfaOk')); }
+    if(st.erro&&!/código|Entre/.test(st.erro)){ C.innerHTML=`<div class="mf-ic">${IC.shield}</div><h2>Sem conexão com o servidor</h2><p class="mf-sub">${String(st.erro).replace(/[<>&]/g,'')}</p><button class="mf-btn" id="mfaV">Tentar de novo</button><div class="mf-rw"><span></span><button class="mf-ln cz" id="mfaSair">Usar outra conta</button></div>`; C.querySelector('#mfaV').onclick=()=>location.reload(); C.querySelector('#mfaSair').onclick=sair; return; }
+    if(st.totp) telaApp(); else if(st.emailOk) telaCadastro(); else telaEmail();
   });
 }
 async function entrou(user) {
