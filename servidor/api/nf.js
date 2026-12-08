@@ -20,10 +20,11 @@ const FORMA = { PIX: '17', Dinheiro: '01', 'Cartão de débito': '04', 'Cartão 
 export function montarNfce(v, cfg) {
   const dig = (x) => String(x || '').replace(/\D/g, ''), ap = v.aparelho || {};
   const itens = [{ desc: `CELULAR ${ap.marca || ''} ${ap.modelo || ''} ${ap.capacidade || ''}`.replace(/\s+/g, ' ').trim().toUpperCase(), valor: r2(v.valor - (v.acessoriosValor || 0)), cod: ap.catalogoId || 'CEL', ncm: cfg.nfNcm || '85171300', extra: `IMEI ${ap.imei || ''}${ap.imei2 ? ' / ' + ap.imei2 : ''}` }];
-  (v.acessorios || []).forEach((a) => itens.push({ desc: String(a.nome || 'ACESSORIO').toUpperCase(), valor: r2(a.preco), cod: a.id || 'ACS', ncm: cfg.nfNcmAcessorio || '85177900', extra: '' }));
-  const total = r2(itens.reduce((s, i) => s + i.valor, 0));
+  const acsNf = (v.acessorios && v.acessorios.length) ? v.acessorios : (v.comercial?.proposta?.acessorios || []).map((a) => ({ nome: a.nome, preco: a.preco, id: 'ACS' }));
+  acsNf.forEach((a) => itens.push({ desc: String(a.nome || 'ACESSORIO').toUpperCase(), valor: r2(a.preco), cod: a.id || 'ACS', ncm: cfg.nfNcmAcessorio || '85177900', extra: '' }));
+  const total = r2(itens.reduce((s, i) => s + i.valor, 0)), freteNf = r2(v.comercial?.proposta?.frete?.valor || 0);
   const entradaDin = r2(Math.min(total, (v.entradaPaga?.valor || v.entrada || 0)));
-  const usado = r2(v.usado?.valor || 0), aPrazo = r2(Math.max(0, total - entradaDin - usado));
+  const usado = r2(v.usado?.valor || 0), aPrazo = r2(Math.max(0, total + freteNf - entradaDin - usado));
   const formas = [];
   if (entradaDin > 0) formas.push({ forma_pagamento: FORMA[v.entradaPaga?.forma] || '99', valor_pagamento: entradaDin.toFixed(2), ...(['03', '04'].includes(FORMA[v.entradaPaga?.forma]) ? { tipo_integracao: '2' } : {}) });
   if (usado > 0) formas.push({ forma_pagamento: '99', descricao_pagamento: 'Aparelho usado na troca', valor_pagamento: usado.toFixed(2) });
@@ -32,8 +33,9 @@ export function montarNfce(v, cfg) {
     cnpj_emitente: dig(cfg.cnpj), data_emissao: new Date().toISOString(), natureza_operacao: 'VENDA AO CONSUMIDOR',
     tipo_documento: '1', presenca_comprador: '1', finalidade_emissao: '1', consumidor_final: '1', modalidade_frete: '9', local_destino: '1',
     nome_destinatario: String(v.clienteNome || '').slice(0, 60), cpf_destinatario: dig(v.clienteCpf),
-    valor_produtos: total.toFixed(2), valor_desconto: '0.00', valor_total: total.toFixed(2),
-    informacoes_adicionais_contribuinte: `Contrato ${v.numero} · venda a prazo: entrada + ${v.nParcelas}x de R$ ${Number(v.valorParcela || 0).toFixed(2)}`.slice(0, 500),
+    valor_produtos: total.toFixed(2), valor_desconto: '0.00', valor_total: (total + freteNf).toFixed(2),
+    ...(v.comercial?.proposta?.frete?.valor > 0 ? { valor_frete: Number(v.comercial.proposta.frete.valor).toFixed(2), modalidade_frete: '0' } : {}),
+    informacoes_adicionais_contribuinte: (`Contrato ${v.numero} · venda a prazo: entrada + ${v.nParcelas}x de R$ ${Number(v.valorParcela || 0).toFixed(2)}` + (v.comercial?.proposta?.seguro ? ` · ${v.comercial.proposta.seguro.nome}: R$ ${Number(v.comercial.proposta.seguro.preco).toFixed(2)} (contratado à parte, bilhete da seguradora)` : '')).slice(0, 500),
     items: itens.map((i, k) => ({
       numero_item: String(k + 1), codigo_produto: String(i.cod).slice(0, 60), descricao: i.desc.slice(0, 120), codigo_ncm: i.ncm, cfop: cfg.nfCfop || '5102',
       unidade_comercial: 'UN', quantidade_comercial: '1.00', valor_unitario_comercial: i.valor.toFixed(2), valor_bruto: i.valor.toFixed(2),
@@ -54,7 +56,7 @@ export default async function handler(req, res) {
   if (cors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
   try {
-    const b = req.body || {}, quem = await exigirEquipe(req, ['DONO', 'FINANCEIRO', 'GERENTE']);
+    const b = req.body || {}, quem = await exigirEquipe(req, ['DONO', 'FINANCEIRO', 'GERENTE', 'COMERCIAL']);
     const ref = db.collection('vendas').doc(String(b.vendaId)), v = (await ref.get()).data();
     if (!v) throw Object.assign(new Error('venda não encontrada'), { status: 404 });
     if (quem.role === 'GERENTE') { const u = (await db.collection('users').doc(quem.uid).get()).data() || {}; if (u.lojaId !== v.lojaId) throw Object.assign(new Error('sem permissão'), { status: 403 }); }

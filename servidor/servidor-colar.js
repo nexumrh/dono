@@ -312,8 +312,8 @@ async function acharPorSerie(serial) {
   const s = String(serial || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (s.length < 8) throw Object.assign(new Error("N\xFAmero de s\xE9rie inv\xE1lido."), { status: 400 });
   const j = await mdm("/devices?limit=20&include_awaiting_enrollment=true&search=" + encodeURIComponent(s));
-  const lista3 = (j.data || []).map((d) => ({ id: d.id, ...d.attributes }));
-  return lista3.find((d) => String(d.serial_number || "").toUpperCase() === s) || null;
+  const lista4 = (j.data || []).map((d) => ({ id: d.id, ...d.attributes }));
+  return lista4.find((d) => String(d.serial_number || "").toUpperCase() === s) || null;
 }
 function etapaTotal(d) {
   if (d.etapaTotalDias != null) return Math.max(1, +d.etapaTotalDias || 7);
@@ -1144,7 +1144,7 @@ async function relatorioDiarioCrm(cfg = {}, forcar = false) {
   const h = hoje(), ref = db.collection("relatoriosCrm").doc(h);
   if (!forcar && (await ref.get()).exists) return { relDiario: "j\xE1 feito hoje" };
   const ini = (/* @__PURE__ */ new Date(h + "T00:00:00-03:00")).getTime();
-  const [at, ch, atr, av, wa, app, mk] = await Promise.all([lista2("atendimentos", "atualizadoEm", ini), lista2("chamados", "criadoEm", ini), lista2("crmAtrib", "em", ini - 7 * 864e5), lista2("crmAvaliacoes", "em", ini), lista2("waConversas", "atualizadoEm", ini), lista2("suporteApp", "atualizadoEm", ini), lista2("crmMarcas", "atualizadoEm", ini)]);
+  const [at, ch, atr, av, wa, app, mk] = await Promise.all([lista3("atendimentos", "atualizadoEm", ini), lista3("chamados", "criadoEm", ini), lista3("crmAtrib", "em", ini - 7 * 864e5), lista3("crmAvaliacoes", "em", ini), lista3("waConversas", "atualizadoEm", ini), lista3("suporteApp", "atualizadoEm", ini), lista3("crmMarcas", "atualizadoEm", ini)]);
   const humanos = at.filter((a) => a.status !== "BOT" && (a.encaminhadoEm || 0) >= ini);
   const tempos = humanos.map((a) => {
     const r = (a.msgs || []).find((m) => m.de === "atendente" && !m.auto && (+m.em || 0) >= (+a.encaminhadoEm || 0));
@@ -1209,7 +1209,7 @@ async function relatorioDiarioCrm(cfg = {}, forcar = false) {
 async function lembretePesquisa() {
   const agora = Date.now();
   let n = 0;
-  const l = await lista2("atendimentos", "concluidoEm", agora - 48 * 36e5);
+  const l = await lista3("atendimentos", "concluidoEm", agora - 48 * 36e5);
   for (const a of l) {
     if (a.status !== "CONCLUIDO" || a.pesquisa || a.lembretePesquisaEm || (a.concluidoEm || 0) > agora - 24 * 36e5) continue;
     if (!(a.msgs || []).some((m) => m.de === "atendente" && !m.auto)) continue;
@@ -1220,7 +1220,7 @@ async function lembretePesquisa() {
 }
 async function avisoPrioridade() {
   if (!brevoLigado() || !process.env.DONO_EMAIL) return { prioridade: "sem e-mail" };
-  const l = (await lista2("crmMarcas", "atualizadoEm", Date.now() - 6 * 36e5)).filter((a) => a.prioridade && (a.prioridadeEm || 0) > Date.now() - 6 * 36e5 && !a.prioridadeAvisadoEm);
+  const l = (await lista3("crmMarcas", "atualizadoEm", Date.now() - 6 * 36e5)).filter((a) => a.prioridade && (a.prioridadeEm || 0) > Date.now() - 6 * 36e5 && !a.prioridadeAvisadoEm);
   if (!l.length) return { prioridade: 0 };
   const linhas = l.slice(0, 10).map((a) => `<li><b>${a.prioridadeNome || a.key}</b> \xB7 ${a.prioridadeMotivo || "prioridade alta"}</li>`).join("");
   await enviarEmail({ para: process.env.DONO_EMAIL, assunto: `${l.length} atendimento(s) com prioridade alta no CRM`, html: `<div style="font-family:Arial,sans-serif;color:#0A1733"><h2 style="margin:0 0 8px">Atendimentos que pedem aten\xE7\xE3o</h2><p style="color:#5B6478">Pessoa irritada ou urg\xEAncia alta. Eles j\xE1 est\xE3o no topo da fila do CRM.</p><ul>${linhas}</ul></div>` });
@@ -1267,13 +1267,13 @@ async function autoEncerrar() {
   }
   return { autoEncerrados: n };
 }
-var lista2, minFmt, _ex;
+var lista3, minFmt, _ex;
 var init_crm_rotinas = __esm({
   "api/crm-rotinas.js"() {
     init_base();
     init_brevo();
     init_erros();
-    lista2 = async (c, campo, desde) => (await db.collection(c).where(campo, ">=", desde).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+    lista3 = async (c, campo, desde) => (await db.collection(c).where(campo, ">=", desde).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
     minFmt = (m) => m == null ? "\u2014" : m < 60 ? Math.round(m) + " min" : Math.floor(m / 60) + " h " + String(Math.round(m % 60)).padStart(2, "0");
     _ex = null;
   }
@@ -1480,7 +1480,9 @@ async function transferir(b, q) {
     criadoPor: q.nome,
     atualizadoEm: agora
   }, { merge: true });
-  await ref.set({ comercial: { ...v.comercial, etapa: "INSTALACAO", transferidoEm: agora, transferidoPor: q.nome, entrega: { ...e } } }, { merge: true });
+  const envio = (b.modalidade || v.comercial?.proposta?.modalidade) === "ENVIO";
+  if (envio) await db.collection("entregas").doc(String(b.vendaId)).set({ tipo: "ENVIO", obs: `ENVIO COM A TRAVA (venda do comercial ${q.nome}): 1) instalar a trava na loja pelo QR com o IMEI do aparelho; 2) mandar o contrato para o cliente assinar pelo link; 3) receber a entrada por PIX; 4) embalar com ${(v.comercial?.proposta?.acessorios || []).map((a) => a.nome).join(", ") || "os itens da proposta"} e enviar; 5) informar o c\xF3digo de rastreio ao comercial.` }, { merge: true });
+  await ref.set({ comercial: { ...v.comercial, etapa: "INSTALACAO", modalidade: envio ? "ENVIO" : "ENTREGA", transferidoEm: agora, transferidoPor: q.nome, entrega: { ...e } } }, { merge: true });
   await whats((c.telefones || [])[0], `*NexumCell \xB7 Pedido confirmado*
 
 Ol\xE1, ${String(v.clienteNome || "").split(" ")[0]}. O seu pedido foi confirmado.
@@ -1496,6 +1498,217 @@ Protocolo da venda: n\xBA ${v.numero}.`, q.nome);
   await log("Venda do comercial: transferida para instala\xE7\xE3o", b.vendaId, `entrega ${fmtD(e.data)} ${e.periodo || ""} \xB7 ${e.bairro} \xB7 ${inst?.nome || "instalador a definir"}`, q);
   return { ok: true };
 }
+var lista = (txt7, padrao) => String(txt7 || padrao).split(/[\n;,]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+  const [n, v] = x.split("=");
+  return { nome: String(n || "").trim().slice(0, 60), preco: r22(String(v || "0").replace(",", ".")) };
+}).filter((x) => x.nome && x.preco >= 0);
+var acessoriosCfg = (cfg) => lista(cfg.acessoriosComercial, "Capinha=39.90;Pel\xEDcula de vidro=29.90;Carregador turbo=59.90;Fone de ouvido=39.90");
+var seguroCfg = (cfg) => lista(cfg.seguroComercial, "Seguro roubo e quebra (12 meses)=149.90")[0] || null;
+async function viaCep(c) {
+  try {
+    const r = await fetch("https://viacep.com.br/ws/" + c + "/json/");
+    const j = await r.json();
+    return j && !j.erro ? j : {};
+  } catch (e) {
+    return {};
+  }
+}
+async function calcularFrete(cep, valorDeclarado = 0) {
+  const c = so(cep);
+  if (c.length !== 8) throw erro("CEP inv\xE1lido.");
+  const cfg = await config(), via = await viaCep(c), opcoes = [];
+  if (process.env.MELHOR_ENVIO_TOKEN && so(cfg.freteCepOrigem).length === 8) {
+    try {
+      const r = await fetch((process.env.MELHOR_ENVIO_URL || "https://melhorenvio.com.br").replace(/\/$/, "") + "/api/v2/me/shipment/calculate", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + process.env.MELHOR_ENVIO_TOKEN, "Content-Type": "application/json", Accept: "application/json", "User-Agent": "NexumCell" },
+        body: JSON.stringify({ from: { postal_code: so(cfg.freteCepOrigem) }, to: { postal_code: c }, package: { height: 8, width: 12, length: 18, weight: 0.6 }, options: { insurance_value: r22(valorDeclarado), receipt: false, own_hand: false } })
+      });
+      const j = await r.json().catch(() => []);
+      (Array.isArray(j) ? j : []).filter((x) => !x.error && (x.custom_price || x.price)).forEach((x) => opcoes.push({ nome: `${x.company?.name || ""} ${x.name || ""}`.trim(), valor: r22(+x.custom_price || +x.price), prazo: +x.custom_delivery_time || +x.delivery_time || null }));
+    } catch (e) {
+      console.warn("melhorenvio", e.message);
+    }
+  }
+  if (!opcoes.length) {
+    const tab = String(cfg.freteTabela || "PR=25:3;*=45:7").split(/[\n;,]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+      const [k, v] = x.split("="), [val, pz] = String(v || "").split(":");
+      return { k: String(k || "").trim().toLowerCase(), valor: r22(String(val || "0").replace(",", ".")), prazo: +pz || null };
+    });
+    const t = tab.find((x) => x.k === String(via.localidade || "").toLowerCase()) || tab.find((x) => x.k === String(via.uf || "").toLowerCase()) || tab.find((x) => x.k === "*");
+    if (t) opcoes.push({ nome: t.valor ? "Envio NexumCell" : "Entrega gr\xE1tis", valor: t.valor, prazo: t.prazo });
+  }
+  return { cep: c, cidade: via.localidade || "", uf: via.uf || "", endereco: via.logradouro ? `${via.logradouro}, ${via.bairro || ""}` : "", opcoes: opcoes.sort((a, b) => a.valor - b.valor) };
+}
+async function notaNaConversa(v, texto) {
+  const tel = so(v.remota?.tel || v.cliente?.telefones?.[0]);
+  if (!tel) return;
+  const num = n55(tel), ref = db.collection("waConversas").doc(num), agora = Date.now();
+  await ref.collection("msgs").add({ de: "sistema", t: texto, em: agora, auto: true }).catch(() => {
+  });
+  await ref.set({ numero: num, nome: v.clienteNome || "", ultimaMsg: texto.slice(0, 120), ultimaDe: "cliente", atualizadoEm: agora, naoLido: true, fila: "comercial", fim: false }, { merge: true }).catch(() => {
+  });
+}
+async function linkEscolha(b, q) {
+  const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
+  if (!v || v.canal !== "COMERCIAL") throw erro("Venda do comercial n\xE3o encontrada", 404);
+  if (v.status !== "APROVADA") throw erro("O link de escolha do aparelho s\xF3 vai depois que o cr\xE9dito for aprovado.");
+  const t = v.comercial?.escolhaToken || tok(24);
+  await ref.set({ comercial: { ...v.comercial, escolhaToken: t, escolhaEnviadaEm: Date.now(), etapa: "ESCOLHA" } }, { merge: true });
+  const link = URL_CLIENTE + "escolher.html?t=" + encodeURIComponent(t);
+  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell \xB7 Cr\xE9dito aprovado* \u2705
+
+Ol\xE1, ${String(v.clienteNome || "").split(" ")[0]}! Agora escolha o seu celular e os acess\xF3rios pelo link:
+${link}
+
+Depois o nosso Comercial manda a proposta completa para voc\xEA conferir.`, q.nome);
+  await log("Venda do comercial: link de escolha do aparelho enviado", b.vendaId, `n\xBA ${v.numero}`, q);
+  return { ok: true, link };
+}
+async function proposta(b, q) {
+  const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
+  if (!v || v.canal !== "COMERCIAL") throw erro("Venda do comercial n\xE3o encontrada", 404);
+  if (v.status !== "APROVADA") throw erro("A proposta precisa estar aprovada para montar a oferta.");
+  const x = (await db.collection("catalogo").doc(String(b.catalogoId)).get()).data();
+  if (!x || x.ativo === false || !(x.preco > 0)) throw erro("Aparelho indispon\xEDvel no cat\xE1logo.");
+  const cfg = await config(), crmCfg = (await db.collection("config").doc("crm").get()).data() || {}, maxDesc = Math.min(50, Math.max(0, Number(cfg.descontoComercialMax ?? crmCfg.descontoComercialMax ?? 10)));
+  const desc = Math.max(0, Math.min(maxDesc, Number(b.desconto) || 0)), preco = r22(x.preco * (1 - desc / 100)), juros = x.juros != null && x.juros !== "" ? Number(x.juros) : Number(cfg.jurosFinanciamentoPct) || 0;
+  const permitidos = acessoriosCfg(cfg), acs = (Array.isArray(b.acessorios) ? b.acessorios : []).map((a) => permitidos.find((p) => p.nome === a.nome)).filter(Boolean).slice(0, 10);
+  const seg = b.seguro ? seguroCfg(cfg) : null, fr = b.frete && Number(b.frete.valor) >= 0 ? { nome: String(b.frete.nome || "Envio").slice(0, 60), valor: r22(b.frete.valor), prazo: Number(b.frete.prazo) || null, cep: so(b.frete.cep) } : null;
+  const extras = r22(acs.reduce((s, a) => s + a.preco, 0) + (seg?.preco || 0) + (fr?.valor || 0)), total = r22(preco + extras);
+  const contra = v.analise?.contraproposta || {}, entPct = Math.max(Number(cfg.entradaPct) || 30, Number(contra.entradaPct) || 0), limite2 = Number(contra.limite || v.analise?.limite) || 0;
+  const entrada = r22(b.entrada), n = Math.floor(Number(b.n) || 0), opc = String(cfg.parcelasOpcoes || "6,10,12").split(",").map((z) => +z.trim()).filter(Boolean);
+  if (entrada < r22(total * entPct / 100)) throw erro(`A entrada m\xEDnima \xE9 ${entPct}% (${brl(total * entPct / 100)}).`);
+  if (entrada >= total) throw erro("A entrada precisa ser menor que o total.");
+  if (limite2 && total - entrada > limite2) throw erro(`O valor financiado (${brl(total - entrada)}) passa do aprovado (${brl(limite2)}). Aumente a entrada para ${brl(total - limite2)} ou tire itens.`);
+  if (!opc.includes(n)) throw erro(`Escolha o n\xFAmero de parcelas entre: ${opc.join(", ")}.`);
+  const venc = /^\d{4}-\d{2}-\d{2}$/.test(b.venc || "") && b.venc > hoje() ? b.venc : addMeses(hoje(), 1);
+  const parcela = r22((total * (1 + juros / 100) - entrada) / n), token = tok(24), agora = Date.now(), modalidade = b.modalidade === "ENTREGA" ? "ENTREGA" : "ENVIO";
+  const of = { catalogoId: b.catalogoId, marca: x.marca, modelo: x.modelo, capacidade: x.capacidade || "", precoTabela: x.preco, desconto: desc, preco, juros, entrada, n, parcela, total: r22(entrada + parcela * n), venc, em: agora, por: q.nome };
+  const pr = {
+    itens: [{ nome: `${x.marca} ${x.modelo} ${x.capacidade || ""}`.trim(), valor: preco, tipo: "APARELHO" }, ...acs.map((a) => ({ nome: a.nome, valor: a.preco, tipo: "ACESSORIO" })), ...seg ? [{ nome: seg.nome, valor: seg.preco, tipo: "SEGURO" }] : [], ...fr ? [{ nome: `Frete \xB7 ${fr.nome}${fr.prazo ? ` (${fr.prazo} dia(s) \xFAteis)` : ""}`, valor: fr.valor, tipo: "FRETE" }] : []],
+    acessorios: acs,
+    seguro: seg,
+    frete: fr,
+    total,
+    entrada,
+    n,
+    parcela,
+    totalPrazo: r22(entrada + parcela * n),
+    juros,
+    venc,
+    modalidade,
+    token,
+    enviadaEm: agora,
+    por: q.nome,
+    validaAte: agora + 3 * 864e5
+  };
+  await ref.set({ comercial: { ...v.comercial, oferta: of, proposta: pr, etapa: "OFERTA", aceiteEm: null } }, { merge: true });
+  const link = URL_CLIENTE + "proposta.html?t=" + encodeURIComponent(token);
+  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell \xB7 Sua proposta est\xE1 pronta*
+
+Ol\xE1, ${String(v.clienteNome || "").split(" ")[0]}! Confira tudo, baixe o PDF e responda *Concordo* ou *N\xE3o concordo* pelo link:
+${link}
+
+*${pr.itens[0].nome}*${acs.length ? " + " + acs.map((a) => a.nome).join(", ") : ""}${seg ? " + seguro" : ""}
+Entrada ${brl(entrada)} + ${n}x de ${brl(parcela)}
+
+A proposta vale 3 dias.`, q.nome);
+  await log("Venda do comercial: proposta enviada", b.vendaId, `${pr.itens.map((i) => i.nome).join(" + ")} \xB7 total ${brl(total)} \xB7 entrada ${brl(entrada)} \xB7 ${n}x ${brl(parcela)} \xB7 ${modalidade}`, q);
+  return { ok: true, proposta: pr, link };
+}
+async function rastreio(b, q) {
+  const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
+  if (!v || v.canal !== "COMERCIAL") throw erro("Venda n\xE3o encontrada", 404);
+  const cod = String(b.codigo || "").trim().toUpperCase().slice(0, 40);
+  if (cod.length < 6) throw erro("Informe o c\xF3digo de rastreio.");
+  await ref.set({ comercial: { ...v.comercial, rastreio: { codigo: cod, transportadora: String(b.transportadora || "").slice(0, 40), em: Date.now(), por: q.nome } } }, { merge: true });
+  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell \xB7 Seu celular foi enviado* \u{1F4E6}
+
+C\xF3digo de rastreio: *${cod}*${b.transportadora ? ` (${b.transportadora})` : ""}
+Acompanhe em https://rastreamento.correios.com.br/app/index.php ou no site da transportadora.
+
+O aparelho j\xE1 vai com o app NexumCell instalado. Ao receber, ligue no Wi-Fi e abra o app NexumCell.`, q.nome);
+  await log("Venda do comercial: c\xF3digo de rastreio", b.vendaId, cod, q);
+  return { ok: true };
+}
+async function datacon(b, q) {
+  const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
+  if (!v || v.canal !== "COMERCIAL") throw erro("Venda n\xE3o encontrada", 404);
+  const prot = String(b.protocolo || "").trim().toUpperCase().slice(0, 30);
+  if (prot.length < 4) throw erro("Informe o protocolo da venda no DATACON.");
+  await ref.set({ comercial: { ...v.comercial, datacon: { protocolo: prot, em: Date.now(), por: q.nome } } }, { merge: true });
+  await log("Venda do comercial lan\xE7ada no DATACON", b.vendaId, prot, q);
+  return { ok: true };
+}
+async function comercialCliente(req, res) {
+  if (cors(req, res)) return;
+  if (req.method !== "POST") return res.status(405).json({ erro: "Use POST." });
+  try {
+    const b = req.body || {}, t = String(b.t || "");
+    if (t.length < 20) throw erro("Link inv\xE1lido.", 404);
+    const cfg = await config();
+    if (b.acao === "escolha" || b.acao === "escolher") {
+      const qs = await db.collection("vendas").where("comercial.escolhaToken", "==", t).limit(1).get();
+      if (qs.empty) throw erro("Link inv\xE1lido ou vencido.", 404);
+      const d = qs.docs[0], v = d.data();
+      if (v.status !== "APROVADA") throw erro("Esta proposta n\xE3o est\xE1 mais dispon\xEDvel. Fale com o Comercial NexumCell pelo WhatsApp.", 410);
+      const contra = v.analise?.contraproposta || {}, entPct = Math.max(Number(cfg.entradaPct) || 30, Number(contra.entradaPct) || 0), limite2 = Number(contra.limite || v.analise?.limite) || 0;
+      const cat = (await db.collection("catalogo").get()).docs.map((x2) => ({ id: x2.id, ...x2.data() })).filter((x2) => x2.ativo !== false && x2.preco > 0 && !x2.semTrava);
+      if (b.acao === "escolha") return res.status(200).json({
+        ok: true,
+        nome: String(v.clienteNome || "").split(" ")[0],
+        limite: limite2,
+        entradaPct: entPct,
+        parcelas: String(cfg.parcelasOpcoes || "6,10,12"),
+        jurosPadrao: Number(cfg.jurosFinanciamentoPct) || 0,
+        aparelhos: cat.map((x2) => ({ id: x2.id, marca: x2.marca, modelo: x2.modelo, capacidade: x2.capacidade || "", preco: x2.preco, juros: x2.juros ?? null, foto: x2.foto || "", cabe: !limite2 || x2.preco * (1 - entPct / 100) <= limite2 })).sort((a, c) => a.preco - c.preco),
+        acessorios: acessoriosCfg(cfg),
+        seguro: seguroCfg(cfg),
+        escolha: v.comercial?.escolha || null
+      });
+      const x = cat.find((c) => c.id === String(b.catalogoId));
+      if (!x) throw erro("Escolha um aparelho da lista.");
+      const acs = acessoriosCfg(cfg).filter((a) => (b.acessorios || []).includes(a.nome)), seg = b.seguro ? seguroCfg(cfg) : null, cep = so(b.cep);
+      const es = { catalogoId: x.id, aparelho: `${x.marca} ${x.modelo} ${x.capacidade || ""}`.trim(), preco: x.preco, acessorios: acs, seguro: seg, cep: cep.length === 8 ? cep : "", endereco: String(b.endereco || "").slice(0, 160), em: Date.now() };
+      await d.ref.set({ comercial: { ...v.comercial, escolha: es, etapa: "ESCOLHEU" } }, { merge: true });
+      await notaNaConversa(v, `\u{1F6D2} O cliente escolheu pelo link: ${es.aparelho}${acs.length ? " + " + acs.map((a) => a.nome).join(", ") : ""}${seg ? " + seguro" : ""}${es.cep ? " \xB7 CEP " + es.cep : ""}. Monte a proposta na venda n\xBA ${v.numero}.`);
+      await db.collection("logs").add({ em: Date.now(), acao: "Cliente escolheu o aparelho pelo link", alvo: d.id, detalhe: es.aparelho, nome: "Cliente", role: "CLIENTE" }).catch(() => {
+      });
+      return res.status(200).json({ ok: true });
+    }
+    if (b.acao === "proposta" || b.acao === "responder") {
+      const qs = await db.collection("vendas").where("comercial.proposta.token", "==", t).limit(1).get();
+      if (qs.empty) throw erro("Link inv\xE1lido ou vencido.", 404);
+      const d = qs.docs[0], v = d.data(), pr = v.comercial.proposta, resp = v.comercial.aceiteEm ? "CONCORDO" : v.status === "CANCELADA" ? "NAO_CONCORDO" : "";
+      const dados = { ok: true, numero: v.numero, nome: v.clienteNome || "", cpf: v.clienteCpf ? "***." + v.clienteCpf.slice(3, 6) + ".***-" + v.clienteCpf.slice(9) : "", empresa: cfg.empresa || "NexumCell", ...pr, token: void 0, resposta: resp, vencida: Date.now() > (pr.validaAte || 0) && !resp };
+      if (b.acao === "proposta") return res.status(200).json(dados);
+      if (resp) throw erro("Esta proposta j\xE1 foi respondida.", 409);
+      if (dados.vencida) throw erro("A proposta venceu. Pe\xE7a uma nova ao Comercial NexumCell.", 410);
+      if (v.status !== "APROVADA") throw erro("Esta proposta n\xE3o est\xE1 mais dispon\xEDvel.", 410);
+      const agora = Date.now(), tel = v.remota?.tel || v.cliente?.telefones?.[0];
+      if (b.concordo) {
+        await d.ref.set({ comercial: { ...v.comercial, aceiteEm: agora, etapa: "ACEITA", proposta: { ...pr, resposta: "CONCORDO", respondidaEm: agora } } }, { merge: true });
+        await notaNaConversa(v, `\u2705 O cliente CONCORDOU com a proposta da venda n\xBA ${v.numero}. Transfira para a loja instalar a trava e enviar.`);
+        await whats(tel, `*NexumCell \xB7 Proposta aceita* \u2705
+
+Obrigado! Agora a loja prepara o seu celular: instala o app NexumCell, envia o contrato para voc\xEA assinar pelo celular e combina o pagamento da entrada. Em seguida o aparelho \xE9 enviado.`, "Comercial NexumCell");
+      } else {
+        const motivo = String(b.motivo || "").slice(0, 300);
+        await d.ref.set({ status: "CANCELADA", canceladoEm: agora, motivoCancelamento: "Cliente n\xE3o concordou com a proposta" + (motivo ? ": " + motivo : ""), comercial: { ...v.comercial, etapa: "RECUSADA", proposta: { ...pr, resposta: "NAO_CONCORDO", respondidaEm: agora, motivo } } }, { merge: true });
+        await notaNaConversa(v, `\u274C O cliente N\xC3O concordou com a proposta da venda n\xBA ${v.numero}${motivo ? " (" + motivo + ")" : ""}. A venda foi cancelada pelo sistema.`);
+        await whats(tel, `Tudo bem! A proposta foi cancelada. Se quiser outra condi\xE7\xE3o, \xE9 s\xF3 responder por aqui que o nosso Comercial monta uma nova para voc\xEA.`, "Comercial NexumCell");
+      }
+      await db.collection("logs").add({ em: agora, acao: b.concordo ? "Cliente concordou com a proposta" : "Cliente n\xE3o concordou: venda cancelada", alvo: d.id, detalhe: `n\xBA ${v.numero}`, nome: "Cliente", role: "CLIENTE" }).catch(() => {
+      });
+      return res.status(200).json({ ok: true });
+    }
+    if (b.acao === "frete") return res.status(200).json(await calcularFrete(b.cep, 0));
+    throw erro("a\xE7\xE3o desconhecida");
+  } catch (e) {
+    return res.status(e.status || 500).json({ erro: e.message });
+  }
+}
 async function handler2(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
@@ -1504,6 +1717,11 @@ async function handler2(req, res) {
     if (b.acao === "criar") return res.status(200).json(await criar(b, q));
     if (b.acao === "oferta") return res.status(200).json(await oferta(b, q));
     if (b.acao === "transferir") return res.status(200).json(await transferir(b, q));
+    if (b.acao === "linkEscolha") return res.status(200).json(await linkEscolha(b, q));
+    if (b.acao === "proposta") return res.status(200).json(await proposta(b, q));
+    if (b.acao === "frete") return res.status(200).json(await calcularFrete(b.cep, b.valor));
+    if (b.acao === "rastreio") return res.status(200).json(await rastreio(b, q));
+    if (b.acao === "datacon") return res.status(200).json(await datacon(b, q));
     if (b.acao === "reenviar") {
       const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
       if (!v || v.canal !== "COMERCIAL" || v.status !== "REMOTA") throw erro("S\xF3 d\xE1 para reenviar enquanto o cliente n\xE3o mandou os documentos.");
@@ -1850,10 +2068,10 @@ async function modelosAtivos(chave, forcar = false) {
   return null;
 }
 async function escolherModelo(chave, tipo = "texto", preferido = "", evitar = []) {
-  const pref = tipo === "visao" ? VISAO : TEXTO, lista3 = [preferido, ...pref].filter((m) => m && !evitar.includes(m));
+  const pref = tipo === "visao" ? VISAO : TEXTO, lista4 = [preferido, ...pref].filter((m) => m && !evitar.includes(m));
   const ids = await modelosAtivos(chave, evitar.length > 0);
-  if (!ids) return lista3[0] || pref[0];
-  return lista3.find((m) => ids.includes(m)) || ids.find((m) => !evitar.includes(m) && !RX_FORA.test(m) && (tipo === "visao" ? RX_VISAO.test(m) : /gpt-oss|qwen|llama|kimi|gemma|mistral/i.test(m))) || lista3[0] || pref[0];
+  if (!ids) return lista4[0] || pref[0];
+  return lista4.find((m) => ids.includes(m)) || ids.find((m) => !evitar.includes(m) && !RX_FORA.test(m) && (tipo === "visao" ? RX_VISAO.test(m) : /gpt-oss|qwen|llama|kimi|gemma|mistral/i.test(m))) || lista4[0] || pref[0];
 }
 var extrasModelo = (m) => /gpt-oss/i.test(m) ? { reasoning_effort: "low" } : /qwen3\.?8/i.test(m) ? { reasoning_effort: "none" } : {};
 var tokensModelo = (m, max) => /gpt-oss|qwen3/i.test(m) ? max + 800 : max;
@@ -3182,7 +3400,7 @@ ${cfg.empresa || "NexumCell"}`;
 init_base();
 init_brevo();
 var brl5 = (n) => "R$ " + (Number(n) || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-var lista = async (c, campo, desde) => (await db.collection(c).where(campo, ">=", desde).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+var lista2 = async (c, campo, desde) => (await db.collection(c).where(campo, ">=", desde).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
 async function relatorioCrm(cfg, forcar = false) {
   if (cfg.relCrm === "nao") return { relatorioCrm: "desligado" };
   const h = hoje();
@@ -3194,15 +3412,15 @@ async function relatorioCrm(cfg, forcar = false) {
   if (!forcar && (await marca.get()).exists) return { relatorioCrm: "j\xE1 enviado hoje" };
   const desde = Date.now() - 7 * 864e5, desdeIso = new Date(desde).toISOString().slice(0, 10);
   const [at, app, ch, ped, wa, atr, av, pr, ac] = await Promise.all([
-    lista("atendimentos", "criadoEm", desde),
-    lista("suporteApp", "atualizadoEm", desde),
-    lista("chamados", "criadoEm", desde),
-    lista("pedidos", "criadoEm", desde),
-    lista("waConversas", "atualizadoEm", desde),
-    lista("crmAtrib", "em", desde),
-    lista("crmAvaliacoes", "em", desde),
-    lista("crmPromessas", "em", desde),
-    lista("crmAcordos", "em", desde)
+    lista2("atendimentos", "criadoEm", desde),
+    lista2("suporteApp", "atualizadoEm", desde),
+    lista2("chamados", "criadoEm", desde),
+    lista2("pedidos", "criadoEm", desde),
+    lista2("waConversas", "atualizadoEm", desde),
+    lista2("crmAtrib", "em", desde),
+    lista2("crmAvaliacoes", "em", desde),
+    lista2("crmPromessas", "em", desde),
+    lista2("crmAcordos", "em", desde)
   ]);
   const total = at.length + app.length + ch.length + ped.length + wa.length, fin = atr.filter((a) => (a.finalizadoEm || 0) >= desde);
   const media = av.length ? (av.reduce((s, a) => s + (+a.nota || 0), 0) / av.length).toFixed(1) : "\u2014";
@@ -3386,8 +3604,8 @@ async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
   else if (idade > R.idadeMax) reprova.push(`idade ${idade} acima de ${R.idadeMax}`);
   if (!(c.renda >= R.rendaMin)) reprova.push(`renda abaixo do m\xEDnimo (R$ ${R.rendaMin})`);
   if (R.cidades) {
-    const lista3 = R.cidades.split(",").map(sem).filter(Boolean);
-    if (lista3.length && !lista3.includes(sem(c.cidade))) manual.push(`cidade fora da \xE1rea (${c.cidade || "\u2014"})`);
+    const lista4 = R.cidades.split(",").map(sem).filter(Boolean);
+    if (lista4.length && !lista4.includes(sem(c.cidade))) manual.push(`cidade fora da \xE1rea (${c.cidade || "\u2014"})`);
   }
   if (R.exigirDocOriginal && vf.documentoOriginal === false) manual.push("documento parece c\xF3pia ou foto de tela");
   if (R.exigirRosto && vf.face?.mesma_pessoa && vf.face.mesma_pessoa !== "sim") manual.push(`rosto x documento: ${vf.face.mesma_pessoa}`);
@@ -5165,10 +5383,11 @@ var FORMA = { PIX: "17", Dinheiro: "01", "Cart\xE3o de d\xE9bito": "04", "Cart\x
 function montarNfce(v, cfg) {
   const dig5 = (x) => String(x || "").replace(/\D/g, ""), ap = v.aparelho || {};
   const itens = [{ desc: `CELULAR ${ap.marca || ""} ${ap.modelo || ""} ${ap.capacidade || ""}`.replace(/\s+/g, " ").trim().toUpperCase(), valor: r2(v.valor - (v.acessoriosValor || 0)), cod: ap.catalogoId || "CEL", ncm: cfg.nfNcm || "85171300", extra: `IMEI ${ap.imei || ""}${ap.imei2 ? " / " + ap.imei2 : ""}` }];
-  (v.acessorios || []).forEach((a) => itens.push({ desc: String(a.nome || "ACESSORIO").toUpperCase(), valor: r2(a.preco), cod: a.id || "ACS", ncm: cfg.nfNcmAcessorio || "85177900", extra: "" }));
-  const total = r2(itens.reduce((s, i) => s + i.valor, 0));
+  const acsNf = v.acessorios && v.acessorios.length ? v.acessorios : (v.comercial?.proposta?.acessorios || []).map((a) => ({ nome: a.nome, preco: a.preco, id: "ACS" }));
+  acsNf.forEach((a) => itens.push({ desc: String(a.nome || "ACESSORIO").toUpperCase(), valor: r2(a.preco), cod: a.id || "ACS", ncm: cfg.nfNcmAcessorio || "85177900", extra: "" }));
+  const total = r2(itens.reduce((s, i) => s + i.valor, 0)), freteNf = r2(v.comercial?.proposta?.frete?.valor || 0);
   const entradaDin = r2(Math.min(total, v.entradaPaga?.valor || v.entrada || 0));
-  const usado = r2(v.usado?.valor || 0), aPrazo = r2(Math.max(0, total - entradaDin - usado));
+  const usado = r2(v.usado?.valor || 0), aPrazo = r2(Math.max(0, total + freteNf - entradaDin - usado));
   const formas = [];
   if (entradaDin > 0) formas.push({ forma_pagamento: FORMA[v.entradaPaga?.forma] || "99", valor_pagamento: entradaDin.toFixed(2), ...["03", "04"].includes(FORMA[v.entradaPaga?.forma]) ? { tipo_integracao: "2" } : {} });
   if (usado > 0) formas.push({ forma_pagamento: "99", descricao_pagamento: "Aparelho usado na troca", valor_pagamento: usado.toFixed(2) });
@@ -5187,8 +5406,9 @@ function montarNfce(v, cfg) {
     cpf_destinatario: dig5(v.clienteCpf),
     valor_produtos: total.toFixed(2),
     valor_desconto: "0.00",
-    valor_total: total.toFixed(2),
-    informacoes_adicionais_contribuinte: `Contrato ${v.numero} \xB7 venda a prazo: entrada + ${v.nParcelas}x de R$ ${Number(v.valorParcela || 0).toFixed(2)}`.slice(0, 500),
+    valor_total: (total + freteNf).toFixed(2),
+    ...v.comercial?.proposta?.frete?.valor > 0 ? { valor_frete: Number(v.comercial.proposta.frete.valor).toFixed(2), modalidade_frete: "0" } : {},
+    informacoes_adicionais_contribuinte: (`Contrato ${v.numero} \xB7 venda a prazo: entrada + ${v.nParcelas}x de R$ ${Number(v.valorParcela || 0).toFixed(2)}` + (v.comercial?.proposta?.seguro ? ` \xB7 ${v.comercial.proposta.seguro.nome}: R$ ${Number(v.comercial.proposta.seguro.preco).toFixed(2)} (contratado \xE0 parte, bilhete da seguradora)` : "")).slice(0, 500),
     items: itens.map((i, k) => ({
       numero_item: String(k + 1),
       codigo_produto: String(i.cod).slice(0, 60),
@@ -5228,7 +5448,7 @@ async function handler19(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
-    const b = req.body || {}, quem = await exigirEquipe(req, ["DONO", "FINANCEIRO", "GERENTE"]);
+    const b = req.body || {}, quem = await exigirEquipe(req, ["DONO", "FINANCEIRO", "GERENTE", "COMERCIAL"]);
     const ref = db.collection("vendas").doc(String(b.vendaId)), v = (await ref.get()).data();
     if (!v) throw Object.assign(new Error("venda n\xE3o encontrada"), { status: 404 });
     if (quem.role === "GERENTE") {
@@ -5530,11 +5750,11 @@ async function gravarFotos(solId, lojas, fotosIn, exigir) {
   for (const [i, l] of lojas.entries()) {
     const f = (fotosIn || [])[i] || {}, cont = {};
     for (const t of FOTOS_LOJA) {
-      const lista3 = (Array.isArray(f[t]) ? f[t] : []).slice(0, 3).filter((x) => typeof x === "string" && /^data:image\/(jpeg|webp|png);base64,/.test(x));
-      for (const x of lista3) if (x.length > 7e5) throw erro10(`${l.nome}: uma foto ficou grande demais. Envie de novo.`);
-      if (exigir && !lista3.length) throw erro10(`${l.nome}: falta a foto \u201C${t}\u201D.`);
-      cont[t] = lista3.length;
-      for (const [j, x] of lista3.entries()) await db.collection("lojaFotos").doc(`${solId}_${i}_${t}_${j}`).set({ solicitacaoId: solId, loja: i, tipo: t, n: j, foto: x, criadoEm: Date.now() });
+      const lista4 = (Array.isArray(f[t]) ? f[t] : []).slice(0, 3).filter((x) => typeof x === "string" && /^data:image\/(jpeg|webp|png);base64,/.test(x));
+      for (const x of lista4) if (x.length > 7e5) throw erro10(`${l.nome}: uma foto ficou grande demais. Envie de novo.`);
+      if (exigir && !lista4.length) throw erro10(`${l.nome}: falta a foto \u201C${t}\u201D.`);
+      cont[t] = lista4.length;
+      for (const [j, x] of lista4.entries()) await db.collection("lojaFotos").doc(`${solId}_${i}_${t}_${j}`).set({ solicitacaoId: solId, loja: i, tipo: t, n: j, foto: x, criadoEm: Date.now() });
     }
     l.fotos = cont;
   }
@@ -6596,7 +6816,7 @@ async function meu(req, id) {
 }
 async function fila(req, id) {
   const { a } = await meu(req, id);
-  const [cfg, crm, pres, atr, lista3] = await Promise.all([
+  const [cfg, crm, pres, atr, lista4] = await Promise.all([
     config(),
     db.collection("config").doc("crm").get().then((s) => s.data() || {}),
     db.collection("plataforma").doc("presencaCrm").get().then((s) => s.data() || {}),
@@ -6604,7 +6824,7 @@ async function fila(req, id) {
     db.collection("atendimentos").where("status", "==", "HUMANO").get().then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() })))
   ]);
   const escala = Object.fromEntries((crm.escalaV2 || []).map((e) => [e.uid, e])), hr = horario(cfg), filaNome = atr.fila || "suporte", on = onlineDe(pres, filaNome).filter((o) => noTurno(escala[o.uid])), tma = Math.max(1, Math.min(60, +crm.tmaMin || TMA_PAD));
-  const espera = lista3.filter(esperando).sort((x, y) => (+x.encaminhadoEm || +x.atualizadoEm || 0) - (+y.encaminhadoEm || +y.atualizadoEm || 0));
+  const espera = lista4.filter(esperando).sort((x, y) => (+x.encaminhadoEm || +x.atualizadoEm || 0) - (+y.encaminhadoEm || +y.atualizadoEm || 0));
   const pos = espera.findIndex((x) => x.id === id);
   const atendido = a.status !== "HUMANO" || !esperando(a);
   const aFrente = pos < 0 ? 0 : pos;
@@ -7110,7 +7330,7 @@ async function guiaFeedback(req, res) {
 }
 
 // worker/index.js
-var ROTAS = { religar: handler37, conciliar: handler38, "guia-feedback": guiaFeedback, "nexum-pay": handler9, "datacon-metas": handler31, "datacon-suporte": handler32, comercial: handler2, "assistente-dono": handler35, "venda-acoes": handler36, metas: handler17, atendimento: handler33, localizar: handler34, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler30, equipe: handler15, ia: handler6, emprestimo: handler7, "crm-ia": handler16, ouvidoria: handler29, ios: handler26, codigo, acordo, instalacao: handler13, "cliente-app": handler25, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler11, assistente: handler12, avisos: handler18, nf: handler19, assinatura: handler20, "zapsign-webhook": handler21, preanalise: handler5, credenciamento: handler22, push: handler23, saas: handler10, motor: handler14, repasse: handler8, remota: handler24, "remover-codigo": handler27, lead: handler28 };
+var ROTAS = { religar: handler37, "comercial-cliente": comercialCliente, conciliar: handler38, "guia-feedback": guiaFeedback, "nexum-pay": handler9, "datacon-metas": handler31, "datacon-suporte": handler32, comercial: handler2, "assistente-dono": handler35, "venda-acoes": handler36, metas: handler17, atendimento: handler33, localizar: handler34, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler30, equipe: handler15, ia: handler6, emprestimo: handler7, "crm-ia": handler16, ouvidoria: handler29, ios: handler26, codigo, acordo, instalacao: handler13, "cliente-app": handler25, pix: handler, loja: handler3, "pix-automatico": handler4, "asaas-webhook": handler11, assistente: handler12, avisos: handler18, nf: handler19, assinatura: handler20, "zapsign-webhook": handler21, preanalise: handler5, credenciamento: handler22, push: handler23, saas: handler10, motor: handler14, repasse: handler8, remota: handler24, "remover-codigo": handler27, lead: handler28 };
 function carregarEnv(env2) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};
