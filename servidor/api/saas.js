@@ -21,7 +21,7 @@ export default async function handler(req, res) {
     const b0 = req.body || {};
     // ---- licenças por venda (saldo: qualquer pessoa da equipe; compra: gerente da loja ou Dono) ----
     if (b0.acao === 'licSaldo' || b0.acao === 'licComprar') {
-      const eu = await exigirEquipe(req, b0.acao === 'licSaldo' ? undefined : ['DONO', 'GERENTE']);
+      const eu = await exigirEquipe(req, b0.acao === 'licSaldo' ? undefined : ['DONO', 'GERENTE', 'FINANCEIRO']);
       const lojaId = ['DONO', 'FINANCEIRO', 'SUPORTE'].includes(eu.role) ? String(b0.lojaId || '') : eu.lojaId;
       if (!lojaId) throw Object.assign(new Error('loja não informada'), { status: 400 });
       if (b0.acao === 'licSaldo') return res.status(200).json({ ok: true, ...(await saldoLicencas(lojaId)) });

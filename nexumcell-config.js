@@ -30,6 +30,7 @@ window.NEXUMCELL_URLS = {
   vendedor:   "https://nexumrh.github.io/vendedor/",
   financeiro: "https://nexumrh.github.io/financeiro/",
   suporte:    "https://nexumrh.github.io/suporte/",
+  comercial:  "https://nexumrh.github.io/comercial-nexumcell/",
   cliente:    "https://nexumrh.github.io/cliente/",
   crm:        "https://nexumrh.github.io/dono/crm/"
 };

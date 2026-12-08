@@ -52,7 +52,7 @@ service cloud.firestore {
                         && resource.data.get('bloqueadoPeloDono', false) != true
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo']))
                     // suporte desativa e reativa gerente e vendedor (e marca a loja desativada no cadastro de cada um)
-                    || (hasRole(['SUPORTE']) && resource.data.role in ['GERENTE', 'VENDEDOR']
+                    || (hasRole(['SUPORTE', 'FINANCEIRO']) && resource.data.role in ['GERENTE', 'VENDEDOR']
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo', 'bloqueadoPeloSuporte', 'bloqueadoPeloDono', 'motivoBloqueio', 'bloqueadoEm', 'bloqueadoPor', 'desbloqueadoEm', 'desbloqueadoPor', 'lojaBloqueada', 'lojaNome']));
       allow delete: if hasRole(['DONO']);
     }
@@ -70,6 +70,9 @@ service cloud.firestore {
       allow write: if hasRole(['DONO']);
       // suporte desativa e reativa a loja
       allow update: if hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bloqueada', 'motivoBloqueio', 'bloqueadaEm', 'bloqueadaPor', 'desbloqueadaEm', 'desbloqueadaPor']);
+      // financeiro: bloqueio por inadimplência/mensalidade, chave PIX do repasse e licenças
+      allow update: if hasRole(['FINANCEIRO']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bloqueada', 'bloqueioTipo', 'motivoBloqueio', 'bloqueadaEm', 'bloqueadaPor', 'desbloqueadaEm', 'desbloqueadaPor',
+                       'pixChave', 'pixTipo', 'pixValidado', 'pixValidadoEm', 'pixValidadoPor', 'licencasCompradas', 'licencasHist']);
     }
 
     // ---------- Comunicados da Nexum para as lojas (dono publica; toda a equipe lê) ----------
