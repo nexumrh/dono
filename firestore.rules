@@ -25,11 +25,19 @@ service cloud.firestore {
     function donoEmail() { return signed() && request.auth.token.email == 'wevellenerrera21@gmail.com'; }
     // loja bloqueada pelo Dono: gerente e vendedores dela perdem o acesso a tudo
     function lojaOk()  { return me().get('lojaBloqueada', false) != true; }
-    function staff()   { return donoEmail() || (signed() && !anon() && exists(userDoc()) && me().ativo == true && lojaOk()); }
-    function hasRole(rs) { return (donoEmail() && 'DONO' in rs) || (signed() && !anon() && exists(userDoc()) && me().ativo == true && lojaOk() && me().role in rs); }
+    // verificação em duas etapas (servidor api/mfa): Dono, Financeiro, SOLUTION e Comercial só valem com a sessão
+    // deste login aprovada pelo código do e-mail (o servidor grava o auth_time do login em mfa/{uid}.sessoes)
+    function mfaDoc()  { return /databases/$(database)/documents/mfa/$(request.auth.uid); }
+    function mfaOk()   { return exists(mfaDoc()) && request.auth.token.auth_time in get(mfaDoc()).data.get('sessoes', []); }
+    function mfaPerfil(r) { return r in ['DONO', 'FINANCEIRO', 'SUPORTE', 'COMERCIAL']; }
+    function staff()   { return (donoEmail() && mfaOk()) || (signed() && !anon() && exists(userDoc()) && me().ativo == true && lojaOk() && (!mfaPerfil(me().role) || mfaOk())); }
+    function hasRole(rs) { return (donoEmail() && 'DONO' in rs && mfaOk()) || (signed() && !anon() && exists(userDoc()) && me().ativo == true && lojaOk() && me().role in rs && (!mfaPerfil(me().role) || mfaOk())); }
     // gerente desativado ou de loja bloqueada: só consegue falar com o suporte pelo chat da tela de acesso restrito
     function gerenteBloqueado() { return signed() && !anon() && exists(userDoc()) && me().role == 'GERENTE' && (me().ativo != true || !lojaOk()); }
     function sistemaExiste() { return exists(/databases/$(database)/documents/config/sistema); }
+
+    // ---------- Verificação em duas etapas: só o servidor lê e grava ----------
+    match /mfa/{uid} { allow read, write: if false; }
 
     // ---------- Configuração ----------
     match /config/{id} {

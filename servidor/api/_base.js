@@ -163,6 +163,11 @@ export async function exigirEquipe(req, perfis = ['DONO', 'FINANCEIRO', 'GERENTE
   const dono = (u.email || '').toLowerCase() === String(process.env.DONO_EMAIL || '').toLowerCase();
   const role = dono ? 'DONO' : me.exists ? me.data().role : '';
   if (!perfis.includes(role)) { const e = new Error('sem permissão'); e.status = 403; throw e; }
+  // verificação em duas etapas (api/mfa.js): Dono, Financeiro, SOLUTION e Comercial só com a sessão aprovada
+  if (['DONO', 'FINANCEIRO', 'SUPORTE', 'COMERCIAL'].includes(role) && process.env.MFA_DESLIGADO !== '1') {
+    const m = (await db.collection('mfa').doc(u.uid).get()).data() || {};
+    if (!(m.sessoes || []).includes(Number(u.auth_time))) { const e = new Error('Confirme o código de acesso enviado ao seu e-mail (verificação em duas etapas). Recarregue a página.'); e.status = 401; e.mfa = true; throw e; }
+  }
   return { uid: u.uid, role, nome: dono ? 'Dono' : me.data()?.nome || '', lojaId: me.data()?.lojaId || '' };
 }
 

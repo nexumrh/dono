@@ -547,6 +547,36 @@ details summary{cursor:pointer}
 <div id="modal" class="modal" hidden><div class="mbox" id="mboxEl"><button class="x" data-act="closeModal" aria-label="Fechar">×</button><div id="mbody"></div></div></div>
 <div id="toast"></div>
 <script type="module">
+/* ---- verificação em duas etapas (Dono, Financeiro, SOLUTION e Comercial): código por e-mail depois da senha ---- */
+const MFA_PERFIS=['DONO','FINANCEIRO','SUPORTE','COMERCIAL'];
+async function portaoMfa(u){
+  let srv=String(window.NEXUMCELL_SERVIDOR||'').replace(/\/$/,'');
+  if(!srv){ try{ srv=String((await DB.get('config','sistema'))?.servidorPagamentos||'').replace(/\/$/,''); }catch(e){} }
+  const chamar=async(d)=>{ const r=await fetch(srv+'/api/mfa',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+await u.getIdToken()},body:JSON.stringify(d)}); const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(j.erro||('Erro '+r.status)),{status:r.status}); return j; };
+  let st; try{ st=await chamar({acao:'status'}); }catch(e){ if(e.status===404) return true; /* servidor ainda sem a verificação: as regras decidem */ st={ok:false,erro:e.message}; }
+  if(st.ok||st.precisa===false) return true;
+  return new Promise(res=>{
+    document.getElementById('mfaTela')?.remove();
+    document.body.insertAdjacentHTML('beforeend',`<div id="mfaTela" style="position:fixed;inset:0;z-index:99999;background:#0A1733;display:grid;place-items:center;padding:16px;font-family:inherit">
+      <div style="box-sizing:border-box;background:#fff;border-radius:18px;max-width:380px;width:100%;padding:26px 22px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35)">
+        <div style="font-size:38px">🔐</div><h2 style="margin:6px 0 4px;color:#0A1733">Verificação em duas etapas</h2>
+        <p id="mfaTx" style="color:#696784;margin:0 0 16px;font-size:14px">Enviando o código para o seu e-mail…</p>
+        <input id="mfaCod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="box-sizing:border-box;width:100%;text-align:center;font-size:30px;letter-spacing:10px;padding:12px;border:2px solid #E2E1EC;border-radius:14px;font-family:monospace">
+        <button id="mfaOk" style="box-sizing:border-box;width:100%;margin-top:12px;padding:14px;border:0;border-radius:14px;background:#1A5CFF;color:#fff;font-weight:700;font-size:16px;cursor:pointer">Entrar</button>
+        <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:13px"><a href="#" id="mfaRe" style="color:#1A5CFF">Mandar outro código</a><a href="#" id="mfaSair" style="color:#B91C1C">Sair</a></div>
+        <p style="color:#9a98b0;font-size:12px;margin:14px 0 0">Este aparelho fica liberado por 30 dias. Não passe o código para ninguém: a NexumCell nunca pede.</p></div></div>`);
+    const tx=document.getElementById('mfaTx'), cod=document.getElementById('mfaCod'), ok=document.getElementById('mfaOk');
+    const enviar=async()=>{ tx.style.color='#696784'; tx.textContent='Enviando o código…'; try{ const r=await chamar({acao:'enviar'}); tx.textContent=`Digite o código de 6 números enviado para ${r.email}.`; }catch(e){ tx.style.color='#B91C1C'; tx.textContent=e.message; } cod.focus(); };
+    const fim=v=>{ document.getElementById('mfaTela')?.remove(); res(v); };
+    ok.onclick=async()=>{ const c=cod.value.replace(/\D/g,''); if(c.length!==6){ tx.style.color='#B91C1C'; tx.textContent='Digite os 6 números do código.'; return; } ok.disabled=true;
+      try{ await chamar({acao:'verificar',codigo:c}); await u.getIdToken(true); fim(true); }catch(e){ tx.style.color='#B91C1C'; tx.textContent=e.message; ok.disabled=false; cod.select(); } };
+    cod.onkeydown=e=>{ if(e.key==='Enter') ok.click(); }; cod.oninput=()=>{ if(cod.value.replace(/\D/g,'').length===6) ok.click(); };
+    document.getElementById('mfaRe').onclick=e=>{ e.preventDefault(); enviar(); };
+    document.getElementById('mfaSair').onclick=async e=>{ e.preventDefault(); fim(false); try{ await fb.au.signOut(fb.auth); }catch(er){} };
+    if(st.erro && !/código|Entre/.test(st.erro)) { tx.style.color='#B91C1C'; tx.textContent='Não foi possível falar com o servidor: '+st.erro; } else enviar();
+  });
+}
+
 /* FRP: só vale o ID numérico da conta Google (o e-mail não protege contra o hard reset). */
 function frpValido(v){ return String(v||'').split(/[,;\s]+/).some(x=>/^\d{10,}$/.test(x)); }
 
@@ -7970,6 +8000,7 @@ async function fbInit(){
     try{
       let p=await DB.get('users',u.uid);
       const ehDono = DONO_EMAIL && String(u.email||'').toLowerCase()===DONO_EMAIL;
+      if((ehDono||MFA_PERFIS.includes(p?.role)) && !(await portaoMfa(u))) return;
       if(ehDono && (!p || p.role!=='DONO' || !p.ativo)){
         // o e-mail do dono sempre entra como Dono, em qualquer portal
         const perfil={nome:p?.nome||'Wevellen',email:u.email,role:'DONO',lojaId:'',ativo:true,criadoEm:p?.criadoEm||Date.now(),codigo:p?.codigo||'DON-0001'};
@@ -13382,7 +13413,7 @@ PAGES.painelCom=async()=>{
 
 /* ======================= dez/2026 (3): novidades em todos os sistemas ======================= */
 /* ---- Financeiro: inadimplência por loja e por vendedor ---- */
-TABS.push({id:'inadimplencia',label:'Inadimplência por loja e vendedor',roles:['DONO','FINANCEIRO','GERENTE']},{id:'conciliaAsaas',label:'Conferência do Asaas',roles:['DONO','FINANCEIRO']},
+TABS.push({id:'inadimplencia',label:'Inadimplência (loja, vendedor e safra)',roles:['DONO','FINANCEIRO','GERENTE']},{id:'conciliaAsaas',label:'Conferência do Asaas',roles:['DONO','FINANCEIRO']},
   {id:'desempenhoSol',label:'Desempenho do atendimento',roles:['DONO','SUPORTE']});
 IC.inadimplencia=IC.inadimplencia||'<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>';
 IC.conciliaAsaas=IC.conciliaAsaas||'<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>';
@@ -13481,6 +13512,42 @@ const metaDia=()=>Math.max(0,+S.cfg?.metaDiaVendedor||0);
     <div class="row mt" style="justify-content:flex-end"><button class="btn gold" id="vdOk">Salvar</button></div></div>`);
   $('#vdOk').onclick=async()=>{ const d={acessoriosComercial:$('#vdA').value.trim(),seguroComercial:$('#vdS').value.trim(),freteTabela:$('#vdF').value.trim(),freteCepOrigem:$('#vdC').value.replace(/\D/g,'')};
     try{ await DB.set('config','sistema',d); Object.assign(S.cfg,d); toast('Venda a distância salva','ok'); }catch(e){ toast(e.message,'err'); } }; }; }
+
+/* ---- Saúde dos sistemas (dono): robô do WhatsApp, rotinas do servidor e webhook do Asaas ---- */
+{ const _pn=PAGES.painel; PAGES.painel=async(...a)=>{ await _pn(...a); const v=$('#view'); if(!v||!can('DONO')||DEMO||$('#cardSaude')) return;
+  let s={}, w={}; try{ [s,w]=await Promise.all([DB.get('plataforma','saude'),DB.get('plataforma','waWebStatus')]); s=s||{}; w=w||{}; }catch(e){ return; }
+  const ago=t=>{ if(!t) return 'sem sinal ainda'; const m=Math.round((Date.now()-t)/60000); return m<1?'agora':m<60?`há ${m} min`:m<2880?`há ${Math.round(m/60)} h`:`há ${Math.round(m/1440)} dias`; };
+  const al=s.alertas||{}, itens=[
+    ['Robô do WhatsApp', w.vivoEm&&Date.now()-w.vivoEm<10*60e3&&w.status==='conectado'&&!al.robo, `${w.status||'—'} · sinal ${ago(w.vivoEm)}`],
+    ['Rotinas do servidor', s.cronHora?.em&&Date.now()-s.cronHora.em<40*60e3&&!al.cron, `15 min: ${ago(s.cronHora?.em)} · manhã: ${ago(s.cronManha?.em)}`],
+    ['Baixas do Asaas (webhook)', !al.webhook&&!al.asaasErro, `último aviso ${ago(s.webhook?.em)}`]];
+  const ruim=itens.filter(i=>!i[1]).length;
+  v.insertAdjacentHTML('afterbegin',`<div class="card" id="cardSaude" style="margin-bottom:14px;border-color:${ruim?'#FECACA':'#BBF7D0'}"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Saúde dos sistemas</h2>${badge(ruim?`${ruim} com problema`:'Tudo funcionando',ruim?'red':'green')}</div>
+    <div class="grid g3 mt">${itens.map(([n,ok,d])=>`<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px"><b>${ok?'🟢':'🔴'} ${esc(n)}</b><div class="small muted">${esc(d)}</div></div>`).join('')}</div>
+    ${Object.values(al).map(x=>`<div class="small mt" style="color:#B91C1C">⚠ ${esc(x.texto||'')}</div>`).join('')}
+    <p class="small muted" style="margin:8px 0 0">Conferido ${ago(s.conferidoEm)}. Se algo parar, você recebe aviso aqui e por e-mail.</p></div>`); }; }
+
+/* ---- Inadimplência por safra (mês da venda) e por modelo: o termômetro de risco de financeira ---- */
+{ const _in=PAGES.inadimplencia; PAGES.inadimplencia=async(...a)=>{ await _in(...a); const view=$('#view'); if(!view||$('#safraBox')) return;
+  const h=hoje(), vs=(await loadVendas().catch(()=>[])).filter(v=>['ATIVA','QUITADA','RETOMADA'].includes(v.status)&&(!can('GERENTE')||v.lojaId===S.me.lojaId));
+  const atraso=p=>{ if(!p||!p.venc||p.venc>=h&&!p.pago) return 0; if(p.pago) return Math.max(0,diasEntre(p.venc,String(p.pagoEm||p.venc).slice(0,10))); return diasEntre(p.venc,h); };
+  const ind=v=>{ const ps=(v.parcelas||[]).slice().sort((x,y)=>x.n-y.n), p1=ps[0], venc=ps.filter(p=>p.venc<h);
+    return { fpdConta:!!(p1&&p1.venc<=h), fpd:!!(p1&&p1.venc<=h&&atraso(p1)>=5), m30:venc.some(p=>atraso(p)>=30), m60:venc.some(p=>atraso(p)>=60),
+      agora:v.status==='RETOMADA'||venc.some(p=>!p.pago&&diasEntre(p.venc,h)>=INAD.dias), retomada:v.status==='RETOMADA', quitada:v.status==='QUITADA',
+      fin:Math.max(0,(+v.valor||+v.total||0)-(+v.entradaPaga?.valor||+v.entrada||0)), aberto:venc.filter(p=>!p.pago).reduce((s,p)=>s+(+p.valor||0),0) }; };
+  const grupo=k=>{ const m={}; vs.forEach(v=>{ const id=k(v)||'—', x=m[id]||(m[id]={id,n:0,fpdN:0,fpd:0,m30:0,m60:0,agora:0,ret:0,quit:0,fin:0,aberto:0}), i=ind(v);
+    x.n++; if(i.fpdConta){ x.fpdN++; if(i.fpd) x.fpd++; } if(i.m30) x.m30++; if(i.m60) x.m60++; if(i.agora) x.agora++; if(i.retomada) x.ret++; if(i.quitada) x.quit++; x.fin+=i.fin; x.aberto+=i.aberto; }); return Object.values(m); };
+  const pc=(a,b)=>b?Math.round(a/b*1000)/10:0, cor=(x,l1,l2)=>badge(String(x).replace('.',',')+'%',x>=l2?'red':x>=l1?'amber':'green');
+  const linha=(x,nome)=>`<tr><td><b>${esc(nome)}</b></td><td class="right">${x.n}</td><td class="right">${x.fpdN?cor(pc(x.fpd,x.fpdN),8,15):'—'}</td><td class="right">${cor(pc(x.m30,x.n),10,20)}</td><td class="right">${cor(pc(x.m60,x.n),6,12)}</td><td class="right">${cor(pc(x.agora,x.n),12,25)}</td><td class="right">${x.ret}</td><td class="right">${x.quit}</td><td class="right">${brl(x.fin)}</td><td class="right">${brl(x.aberto)}</td></tr>`;
+  const cab=`<tr><th>{T}</th><th class="right">Contratos</th><th class="right" title="1ª parcela paga com 5+ dias de atraso ou em aberto">1ª parcela atrasou</th><th class="right">Já atrasou 30+ dias</th><th class="right">Já atrasou 60+ dias</th><th class="right">Inadimplente hoje</th><th class="right">Retomados</th><th class="right">Quitados</th><th class="right">Financiado</th><th class="right">Em atraso</th></tr>`;
+  const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'], mesDe=v=>{ const t=v.ativadaEm||v.assinadoEm||v.criadoEm; if(!t) return ''; const d=new Date(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); };
+  const safras=grupo(mesDe).filter(x=>x.id!=='—').sort((a,b)=>b.id.localeCompare(a.id)).slice(0,18);
+  const mods=grupo(v=>v.aparelho?`${v.aparelho.marca||''} ${v.aparelho.modelo||''}`.trim():v.aparelhoNome||'').filter(x=>x.n>=2).sort((a,b)=>pc(b.agora,b.n)-pc(a.agora,a.n)).slice(0,25);
+  view.insertAdjacentHTML('beforeend',`<div id="safraBox"><div class="card tablewrap mt"><h2 style="padding:16px 16px 0;margin:0">Por safra (mês da venda)</h2>
+    <p class="small muted" style="padding:0 16px">Cada linha acompanha as vendas daquele mês ao longo do tempo. Se uma safra nova já começa com "1ª parcela atrasou" alto, a análise de crédito daquele mês afrouxou. Verde/amarelo/vermelho são referências de mercado para crediário de celular, ajuste ao seu apetite de risco.</p>
+    <table>${cab.replace('{T}','Safra')}${safras.map(x=>{ const [y,m]=x.id.split('-'); return linha(x,MES[+m-1]+'/'+y); }).join('')||'<tr><td colspan="10" class="muted">Sem vendas ainda.</td></tr>'}</table></div>
+    <div class="card tablewrap mt"><h2 style="padding:16px 16px 0;margin:0">Por modelo de aparelho</h2><p class="small muted" style="padding:0 16px">Modelos com 2 ou mais contratos, do mais arriscado para o menos.</p>
+    <table>${cab.replace('{T}','Modelo')}${mods.map(x=>linha(x,x.id)).join('')||'<tr><td colspan="10" class="muted">Ainda sem modelos com 2 contratos.</td></tr>'}</table></div></div>`); }; }
 
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>

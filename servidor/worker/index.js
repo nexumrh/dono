@@ -2,6 +2,7 @@
 // Os arquivos de api/ são os mesmos da Vercel; aqui só traduzimos o pedido/resposta do Cloudflare
 // para o formato (req, res) que eles usam. Rotinas diárias: [triggers] crons no wrangler.toml.
 import pix from '../api/pix.js';
+import mfa from '../api/mfa.js';
 import comercial, { comercialCliente } from '../api/comercial.js';
 import loja from '../api/loja.js';
 import pixAutomatico from '../api/pix-automatico.js';
@@ -43,7 +44,7 @@ import { ajudaArtigos } from '../api/crm-extra.js';
 import religar from '../api/religar.js';
 import conciliar, { guiaFeedback } from '../api/conciliar.js';
 
-const ROTAS = { religar, 'comercial-cliente': comercialCliente, conciliar, 'guia-feedback': guiaFeedback, 'nexum-pay': nexumPay, 'datacon-metas': dataconMetas, 'datacon-suporte': dataconSuporte, comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
+const ROTAS = { religar, 'comercial-cliente': comercialCliente, mfa, conciliar, 'guia-feedback': guiaFeedback, 'nexum-pay': nexumPay, 'datacon-metas': dataconMetas, 'datacon-suporte': dataconSuporte, comercial, 'assistente-dono': assistenteDono, 'venda-acoes': vendaAcoes, metas, atendimento, localizar, 'ajuda-artigos': ajudaArtigos, 'avisar-dono': avisarDono, equipe, ia, emprestimo, 'crm-ia': crmIa, ouvidoria, ios, codigo, acordo, instalacao, 'cliente-app': clienteApp, pix, loja, 'pix-automatico': pixAutomatico, 'asaas-webhook': asaasWebhook, assistente, avisos, nf, assinatura, 'zapsign-webhook': zapsignWebhook, preanalise, credenciamento, push, saas, motor, repasse, remota, 'remover-codigo': removerCodigo, lead };
 
 function carregarEnv(env) {
   globalThis.process = globalThis.process || { env: {} };

@@ -23,6 +23,14 @@ const URL_CLIENTE = (process.env.CLIENTE_URL || 'https://nexumrh.github.io/clien
 const n55 = (t) => { const d = so(t); return d.startsWith('55') && d.length >= 12 ? d : '55' + d; };
 function addMeses(iso, k, freq) { const d = new Date(iso + 'T12:00:00Z'); if (freq === 'QUINZENAL') d.setUTCDate(d.getUTCDate() + 15 * k); else d.setUTCMonth(d.getUTCMonth() + k); return d.toISOString().slice(0, 10); }
 
+// taxa efetiva, IOF e CET (mesma conta do contrato dos portais: finInfo)
+function taxaPeriodo(fin, parc, n) { if (fin <= 0 || parc <= 0 || n <= 0) return 0; const f = (i) => { let v = 0; for (let k = 1; k <= n; k++) v += parc / Math.pow(1 + i, k); return v - fin; };
+  if (f(0) <= 0) return 0; let lo = 0, hi = 2; for (let x = 0; x < 80; x++) { const m = (lo + hi) / 2; if (f(m) > 0) lo = m; else hi = m; } return (lo + hi) / 2; }
+export function finInfo(fin, parc, n) { const i = taxaPeriodo(fin, parc, n), iaa = Math.pow(1 + i, 12) - 1, iof = r2(Math.max(0, fin) * (0.000082 * Math.min(365, 30 * n) + 0.0038));
+  const ic = taxaPeriodo(Math.max(1, fin - iof), parc, n), cetA = Math.pow(1 + ic, 12) - 1; const p2 = (x) => Math.round(x * 10000) / 100;
+  return { financiado: r2(fin), iam: p2(i), iaa: p2(iaa), iof, cetM: p2(ic), cetA: p2(cetA) }; }
+const pct = (x) => (Number(x) || 0).toFixed(2).replace('.', ',') + '%';
+
 async function whats(tel, texto, por) {
   if (!so(tel)) return false;
   await db.collection('waSaida').add({ numero: n55(tel), texto, status: 'PENDENTE', em: Date.now(), por: por || 'Comercial NexumCell' });
@@ -161,10 +169,10 @@ async function proposta(b, q) {
   const parcela = r2((total * (1 + juros / 100) - entrada) / n), token = tok(24), agora = Date.now(), modalidade = b.modalidade === 'ENTREGA' ? 'ENTREGA' : 'ENVIO';
   const of = { catalogoId: b.catalogoId, marca: x.marca, modelo: x.modelo, capacidade: x.capacidade || '', precoTabela: x.preco, desconto: desc, preco, juros, entrada, n, parcela, total: r2(entrada + parcela * n), venc, em: agora, por: q.nome };
   const pr = { itens: [{ nome: `${x.marca} ${x.modelo} ${x.capacidade || ''}`.trim(), valor: preco, tipo: 'APARELHO' }, ...acs.map((a) => ({ nome: a.nome, valor: a.preco, tipo: 'ACESSORIO' })), ...(seg ? [{ nome: seg.nome, valor: seg.preco, tipo: 'SEGURO' }] : []), ...(fr ? [{ nome: `Frete · ${fr.nome}${fr.prazo ? ` (${fr.prazo} dia(s) úteis)` : ''}`, valor: fr.valor, tipo: 'FRETE' }] : [])],
-    acessorios: acs, seguro: seg, frete: fr, total, entrada, n, parcela, totalPrazo: r2(entrada + parcela * n), juros, venc, modalidade, token, enviadaEm: agora, por: q.nome, validaAte: agora + 3 * 864e5 };
+    acessorios: acs, seguro: seg, frete: fr, total, entrada, n, parcela, totalPrazo: r2(entrada + parcela * n), juros, venc, modalidade, token, enviadaEm: agora, por: q.nome, validaAte: agora + 3 * 864e5, fin: finInfo(total - entrada, parcela, n) };
   await ref.set({ comercial: { ...v.comercial, oferta: of, proposta: pr, etapa: 'OFERTA', aceiteEm: null } }, { merge: true });
   const link = URL_CLIENTE + 'proposta.html?t=' + encodeURIComponent(token);
-  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell · Sua proposta está pronta*\n\nOlá, ${String(v.clienteNome || '').split(' ')[0]}! Confira tudo, baixe o PDF e responda *Concordo* ou *Não concordo* pelo link:\n${link}\n\n*${pr.itens[0].nome}*${acs.length ? ' + ' + acs.map((a) => a.nome).join(', ') : ''}${seg ? ' + seguro' : ''}\nEntrada ${brl(entrada)} + ${n}x de ${brl(parcela)}\n\nA proposta vale 3 dias.`, q.nome);
+  await whats(v.remota?.tel || v.cliente?.telefones?.[0], `*NexumCell · Sua proposta está pronta*\n\nOlá, ${String(v.clienteNome || '').split(' ')[0]}! Confira tudo, baixe o PDF e responda *Concordo* ou *Não concordo* pelo link:\n${link}\n\n*${pr.itens[0].nome}*${acs.length ? ' + ' + acs.map((a) => a.nome).join(', ') : ''}${seg ? ' + seguro' : ''}\nEntrada ${brl(entrada)} + ${n}x de ${brl(parcela)}\nJuros ${pct(pr.fin.iam)} ao mês · CET ${pct(pr.fin.cetM)} ao mês (${pct(pr.fin.cetA)} ao ano)\n\nA proposta vale 3 dias.`, q.nome);
   await log('Venda do comercial: proposta enviada', b.vendaId, `${pr.itens.map((i) => i.nome).join(' + ')} · total ${brl(total)} · entrada ${brl(entrada)} · ${n}x ${brl(parcela)} · ${modalidade}`, q);
   return { ok: true, proposta: pr, link };
 }
