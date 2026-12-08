@@ -13124,6 +13124,90 @@ async function atContarTentativa(texto){
   return _bt7.call(this,id,rotulo,...a);
 }; }
 
+/* ======================= dez/2026: proposta em PDF · repasses do gerente · estorno pelo Asaas · sem comissões · metas só se o dono ligar ======================= */
+/* ---- 1. Proposta do simulador em PDF ---- */
+function carregarJsPdf(){ if(window.jspdf?.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  return new Promise((ok,err)=>{ const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; s.onload=()=>ok(window.jspdf.jsPDF); s.onerror=()=>err(new Error('não carregou o gerador de PDF')); document.head.appendChild(s); }); }
+async function propostaPdf(){
+  const x=S._simCat?.[+$('#sbItem')?.value]; if(!x) return toast('Escolha o aparelho','err');
+  // usa a mesma arte da proposta em imagem, capturando o canvas em vez de baixar a imagem
+  let tela=null; const _tb=HTMLCanvasElement.prototype.toBlob, _cr=URL.createObjectURL;
+  HTMLCanvasElement.prototype.toBlob=function(){ tela=this; throw new Error('pdf'); }; // para antes de baixar a imagem
+  try{ await propostaImg().catch(()=>{}); }finally{ HTMLCanvasElement.prototype.toBlob=_tb; }
+  if(!tela) return toast('Não foi possível montar a proposta','err');
+  let J; try{ J=await carregarJsPdf(); }catch(e){ return toast(e.message,'err'); }
+  const doc=new J({unit:'mm',format:'a4'}), w=180, h=w*tela.height/tela.width, x0=(210-w)/2;
+  doc.addImage(tela.toDataURL('image/jpeg',.92),'JPEG',x0,12,w,h);
+  const ref=([...document.querySelectorAll('#view *')].find(e=>/Proposta n[ºo°]\s*\d/.test(e.textContent||'')&&e.children.length<6)?.textContent||'').replace(/\s+/g,' ').trim();
+  doc.setFontSize(9); doc.setTextColor(90); let y=12+h+7;
+  [ref, `Cliente: ${$('#view input[placeholder*="nome" i]')?.value||S._propNome||'—'} · Atendimento: ${S.me.nome} · ${lojaNome(S.me.lojaId)||''}`, 'Proposta sujeita à análise de crédito. Valores válidos até a data informada.'].filter(Boolean).forEach(l=>{ doc.text(doc.splitTextToSize(l,180),15,y); y+=5; });
+  const nome=`proposta-${String(x.modelo||'aparelho').replace(/\W+/g,'-').toLowerCase()}.pdf`, blob=doc.output('blob'), file=new File([blob],nome,{type:'application/pdf'});
+  try{ if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],text:`Proposta ${S.cfg.empresa||'NexumCell'}: ${x.marca} ${x.modelo}`}); return; } }catch(err){ if(err.name==='AbortError') return; }
+  const a=document.createElement('a'); a.href=_cr(blob); a.download=nome; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast('PDF da proposta baixado. Anexe no WhatsApp do cliente.','ok');
+}
+{ const _sm9=PAGES.simulador; PAGES.simulador=async(...a)=>{ await _sm9(...a); const b=$('#view [data-act="propostaImg"]'); if(!b||$('#view [data-act="propostaPdf"]')) return;
+  b.insertAdjacentHTML('beforebegin','<button class="btn gold" data-act="propostaPdf">Gerar proposta em PDF</button>');
+  b.classList.remove('gold'); b.textContent='Gerar em imagem'; const s=b.nextElementSibling; if(s?.classList.contains('muted')) s.textContent='PDF ou imagem prontos para mandar no WhatsApp do cliente.'; }; }
+Object.assign(ACT,{ propostaPdf:()=>propostaPdf() });
+
+/* ---- 2. Repasses: o gerente vê só o que recebeu; estorno de venda cancelada é pedido pelo dono e pago pelo Asaas ---- */
+{ const t=TABS.find(x=>x.id==='repasses'); if(t&&!t.roles.includes('SUPORTE')) t.roles.push('SUPORTE'); }
+if(PORTAL==='suporte'&&!P.tabs.includes('repasses')){ P.tabs.push('repasses'); const g=NAV_GRUPOS.find(x=>x[0]==='Atendimento')||NAV_GRUPOS[NAV_GRUPOS.length-1]; if(g&&!g[1].includes('repasses')) g[1].push('repasses'); const t=TABS.find(x=>x.id==='repasses'); if(t) t.label='Estornos das lojas'; }
+function estModalLink(v,r){ const tel=telWa(S.lojas?.find(l=>l.id===v.lojaId)?.whatsapp||S.lojas?.find(l=>l.id===v.lojaId)?.telefone||''), msg=`Olá! Segue o link para a devolução do repasse da venda nº ${v.numero} (cancelada): ${brl(r.valor)}. Pode pagar por PIX, boleto ou cartão: ${r.url}`;
+  openModal(`<h2>Link de pagamento do estorno</h2><p class="small muted">Venda nº ${v.numero} · ${esc(v.lojaNome||'')} · <b>${brl(r.valor)}</b>. Quando a loja pagar, a baixa é automática.</p>
+    <div class="row mt" style="gap:8px"><input readonly value="${esc(r.url)}" style="flex:1"><button class="btn sm" id="estCp">Copiar</button></div>
+    <div class="row mt" style="justify-content:flex-end;gap:8px"><a class="btn" target="_blank" rel="noopener" href="${esc(r.url)}">Abrir</a><a class="btn gold" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(msg)}">Mandar no WhatsApp</a></div>`);
+  $('#estCp').onclick=()=>navigator.clipboard?.writeText(r.url).then(()=>toast('Link copiado','ok')); }
+async function estAcao(id,acao){ const v=await DB.get('vendas',id); if(!v) return;
+  if(acao==='estornoSolicitar'&&!confirm(`Solicitar à loja ${v.lojaNome||''} a devolução de ${brl(estValor(v))} (venda nº ${v.numero}, cancelada depois do repasse)?\n\nO gerente vê o pedido no portal e paga pelo link do Asaas.`)) return;
+  try{ const r=await apiServ('repasse',{acao,vendaId:id}); estModalLink(v,r); render(); }catch(e){ toast(e.message,'err'); } }
+async function estPagar(id){ const w=window.open('about:blank','_blank');
+  try{ const r=await apiServ('repasse',{acao:'estornoLink',vendaId:id}); if(w) w.location.href=r.url; else location.href=r.url; await log('Abriu o pagamento do estorno (Asaas)',id,brl(r.valor)); }
+  catch(e){ w?.close(); toast(e.message,'err'); } }
+async function estSuporte(id){ const v=await DB.get('vendas',id); if(!v) return;
+  await DB.add('chamados',{criadoEm:Date.now(),status:'ABERTO',setor:'SUPORTE',assunto:`Pagamento do estorno — venda nº ${v.numero}`,cliente:v.clienteNome||'',vendaId:id,lojaId:S.me.lojaId||'',
+    abertoPor:S.me.uid,abertoPorNome:S.me.nome,descricao:`A loja ${lojaNome(S.me.lojaId)||''} precisa devolver ${brl(estValor(v))} da venda nº ${v.numero} (cancelada depois do repasse). Peço o link de pagamento do Asaas. Suporte: gere em Estornos das lojas.`,respostas:[]});
+  await log('Pediu ao suporte o link do estorno',id,''); toast('Pedido enviado. O suporte manda o link de pagamento.','ok'); }
+Object.assign(ACT,{ estSolicitar:d=>estAcao(d.id,'estornoSolicitar'), estLink:d=>estAcao(d.id,'estornoLink'), estPagar:d=>estPagar(d.id), estSuporte:d=>estSuporte(d.id) });
+async function estornosSuporte(){
+  const l=(await loadVendas().catch(()=>[])).filter(estPend).sort((a,b)=>(b.canceladoEm||0)-(a.canceladoEm||0));
+  $('#view').innerHTML=`<div class="card mb small">Vendas canceladas depois que a NexumCell já tinha repassado o valor à loja. A loja devolve pelo link de pagamento do Asaas (PIX, boleto ou cartão). Gere o link e mande para o gerente; quando ele pagar, a baixa é automática.</div>
+    <div class="card tablewrap"><table><tr><th>Venda</th><th>Loja</th><th class="right">Valor</th><th>Situação</th><th></th></tr>${l.map(v=>`<tr><td>nº ${v.numero} · ${esc(v.clienteNome||'')}<br><span class="small muted">cancelada ${fmtDT(v.canceladoEm)}</span></td><td>${esc(v.lojaNome||'')}</td><td class="right"><b>${brl(estValor(v))}</b></td>
+      <td>${v.estorno?.solicitado?badge('Solicitado à loja','amber'):badge('Não solicitado','gray')}${v.estornoInformado?`<br><span class="small">Loja informou: ${esc(v.estornoInformado.obs)}</span>`:''}</td><td class="right"><button class="btn sm gold" data-act="estLink" data-id="${v.id}">Gerar link de pagamento</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">Nenhum estorno em aberto.</td></tr>'}</table></div>`;
+}
+{ const _rp9=PAGES.repasses; PAGES.repasses=async(...a)=>{
+  if(can('SUPORTE')) return estornosSuporte();
+  const ger=can('GERENTE'); if(ger) S.filtro.rep={...(S.filtro.rep||{}),st:'PAGO',loja:S.me.lojaId};
+  await _rp9(...a); const v=$('#view'); if(!v) return;
+  if(ger){ v.querySelectorAll('[data-act="repFiltro"]').forEach(b=>{ if(b.dataset.v!=='PAGO') b.remove(); });
+    [...v.querySelectorAll('.kpi')].forEach(k=>{ if(/A repassar/i.test(k.querySelector('small')?.textContent||'')) k.remove(); });
+    v.querySelector('.card')?.insertAdjacentHTML('beforeend','<div class="mt">Aqui aparecem os repasses que a NexumCell já fez para a sua loja. Se uma venda for cancelada depois do repasse, a NexumCell pede a devolução e você paga pelo link do Asaas (PIX ou boleto), faz um depósito e informa, ou chama o suporte para mandar o link.</div>'); }
+  const tb=[...v.querySelectorAll('h2')].find(h=>/Estornos à NexumCell|canceladas depois do repasse/.test(h.textContent)); if(!tb) return;
+  const vs=await loadVendas().catch(()=>[]);
+  tb.closest('.card').querySelectorAll('tr').forEach(tr=>{ const m=tr.textContent.match(/nº (\d+)/); if(!m) return; const vd=vs.find(x=>String(x.numero)===m[1]); if(!vd) return;
+    const td=tr.lastElementChild, sol=vd.estorno?.solicitado, quando=sol?fmtD(isoDate(new Date(sol.em))):'';
+    if(can('DONO','FINANCEIRO')) td.insertAdjacentHTML('afterbegin',sol?`<span class="small muted">Solicitado em ${quando}</span><br><button class="btn sm" data-act="estLink" data-id="${vd.id}">Link de pagamento</button> `:`<button class="btn sm gold" data-act="estSolicitar" data-id="${vd.id}">Solicitar à loja</button> `);
+    if(ger) td.insertAdjacentHTML('afterbegin',sol?`<span class="small" style="color:var(--bad)"><b>A NexumCell solicitou a devolução em ${quando}</b></span><br><button class="btn sm gold" data-act="estPagar" data-id="${vd.id}">Pagar pelo Asaas (PIX ou boleto)</button> <button class="btn sm" data-act="estSuporte" data-id="${vd.id}">Chamar o suporte</button> `:'<span class="small muted">A NexumCell ainda vai solicitar este valor.</span><br>'); });
+}; }
+
+/* ---- 3. Comissões saem do sistema; Metas e bônus só aparecem se o dono ligar (é o sistema à parte, ligado ao DATACON) ---- */
+P.tabs=P.tabs.filter(t=>t!=='comissoes'); NAV_GRUPOS.forEach(g=>{ g[1]=g[1].filter(t=>t!=='comissoes'); });
+const metasLigado=()=>S.cfg?.metasLigado==='sim';
+{ const _rn9=renderNav; renderNav=async function(...a){ const r=await _rn9.apply(this,a);
+  try{ if(!metasLigado()) document.querySelectorAll('#nav [data-tab="metas"], #nav [data-act="abrirMetasApp"], #nav a[href*="/metas"]').forEach(x=>x.remove());
+    document.querySelectorAll('#nav [data-tab="comissoes"]').forEach(x=>x.remove()); }catch(e){} return r; }; }
+{ const _rd9=render; render=async function(...a){
+  if(S.tab==='comissoes'||(S.tab==='metas'&&!metasLigado())) S.tab=P.tabs.find(t=>t!=='metas'&&t!=='comissoes')||P.tabs[0];
+  const r=await _rd9.apply(this,a);
+  try{ document.querySelectorAll('#view [data-tab="comissoes"]'+(metasLigado()?'':', #view [data-tab="metas"]')).forEach(x=>(x.closest('.dn-atalho,.atalho,li')||x).remove()); }catch(e){} return r; }; }
+{ const _cf9=PAGES.config; PAGES.config=async(...a)=>{ await _cf9(...a); const v=$('#view'); if(!v||!can('DONO')||$('#cfgMetas')) return;
+  const on=metasLigado();
+  (v.querySelector('.card')||v).insertAdjacentHTML('afterend',`<div class="card mt" id="cfgMetas" style="border-left:4px solid ${on?'#15803D':'#94A3B8'}"><div class="row" style="justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+    <div style="flex:1;min-width:240px"><h2 style="margin:0 0 4px">Metas e bônus (sistema DATACON)</h2><p class="small muted" style="margin:0">É o sistema à parte, ligado ao DATACON. ${on?'Está <b>ligado</b>: “Metas e bônus” e o app de metas aparecem nos portais.':'Está <b>desligado</b>: não aparece nada de metas e bônus na NexumCell. Ligue só para empresas que optaram pelo DATACON.'}</p></div>
+    <button class="btn ${on?'':'gold'}" id="cfgMetasBt">${on?'Bloquear metas e bônus':'Liberar metas e bônus'}</button></div></div>`);
+  $('#cfgMetasBt').onclick=async()=>{ const novo=on?'nao':'sim'; try{ await DB.set('config','sistema',{metasLigado:novo}); S.cfg.metasLigado=novo; await log(novo==='sim'?'Liberou metas e bônus (DATACON)':'Bloqueou metas e bônus (DATACON)','config',''); toast(novo==='sim'?'Metas e bônus liberados':'Metas e bônus bloqueados','ok'); await renderNav(); render(); }catch(e){ toast(e.message,'err'); } }; }; }
+
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>

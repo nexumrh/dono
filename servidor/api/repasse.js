@@ -5,6 +5,8 @@
 // Atenção: no Asaas, transferências por API podem exigir autorização (SMS/token ou webhook de validação).
 import { db, cors, exigirEquipe, asaas, asaasLigadoSrv, hoje, config } from './_base.js';
 
+const somaDias = (n) => new Date(Date.now() - 3 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+
 const r2 = (x) => Math.round(x * 100) / 100;
 const TIPOS = { CPF: 'CPF', CNPJ: 'CNPJ', EMAIL: 'EMAIL', TELEFONE: 'PHONE', ALEATORIA: 'EVP' };
 export const valorRepasse = (v) => r2(Math.max(0, (+v.valor || 0) - (+v.entrada || 0)));
@@ -59,10 +61,53 @@ export async function repasseRotina(cfg) {
   let n = 0; for (const v of vs) { try { await repassar(v.id, 'Rotina automática'); n++; } catch (e) { console.warn('repasse', v.id, e.message); } }
   return { repassados: n };
 }
+// ---- Estorno (venda cancelada depois do repasse): link de pagamento do Asaas para a loja devolver ----
+// acao 'estornoLink'      (Dono, Financeiro, Suporte e o gerente da própria loja) → cria/reaproveita a cobrança e devolve o link
+// acao 'estornoSolicitar' (Dono, Financeiro) → cria o link e marca que a NexumCell pediu o valor à loja
+async function clienteLoja(loja) {
+  const dg = (x) => String(x || '').replace(/\D/g, ''), emp = loja.empresaId ? (await db.collection('empresas').doc(loja.empresaId).get()).data() : null;
+  const doc = [loja.cnpj, emp?.cnpj, loja.cpfResponsavel, loja.cpf].map(dg).find((c) => c.length === 14 || c.length === 11);
+  if (!doc) throw Object.assign(new Error(`a loja ${loja.nome || ''} não tem CNPJ cadastrado para gerar a cobrança`), { status: 400 });
+  const achado = (await asaas('/customers?cpfCnpj=' + doc)).data?.[0]; if (achado) return achado.id;
+  const c = await asaas('/customers', { method: 'POST', body: JSON.stringify({ name: emp?.razaoSocial || loja.razaoSocial || loja.nome, cpfCnpj: doc, email: loja.email || emp?.email || undefined,
+    mobilePhone: dg(loja.whatsapp || loja.telefone) || undefined, externalReference: 'loja:' + (loja.id || ''), notificationDisabled: false }) });
+  return c.id;
+}
+async function estornoLink(vendaId, q, marcarSolicitado) {
+  const ref = db.collection('vendas').doc(vendaId), v = (await ref.get()).data();
+  if (!v) throw Object.assign(new Error('venda não encontrada'), { status: 404 });
+  if (q.role === 'GERENTE' && v.lojaId !== q.lojaId) throw Object.assign(new Error('sem permissão'), { status: 403 });
+  if (v.status !== 'CANCELADA' || v.repasse?.status !== 'PAGO' || v.repasse?.devolvido) throw Object.assign(new Error(`a venda nº ${v.numero} não tem estorno em aberto`), { status: 400 });
+  const valor = r2(+v.repasse.valor || valorRepasse(v)), agora = Date.now();
+  let cob = v.estorno?.cobranca;
+  if (cob?.id) { const p = await asaas('/payments/' + cob.id).catch(() => null); if (!p || p.deleted || !['PENDING', 'OVERDUE'].includes(p.status) || +p.value !== valor) cob = null; }
+  if (!cob?.id) {
+    const loja = { id: v.lojaId, ...((await db.collection('lojas').doc(v.lojaId).get()).data() || {}) };
+    const p = await asaas('/payments', { method: 'POST', body: JSON.stringify({ customer: await clienteLoja(loja), billingType: 'UNDEFINED', value: valor, dueDate: somaDias(3),
+      description: `Devolução do repasse da venda nº ${v.numero} (cancelada) — ${v.clienteNome || ''}`.slice(0, 200), externalReference: 'estorno:' + vendaId }) });
+    cob = { id: p.id, url: p.invoiceUrl, valor, em: agora, por: q.nome || q.role };
+  }
+  await ref.set({ estorno: { cobranca: cob, ...(marcarSolicitado ? { solicitado: { em: agora, por: q.nome || 'NexumCell', valor } } : {}) } }, { merge: true });
+  await db.collection('logs').add({ em: agora, uid: q.uid, nome: q.nome, acao: marcarSolicitado ? 'Estorno solicitado à loja (link Asaas)' : 'Link de pagamento do estorno gerado', alvo: vendaId, detalhe: `nº ${v.numero} · R$ ${valor} · ${cob.url}` });
+  return { ok: true, url: cob.url, valor };
+}
+export async function estornoPago(payment) {
+  const vendaId = String(payment.externalReference || '').slice(8), ref = db.collection('vendas').doc(vendaId), v = (await ref.get()).data(); if (!v) return;
+  const agora = Date.now(), obs = `Pago pelo link do Asaas (${payment.billingType || ''}) · ${payment.id}`;
+  await ref.set({ repasse: { devolvido: { em: agora, por: 'Asaas', obs } }, estorno: { status: 'DEVOLVIDO', baixadoEm: agora, valorPago: +payment.value || null, forma: 'Asaas' } }, { merge: true });
+  await db.collection('logs').add({ em: agora, acao: 'Estorno pago pela loja (Asaas)', alvo: vendaId, detalhe: `nº ${v.numero} · R$ ${payment.value} · ${obs}`, nome: 'Asaas' });
+}
+
 export default async function handler(req, res) {
   if (cors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
   try {
+    const acao = String(req.body?.acao || '');
+    if (acao === 'estornoLink' || acao === 'estornoSolicitar') {
+      const q = await exigirEquipe(req, acao === 'estornoSolicitar' ? ['DONO', 'FINANCEIRO'] : ['DONO', 'FINANCEIRO', 'SUPORTE', 'GERENTE']);
+      if (!(await asaasLigadoSrv())) throw Object.assign(new Error('Asaas não configurado'), { status: 400 });
+      return res.status(200).json(await estornoLink(String(req.body?.vendaId || ''), q, acao === 'estornoSolicitar'));
+    }
     const q = await exigirEquipe(req, ['DONO', 'FINANCEIRO']);
     if (!(await asaasLigadoSrv())) throw Object.assign(new Error('Asaas não configurado'), { status: 400 });
     const ids = [...new Set((req.body?.vendaIds || []).map(String))].slice(0, 10), out = [];
