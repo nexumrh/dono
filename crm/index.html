@@ -3169,6 +3169,75 @@ async function crmLinkAssinatura(v) {
   return _la(r);
 }; }
 
+/* ===================== Localizar protocolo (dez/2026): a conversa inteira e o que o suporte autorizou =====================
+   Acha o protocolo em qualquer canal (chat dos portais, app, chamado, WhatsApp), mesmo finalizado ou antigo, e mostra
+   1) o que foi autorizado: ações registradas pela equipe durante o atendimento (liberação, código, desconto, acordo, cancelamento…)
+      e as falas do atendente que autorizam algo; 2) o que foi dito: a conversa completa, com quem falou e quando. */
+const AUT_RX = /libera|autoriz|aprov|c[óo]digo|desconto|acordo|promessa|cancel|baixa|estorn|remo[cç]|remov|prorrog|prazo|destrav|trav|reemb|isen|reativ|desativ|assinatura|segunda via|2ª via/i;
+const fdtC = ms => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+async function protDocs(P) {
+  const n = /^\d+$/.test(P) ? +P : null, out = [];
+  const q = async (col, canal) => { for (const v of [P, ...(n != null ? [n] : [])]) (await DB.list(col, [['protocolo', '==', v]]).catch(() => [])).forEach(x => {
+    const key = canal + ':' + x.id; if (out.some(o => o.key === key)) return; let it;
+    try { it = conv[canal](x); } catch (e) { it = { canal, id: x.id, nome: x.nome || x.clienteNome || x.abertoPorNome || '', protocolo: x.protocolo, raw: x }; }
+    it.key = key; out.push(it); }); };
+  await Promise.all([q('atendimentos', 'portal'), q('suporteApp', 'app'), q('chamados', 'chamado'), q('waConversas', 'wa')]);
+  return out;
+}
+{ const _lp = locProtocolo; locProtocolo = async function (q) {
+  const out = await _lp(q), P = String(q || '').trim().toUpperCase().replace(/\s+/g, ''); if (P.length < 4) return out;
+  for (const i of await protDocs(P)) if (!out.some(o => o.k === 'atend' && o.id === i.key))
+    out.push({ k: 'atend', id: i.key, nome: `${CANAIS[i.canal]?.[0] || 'Atendimento'} · ${i.nome || ''}`, sub: `Protocolo ${i.protocolo || P} · ${i.etapa === 'fim' ? 'finalizado' : 'aberto'}`, o: i });
+  return out;
+}; }
+async function protMsgs(i) {
+  const r = i.raw || {};
+  if (i.canal === 'portal') { const a = await DB.get('atendimentos', i.id).catch(() => null) || r;
+    return (a.msgs || []).map(m => ({ em: m.em, quem: m.de === 'user' ? (m.por || a.nome || 'Loja') : m.de === 'atendente' ? (m.auto ? 'Sistema' : m.por || 'Atendente') : 'Assistente', eq: m.de === 'atendente' && !m.auto, t: m.t || '' })); }
+  if (i.canal === 'app') return (await DB.list(`suporteApp/${i.id}/msgs`).catch(() => [])).map(m => ({ em: m.em, quem: m.de === 'suporte' ? (m.auto ? 'Sistema' : m.porNome || 'Suporte') : m.de === 'bot' ? 'Assistente' : (r.clienteNome || 'Cliente'), eq: m.de === 'suporte' && !m.auto, t: m.texto || m.t || '' }));
+  if (i.canal === 'wa') return (await DB.list(`waConversas/${i.id}/msgs`).catch(() => [])).map(m => ({ em: m.em, quem: m.de === 'equipe' ? (m.por || 'Equipe') : m.de === 'bot' ? 'Assistente' : (r.nome || 'Cliente'), eq: m.de === 'equipe' && !m.auto, t: m.t || m.texto || '' }));
+  if (i.canal === 'chamado') { const c = await DB.get('chamados', i.id).catch(() => null) || r;
+    return [{ em: c.criadoEm, quem: c.abertoPorNome || 'Loja', eq: false, t: [c.assunto, c.descricao].filter(Boolean).join('\n') }, ...(c.respostas || []).map(x => ({ em: x.em, quem: x.nome || '', eq: x.uid !== c.abertoPor, t: x.texto || '' }))]; }
+  return [];
+}
+async function protAutorizacoes(i, msgs) {
+  const r = i.raw || {}, ems = msgs.map(m => +m.em).filter(Boolean);
+  const ini = Math.min(...ems, +r.criadoEm || Infinity), fim = Math.max(...ems, +r.atualizadoEm || 0, +r.concluidoEm || 0) + 2 * 3600e3;
+  const equipe = new Set(msgs.filter(m => m.eq).map(m => String(m.quem).split(' ')[0].toLowerCase()).filter(Boolean));
+  const alvos = new Set([i.id, r.vendaId, r.aparelhoToken, r.token, r.pedido?.vendaId, r.pedido?.aparelhoToken].filter(Boolean)), prot = String(i.protocolo || r.protocolo || '');
+  const [porAlvo, janela] = await Promise.all([DB.list('logs', [['alvo', '==', i.id]]).catch(() => []), isFinite(ini) && fim - ini < 45 * 864e5 ? DB.list('logs', [['em', '>=', ini], ['em', '<=', fim]]).catch(() => []) : []]);
+  const l = [...porAlvo, ...janela.filter(g => alvos.has(g.alvo) || (prot && String(g.detalhe || '').includes(prot)) || (equipe.has(String(g.nome || '').split(' ')[0].toLowerCase()) && AUT_RX.test(g.acao || '')))];
+  const vistos = new Set();
+  return l.filter(g => { const k = g.id || `${g.em}|${g.acao}`; if (vistos.has(k)) return false; vistos.add(k); return true; }).sort((a, b) => (a.em || 0) - (b.em || 0));
+}
+{ const _la3 = locAbrir; locAbrir = async function (r) {
+  if (!r || r.k !== 'atend') return _la3(r);
+  const el = $('#locD'); if (!el) return; const i = r.o; el.innerHTML = `<div class="rs-load">${I('relogio')}Carregando a conversa…</div>`;
+  const msgs = (await protMsgs(i)).filter(m => m.t).sort((a, b) => (a.em || 0) - (b.em || 0)), aut = await protAutorizacoes(i, msgs), ditos = msgs.filter(m => m.eq && AUT_RX.test(m.t));
+  if ($('#locD') !== el || LOC.sel !== r) return;
+  const prot = i.protocolo || i.raw?.protocolo || '', noCrm = C.itens.some(x => x.key === i.key);
+  const resumo = [`Protocolo ${prot} · ${CANAIS[i.canal]?.[0] || ''} · ${i.nome || ''}`, '', 'O QUE FOI AUTORIZADO:', ...(aut.length || ditos.length ? [...aut.map(g => `- ${fdtC(g.em)} · ${g.nome || ''}: ${g.acao || ''}${g.detalhe ? ' (' + g.detalhe + ')' : ''}`), ...ditos.map(m => `- ${fdtC(m.em)} · ${m.quem} disse: ${m.t.replace(/\s+/g, ' ').slice(0, 300)}`)] : ['- nada registrado']), '', 'CONVERSA:', ...msgs.map(m => `[${fdtC(m.em)}] ${m.quem}: ${m.t}`)].join('\n');
+  const autH = (aut.length || ditos.length) ? `<div class="hist">${aut.map(g => `<div style="cursor:default"><b>${esc(g.acao || '')}</b> <span class="hint">· ${fdtC(g.em)} · ${esc(g.nome || '')}</span>${g.detalhe ? `<br><span class="hint">${esc(String(g.detalhe).slice(0, 240))}</span>` : ''}</div>`).join('')}
+      ${ditos.map(m => `<div style="cursor:default"><b>${esc(m.quem)} disse na conversa</b> <span class="hint">· ${fdtC(m.em)}</span><br><span style="white-space:pre-wrap">${esc(m.t.slice(0, 500))}</span></div>`).join('')}</div>`
+    : '<p class="hint" style="margin:0">Nada foi autorizado neste atendimento.</p>';
+  el.innerHTML = `<div class="fx-h"><div class="ib" style="width:56px;height:56px;border-radius:16px;background:#0E74901A;color:#0E7490;border:0">${I('chat')}</div><div><h3>${esc(CANAIS[i.canal]?.[0] || 'Atendimento')} · ${esc(i.nome || '')}</h3><span class="hint">Protocolo <b class="mono">${esc(String(prot))}</b> · ${i.etapa === 'fim' ? 'finalizado' : 'aberto'}${i.raw?.criadoEm ? ' · aberto em ' + fdtC(i.raw.criadoEm) : ''}</span></div></div>
+    <div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">${noCrm ? `<button class="btn sm" id="laAb">${I('chat')}Abrir a conversa</button>` : ''}<button class="btn sec sm" id="laCp">Copiar o resumo</button></div>
+    <div class="loc-box"><div class="pf-sec" style="border-left:4px solid #15803D;padding-left:12px"><h4>O que foi autorizado (${aut.length + ditos.length})</h4>${autH}</div>
+      <div class="pf-sec"><h4>O que foi dito (${msgs.length} mensagens)</h4><div style="max-height:460px;overflow:auto">${msgs.map(m => `<div style="padding:7px 0;border-bottom:1px solid var(--line2)"><b style="color:${m.eq ? '#9A5F0C' : m.quem === 'Assistente' || m.quem === 'Sistema' ? '#64748B' : 'inherit'}">${esc(m.quem)}</b> <span class="hint">· ${fdtC(m.em)}</span><div style="white-space:pre-wrap;font-size:13px;margin-top:2px">${esc(m.t)}</div></div>`).join('') || '<p class="hint">Sem mensagens.</p>'}</div></div></div>`;
+  $('#laAb') && ($('#laAb').onclick = () => abrir(i.key));
+  $('#laCp').onclick = () => navigator.clipboard?.writeText(resumo).then(() => toast('Resumo copiado'));
+}; }
+/* aba e atalho "Protocolo" no Localizar */
+{ const _vc = vClientes; vClientes = function (el) { _vc(el);
+  const tabs = el.querySelector('.loc-t'); if (tabs && !tabs.querySelector('[data-lt="protocolo"]')) { tabs.insertAdjacentHTML('afterbegin', `<button data-lt="protocolo" class="${LOC.tipo === 'protocolo' ? 'on' : ''}">Protocolo</button>`);
+    tabs.querySelector('[data-lt="protocolo"]').onclick = e => { LOC.tipo = 'protocolo'; $$('[data-lt]', el).forEach(x => x.classList.toggle('on', x === e.currentTarget)); const q = $('#locQ'); if (q) { q.placeholder = 'Número do protocolo (chat, app, chamado, WhatsApp ou venda)'; q.focus(); } locLista(); }; }
+  if (LOC.tipo === 'protocolo') { const q = $('#locQ'); if (q) q.placeholder = 'Número do protocolo (chat, app, chamado, WhatsApp ou venda)'; } }; }
+{ const _ll2 = locLista; locLista = async function (enter) { await _ll2(enter); const box = $('#locL');
+  if (box && LOC.tipo === 'protocolo' && !box.querySelector('[data-lp]')) box.innerHTML = `<div class="vazio">${I('busca')}<div>${LOC.q.trim().length >= 4 ? 'Nenhum atendimento com esse protocolo.' : 'Digite o protocolo e aperte Enter. Aparece a conversa inteira e o que o suporte autorizou.'}</div></div>`; }; }
+{ const _dn2 = desenharNav; desenharNav = function () { _dn2(); const el = $('#nav'), ref = el && $('[data-vw="clientes"]', el); if (!ref || $('#nvProt', el)) return;
+  ref.insertAdjacentHTML('afterend', `<button id="nvProt" class="${C.view === 'clientes' && LOC.tipo === 'protocolo' ? 'on' : ''}">${I('chat')}<span>Localizar protocolo</span></button>`);
+  $('#nvProt', el).onclick = () => { LOC.tipo = 'protocolo'; LOC.sel = null; C.view = 'clientes'; el.classList.remove('aberto'); desenhar(); }; }; }
+
 /* ===================== CRM v15 (nov/2026): suporte bloqueia e desbloqueia loja, gerente e vendedor =====================
    Quem foi bloqueado vê, ao entrar no portal: "Esta loja foi desativada / Seu acesso foi desativado. Fale com o gerente ou com o suporte." */
 const podeBloq = () => dono() || C.papel === 'suporte';

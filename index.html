@@ -13077,6 +13077,53 @@ Object.assign(ACT,{ abrirGuias:()=>window.open(URL_GUIAS,'_blank','noopener') })
       <div class="small muted" style="margin-top:4px">Escolha o mesmo modelo e informe o IMEI do aparelho entregue. O preço com desconto é aplicado sozinho.</div></div>`); }
   return r; }; }
 
+/* ======================= CHAT DO SUPORTE no vendedor e no gerente (dez/2026) =======================
+   - sem "Meus atendimentos": não dá para ver chamados nem mensagens anteriores
+   - ao abrir, mostra só o menu (conversa nova); uma conversa com atendente ainda aberta continua
+   - depois de 4 tentativas com o assistente sem resolver, passa sozinho para um atendente
+   - escrever "atendente" a qualquer momento chama um atendente */
+const AT_MAX_TENT=4;
+const atTent=d=>+(d?.tentativasBot)||0;
+async function atEntrar(){
+  const d=CH.doc, agora=Date.now();
+  if(d&&d.status==='HUMANO') return atRender();
+  if(d&&d.status==='BOT'&&agora-(+d.atualizadoEm||0)<2*3600e3) return atRender();
+  if(d&&d.status==='CONCLUIDO'&&!d.pesquisa&&agora-(+d.atualizadoEm||0)<30*60e3) return atRender();
+  if(!d){ const aberta=(await atLista().catch(()=>[])).find(a=>a.status==='HUMANO'); if(aberta) return atAbrir(aberta.id); }
+  try{ CH.unsub&&CH.unsub(); }catch(e){} CH.id=null; CH.doc=null;
+  return atNovo();
+}
+{ const _ci7=chatIniciar; chatIniciar=function(...a){ const r=_ci7.apply(this,a);
+  try{ $('#atP .h [data-atc="lista"]')?.remove();
+    const b=$('#atB'); if(b) b.onclick=()=>{ const p=$('#atP'); p.classList.toggle('on'); if(p.classList.contains('on')){ b.classList.remove('novo'); CH.tela='chat'; atEntrar().catch(e=>console.warn('chat',e)); } }; }catch(e){}
+  return r; }; }
+{ const _rd7=atRender; atRender=async function(...a){ if(CH.tela==='lista') CH.tela=CH.doc?'chat':'inicio';
+  const r=await _rd7.apply(this,a); try{ $('#atP [data-atc="lista"]')?.remove(); }catch(e){} return r; }; }
+const atQuerHumano=t=>/\batendente\b|\bhumano\b|\bpessoa de verdade\b/.test(String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase());
+async function atContarTentativa(texto){
+  const d=CH.doc, n=atTent(d)+1; d.tentativasBot=n;
+  try{ await DB.set('atendimentos',d.id,{tentativasBot:n}); }catch(e){}
+  if(n<=AT_MAX_TENT) return false;
+  await atUser(texto);
+  await atHumano(`O assistente não resolveu em ${AT_MAX_TENT} tentativas. Última mensagem: ${String(texto).slice(0,160)}`);
+  return true;
+}
+{ const _env7=atEnviar; atEnviar=async function(...a){
+  const ta=$('#atT'), t=(ta?.value||'').trim(), d=CH.doc;
+  if(!t||!d||d.status!=='BOT'||CH.dig) return _env7.apply(this,a);
+  if(atQuerHumano(t)){ ta.value=''; await atUser(t); return atHumano('Pediu para falar com um atendente.'); }
+  if(atTent(d)+1>AT_MAX_TENT){ ta.value=''; return atContarTentativa(t); }
+  const d0=CH.doc; d0.tentativasBot=atTent(d0)+1; DB.set('atendimentos',d0.id,{tentativasBot:d0.tentativasBot}).catch(()=>{});
+  return _env7.apply(this,a);
+}; }
+{ const _bt7=atBotao; atBotao=async function(id,rotulo,...a){
+  const d=CH.doc, k=String(id||'');
+  const conta=d&&d.status==='BOT'&&!k.startsWith('nota:')&&!['menu','resolvido','atendente'].includes(k)&&!MENU_AT.some(m=>m.id===k);
+  if(conta&&atTent(d)+1>AT_MAX_TENT) return atContarTentativa(String(rotulo||'').replace(/^\W+\s*/,''));
+  if(conta){ d.tentativasBot=atTent(d)+1; DB.set('atendimentos',d.id,{tentativasBot:d.tentativasBot}).catch(()=>{}); }
+  return _bt7.call(this,id,rotulo,...a);
+}; }
+
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>
