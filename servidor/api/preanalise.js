@@ -52,6 +52,12 @@ export async function decidir(p, vit, cfg) {
 }
 
 const erro = (msg, status = 400) => Object.assign(new Error(msg), { status });
+// dez/2026: resultado claro para o cliente (aprovado ou recusado para compra) e nova tentativa em até 30 dias
+const DIAS_NOVA = 30;
+const dataBR = (ms) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10).split('-').reverse().join('/');
+const resultadoDe = (st) => (st === 'PRE_APROVADO' ? 'APROVADO' : st === 'RECUSADA' ? 'RECUSADO' : 'EM_ANALISE');
+function avisoRecusa(criadoEm) { const em = (criadoEm || Date.now()) + DIAS_NOVA * 86400e3; return { novaTentativaEm: em, texto: ` Você pode tentar novamente em até ${DIAS_NOVA} dias, a partir de ${dataBR(em)}.` }; }
+const saida = (x) => ({ resultado: resultadoDe(x.status), titulo: x.status === 'PRE_APROVADO' ? 'Aprovado para compra' : x.status === 'RECUSADA' ? 'Recusado para compra' : 'Em análise', ...(x.status === 'RECUSADA' ? { novaTentativaEm: x.novaTentativaEm || avisoRecusa(x.criadoEm).novaTentativaEm, diasNovaTentativa: DIAS_NOVA } : {}) });
 
 export default async function handler(req, res) {
   if (cors(req, res)) return;
@@ -71,6 +77,13 @@ export default async function handler(req, res) {
       const ini = new Date(hoje() + 'T00:00:00-03:00').getTime();
       const doDia = (await db.collection('preanalises').where('cpf', '==', cpf).get()).docs.filter((d) => (d.data().criadoEm || 0) >= ini).length;
       if (doDia >= 3) throw erro('Você já enviou pré-análises hoje. Aguarde o contato da loja.', 429);
+      // recusado nos últimos 30 dias: mostra o mesmo resultado e a data da nova tentativa (sem gravar de novo)
+      const recusa = (await db.collection('preanalises').where('cpf', '==', cpf).get()).docs.map((d) => ({ id: d.id, ...d.data() }))
+        .filter((x) => x.status === 'RECUSADA' && (x.criadoEm || 0) > Date.now() - DIAS_NOVA * 86400e3).sort((a, b) => b.criadoEm - a.criadoEm)[0];
+      if (recusa) {
+        const av = avisoRecusa(recusa.criadoEm);
+        return res.status(200).json({ id: recusa.id, status: 'RECUSADA', ...saida(recusa), resposta: `Recusado para compra. Sua análise de ${dataBR(recusa.criadoEm)} não foi aprovada.${av.texto}`, lojaNome: recusa.lojaNome || '', lojaTelefone: '' });
+      }
       const vit = (await db.collection('publico').doc('vitrine').get()).data() || {};
       const loja = (vit.lojas || []).find((l) => l.id === b.lojaId) || {};
       const dados = {
@@ -85,11 +98,17 @@ export default async function handler(req, res) {
       };
       const cfg = await config();
       if (cfg.preAutomatica !== 'nao') {
-        try { const d = await decidir(dados, vit, cfg); Object.assign(dados, { status: d.status, resposta: d.resposta, respondidoEm: Date.now(), respondidoPor: 'Análise automática', auto: d.auto, limite: d.status === 'PRE_APROVADO' ? (d.auto?.limite || 0) : 0 }); }
+        try {
+          const d = await decidir(dados, vit, cfg);
+          let resposta = d.resposta;
+          if (d.status === 'RECUSADA') { const av = avisoRecusa(dados.criadoEm); resposta = 'Recusado para compra. ' + resposta + av.texto; dados.novaTentativaEm = av.novaTentativaEm; }
+          if (d.status === 'PRE_APROVADO') resposta = 'Aprovado para compra. ' + resposta;
+          Object.assign(dados, { status: d.status, resposta, respondidoEm: Date.now(), respondidoPor: 'Análise automática', auto: d.auto, limite: d.status === 'PRE_APROVADO' ? (d.auto?.limite || 0) : 0 });
+        }
         catch (e) { console.error('decidir', e); }
       }
       const ref = await db.collection('preanalises').add(dados);
-      return res.status(200).json({ id: ref.id, status: dados.status, resposta: dados.resposta || '', lojaNome: loja.nome || '', lojaTelefone: loja.telefone || '' });
+      return res.status(200).json({ id: ref.id, status: dados.status, ...saida(dados), resposta: dados.resposta || '', lojaNome: loja.nome || '', lojaTelefone: loja.telefone || '' });
     }
     if (b.acao === 'ver' || b.acao === 'agendar') {
       const id = String(b.id || '');
@@ -103,7 +122,7 @@ export default async function handler(req, res) {
         x.agendamento = { data: b.data, hora: b.hora, em: Date.now() };
         await ref.set({ agendamento: x.agendamento }, { merge: true });
       }
-      return res.status(200).json({ id, nome: String(x.nome || '').split(' ')[0], aparelho: x.aparelho || '', lojaNome: x.lojaNome || '', status: x.status, resposta: x.resposta || '', criadoEm: x.criadoEm, agendamento: x.agendamento || null });
+      return res.status(200).json({ id, nome: String(x.nome || '').split(' ')[0], aparelho: x.aparelho || '', lojaNome: x.lojaNome || '', status: x.status, ...saida(x), resposta: x.resposta || '', criadoEm: x.criadoEm, agendamento: x.agendamento || null });
     }
     return res.status(400).json({ erro: 'ação desconhecida' });
   } catch (e) {

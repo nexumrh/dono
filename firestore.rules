@@ -177,16 +177,135 @@ service cloud.firestore {
     }
 
     // ---------- Vendas / propostas ----------
+    // dez/2026 (5): o perfil é lido UMA vez por pedido (perfilU/papelDe). Antes cada hasRole() relia o usuário e a
+    // verificação em duas etapas, e o pedido do vendedor ao gerar o contrato passava do limite de 1000 expressões
+    // do Firestore e era recusado (aparecia como erro 316 no portal).
+    function perfilU() { return signed() && !anon() && exists(userDoc()) ? get(userDoc()).data : {}; }
+    function mfaSess() { return signed() && !anon() && exists(mfaDoc()) && request.auth.token.auth_time in get(mfaDoc()).data.get('sessoes', []); }
+    function papelDe(u, mfa) {
+      return (donoEmail() && mfa) ? 'DONO'
+        : ((u.get('ativo', false) == true && u.get('lojaBloqueada', false) != true && (!mfaPerfil(u.get('role', '')) || mfa)) ? u.get('role', '') : '');
+    }
+    function papel() { return papelDe(perfilU(), mfaSess()); }
+    function jurosComVip(base, desc) { return desc <= base ? base - desc : 0; }
+    // entrada mínima: config (ou faixa do motor, se ligada), recompra do bom pagador baixa
+    function entradaMinCfg(o, cfg) {
+      let base = (cfg.get('motor', {}).get('faixasLigado', false) == true && o.get('analise', {}).get('entradaMinPct', 0) > 0)
+                 ? o.analise.entradaMinPct : cfg.get('entradaPct', 30);
+      return o.get('analise', {}).get('recompra', {}).get('entradaPct', 999) < base ? o.analise.recompra.entradaPct : base;
+    }
+    function precoOk(o, d, cat) {
+      let ac = d.get('acessoriosValor', 0);
+      let of = o.get('comercial', {}).get('oferta', {});
+      let base = (of.get('catalogoId', '') == d.aparelho.catalogoId && of.get('preco', 0) > 0) ? of.preco : cat.preco;
+      return ac >= 0 && ac <= base * 0.5 && d.valor >= base + ac - 0.01 && d.valor <= base + ac + 0.01;
+    }
+    // vendedor escolhe o aparelho (preço do catálogo ou oferta do Comercial, juros, entrada mínima)
+    function escolhaOk(o, d, cat, cfg) {
+      let quinz = d.get('frequencia', 'MENSAL') == 'QUINZENAL';
+      let jbase = quinz ? (cat.get('jurosQuinzenal', null) == null ? cfg.get('jurosQuinzenalPct', 35) : cat.jurosQuinzenal)
+                        : (cat.get('juros', null) == null ? cfg.get('jurosFinanciamentoPct', 25) : cat.juros);
+      let desc = o.get('vip', {}) == null ? 0 : o.get('vip', {}).get('descontoJuros', 0);
+      let cp = o.get('analise', {}).get('contraproposta', {});
+      let usado = d.get('usado', null) == null ? 0 : d.usado.get('valor', 0);
+      return (!(cat.get('marca', '') in ['Apple', 'APPLE', 'apple'])
+              || (o.get('iphone', {}).get('status', '') == 'APROVADA'
+                  && o.iphone.catalogoId == d.aparelho.catalogoId
+                  && d.entrada >= o.iphone.entrada
+                  && d.parcelas.size() <= o.iphone.n
+                  && get(/databases/$(database)/documents/lojas/$(o.lojaId)).data.get('iphone', false) == true))
+        && precoOk(o, d, cat)
+        && (!quinz || cfg.get('quinzenalAtivo', 'nao') == 'sim')
+        && d.juros == jurosComVip(jbase, desc)
+        && usado <= d.valor * 0.5
+        && d.entrada >= d.valor * (cat.get('semTrava', false) == true ? cfg.get('entradaSemTravaPct', 50) : entradaMinCfg(o, cfg)) / 100 - 0.01
+        && d.entrada >= d.valor * cp.get('entradaPct', 0) / 100 - 0.01
+        && (cp.get('limite', null) == null || d.valor - d.entrada <= cp.limite + 0.01)
+        && (d.get('cashbackUsado', 0) == 0
+            || (exists(/databases/$(database)/documents/clientes/$(o.clienteCpf))
+                && d.cashbackUsado <= get(/databases/$(database)/documents/clientes/$(o.clienteCpf)).data.get('cashback', {}).get('saldo', 0)));
+    }
+    function checkinOk(o, cfg) {
+      let ck = get(/databases/$(database)/documents/aparelhos/$(o.aparelhoToken)).data.checkin;
+      return (ck.deviceOwner == true || (ck.get('modo', '') == 'link' && ck.get('adminAtivo', false) == true && cfg.get('instalacaoLink', 'sim') != 'nao'))
+        && ck.get('imeiConfere', true) == true;
+    }
+    function semTravaCat(o) { return get(/databases/$(database)/documents/catalogo/$(o.aparelho.catalogoId)).data.get('semTrava', false) == true; }
+    function vendedorUpdOk(o, d, k) {
+      let valores = ['analise', 'cliente', 'aparelho', 'valor', 'entrada', 'parcelas', 'nParcelas', 'valorParcela', 'juros'];
+      let usado = o.get('usado', null) == null ? 0 : o.usado.get('valor', 0);
+      return k.hasOnly(['retomada'])
+        // pede a análise do iPhone (nasce EM ANÁLISE, prazo da central) ou desiste do pedido
+        || (o.status == 'APROVADA' && d.status == 'APROVADA' && k.hasOnly(['iphone'])
+            && get(/databases/$(database)/documents/lojas/$(o.lojaId)).data.get('iphone', false) == true
+            && ((d.iphone.status == 'ANALISE' && o.get('iphone', {}).get('status', '') in ['', 'CANCELADA'] && d.iphone.prazoEm > request.time.toMillis())
+                || (d.iphone.status == 'CANCELADA' && o.get('iphone', {}).get('status', '') == 'ANALISE')))
+        // link de assinatura no celular do cliente
+        || (o.status == 'APROVADA' && d.status == 'APROVADA' && k.hasOnly(['assinaturaPendente']))
+        // escolher o aparelho (preço do catálogo, entrada mínima)
+        || (o.status == 'APROVADA' && d.status == 'APROVADA' && d.get('aparelho', null) != null
+            && !k.hasAny(['analise', 'cliente', 'clienteCpf', 'vendedorUid', 'lojaId', 'vip', 'iphone'])
+            && escolhaOk(o, d, get(/databases/$(database)/documents/catalogo/$(d.aparelho.catalogoId)).data, get(/databases/$(database)/documents/config/sistema).data))
+        // venda reprovada automaticamente por IMEI irregular
+        || (o.status == 'APROVADA' && d.status == 'REPROVADA' && d.reprovadoPorImei == true && !k.hasAny(['analise', 'cliente', 'valor', 'entrada', 'parcelas']))
+        // contrato assinado (sem mudar valores)
+        || (o.status == 'APROVADA' && d.status == 'AGUARDANDO_ENTRADA' && !k.hasAny(valores))
+        // entrada recebida → aguardando a trava subir
+        || (o.status == 'AGUARDANDO_ENTRADA' && d.status == 'INSTALANDO' && !k.hasAny(valores) && d.entradaPaga.valor + usado >= o.entrada)
+        // produto SEM TRAVA fica ativo direto ao receber a entrada
+        || (o.status == 'AGUARDANDO_ENTRADA' && d.status == 'ATIVA' && !k.hasAny(valores) && d.entradaPaga.valor + usado >= o.entrada && semTravaCat(o))
+        // tentativas/alertas da instalação
+        || (o.status == 'INSTALANDO' && d.status == 'INSTALANDO' && k.hasOnly(['instalacao']))
+        // venda concluída só quando o PRÓPRIO APARELHO confirmou a trava
+        || (o.status == 'INSTALANDO' && d.status == 'ATIVA' && !k.hasAny(valores.concat(['aparelhoToken']))
+            && checkinOk(o, get(/databases/$(database)/documents/config/sistema).data));
+    }
+    function vendaUpdOk(u, r) {
+      let o = resource.data;
+      let d = request.resource.data;
+      let k = d.diff(o).affectedKeys();
+      return r in ['DONO', 'FINANCEIRO']
+        // gerente acompanha a loja, mas não aprova crédito nem lança repasse
+        || (r == 'GERENTE' && o.lojaId == u.get('lojaId', '') && d.lojaId == o.lojaId && !k.hasAny(['repasse'])
+            && !(o.status == 'ANALISE' && d.status != 'ANALISE' && d.status != 'CANCELADA'))
+        // SOLUTION: confirmações por WhatsApp, cancelamento pelo protocolo e reenvio do link de assinatura
+        || (r == 'SUPORTE' && (k.hasOnly(['confirmacaoDados', 'confirmacaoEntrada']) || k.hasOnly(['assinaturaPendente'])
+            || (o.status != 'CANCELADA' && d.status == 'CANCELADA' && k.hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))))
+        // comercial cancela a venda dele (canal COMERCIAL) antes da entrega
+        || (r == 'COMERCIAL' && o.get('canal', '') == 'COMERCIAL' && o.status in ['REMOTA', 'ANALISE', 'APROVADA'] && d.status == 'CANCELADA'
+            && k.hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))
+        || (r in ['VENDEDOR', 'GERENTE', 'DONO'] && o.vendedorUid == request.auth.uid && vendedorUpdOk(o, d, k));
+    }
+    function vendaCreateOk(u, r) {
+      let d = request.resource.data;
+      return r in ['DONO', 'GERENTE', 'VENDEDOR']
+        && (d.status == 'ANALISE' || (d.status == 'REMOTA' && d.remota.token is string && d.remota.token.size() >= 20))
+        && (d.vendedorUid == request.auth.uid
+            // gerente vendendo no login dele: a venda conta para um vendedor da mesma loja
+            || (r == 'GERENTE' && d.get('feitaPorUid', '') == request.auth.uid && d.lojaId == u.get('lojaId', '')
+                && get(/databases/$(database)/documents/users/$(d.vendedorUid)).data.lojaId == u.get('lojaId', '')
+                && get(/databases/$(database)/documents/users/$(d.vendedorUid)).data.role == 'VENDEDOR'))
+        && d.aparelho == null && d.valor == 0
+        && notebookOk();
+    }
+    function vendaReadOk(u, r) {
+      return r in ['DONO', 'FINANCEIRO', 'SUPORTE', 'COMERCIAL']
+        || (r == 'GERENTE' && resource.data.lojaId == u.get('lojaId', ''))
+        || (r == 'VENDEDOR' && resource.data.vendedorUid == request.auth.uid);
+    }
+    function vendaRead(u) { return vendaReadOk(u, papelDe(u, mfaSess())); }
+    function vendaCreate(u) { return vendaCreateOk(u, papelDe(u, mfaSess())); }
+    function vendaUpd(u) { return vendaUpdOk(u, papelDe(u, mfaSess())); }
+    // reset de vendas: o dono e o SOLUTION apagam propostas negadas ou paradas em análise (o cliente tenta de novo)
+    function vendaDelete(u) { return papelDe(u, mfaSess()) in ['DONO', 'SUPORTE'] && resource.data.status in ['REPROVADA', 'ANALISE']; }
+    function semMexer(campos) { return request.resource.data.diff(resource.data).affectedKeys().hasAny(campos) == false; }
+    function minhaVenda() { return hasRole(['VENDEDOR', 'GERENTE', 'DONO']) && resource.data.vendedorUid == request.auth.uid; }
     function catalogoPreco(d) { return get(/databases/$(database)/documents/catalogo/$(d.aparelho.catalogoId)).data.preco; }
     function entradaMin() { return get(/databases/$(database)/documents/config/sistema).data.get('entradaPct', 30); }
-    // recompra do bom pagador: a aprovação (motor ou dono) pode baixar a entrada mínima deste contrato
     function entradaMinVenda() {
       return resource.data.get('analise', {}).get('recompra', {}).get('entradaPct', 999) < entradaMin()
         ? resource.data.analise.recompra.entradaPct : entradaMin();
     }
-    function semMexer(campos) { return request.resource.data.diff(resource.data).affectedKeys().hasAny(campos) == false; }
-    function jurosComVip(base, desc) { return desc <= base ? base - desc : 0; }
-    function minhaVenda() { return hasRole(['VENDEDOR', 'GERENTE', 'DONO']) && resource.data.vendedorUid == request.auth.uid; }
 
     // contrato assinado: o cliente baixa pelo app da trava ou pelo portal (o ID é o token secreto do aparelho)
     match /contratos/{token} {
@@ -250,118 +369,11 @@ service cloud.firestore {
     }
 
     match /vendas/{id} {
-      allow read: if hasRole(['DONO', 'FINANCEIRO', 'SUPORTE', 'COMERCIAL'])
-                  || (hasRole(['GERENTE']) && resource.data.lojaId == me().lojaId)
-                  || (hasRole(['VENDEDOR']) && resource.data.vendedorUid == request.auth.uid);
-      // proposta nasce em análise, sem aparelho e sem valores
-      allow create: if hasRole(['DONO', 'GERENTE', 'VENDEDOR'])
-                    && (request.resource.data.status == 'ANALISE'
-                        // venda a distância: nasce aguardando o cliente mandar documento e selfie pelo link
-                        || (request.resource.data.status == 'REMOTA' && request.resource.data.remota.token is string && request.resource.data.remota.token.size() >= 20))
-                    && (request.resource.data.vendedorUid == request.auth.uid
-                        // gerente vendendo no login dele: a venda conta para um vendedor da mesma loja (meta e comissão)
-                        || (hasRole(['GERENTE']) && request.resource.data.get('feitaPorUid', '') == request.auth.uid
-                            && request.resource.data.lojaId == me().lojaId
-                            && get(/databases/$(database)/documents/users/$(request.resource.data.vendedorUid)).data.lojaId == me().lojaId
-                            && get(/databases/$(database)/documents/users/$(request.resource.data.vendedorUid)).data.role == 'VENDEDOR'))
-                    && request.resource.data.aparelho == null && request.resource.data.valor == 0
-                    && notebookOk();
-      allow update: if hasRole(['DONO', 'FINANCEIRO'])
-                    // gerente acompanha a loja, mas não aprova crédito
-                    || (hasRole(['GERENTE']) && resource.data.lojaId == me().lojaId
-                        && request.resource.data.lojaId == resource.data.lojaId
-                        // o repasse é lançado só pela NEXUM (dono/financeiro); o gerente só confirma que recebeu
-                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['repasse'])
-                        && !(resource.data.status == 'ANALISE' && request.resource.data.status != 'ANALISE' && request.resource.data.status != 'CANCELADA'))
-                    // suporte só registra as confirmações por WhatsApp
-                    || (hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmacaoDados', 'confirmacaoEntrada']))
-                    // suporte cancela a venda com problema (pelo protocolo no CRM) e reenvia o link de assinatura do contrato
-                    || (hasRole(['SUPORTE']) && resource.data.status != 'CANCELADA' && request.resource.data.status == 'CANCELADA'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))
-                    || (hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assinaturaPendente']))
-                    // comercial cancela a venda dele (canal COMERCIAL) antes da entrega
-                    || (hasRole(['COMERCIAL']) && resource.data.get('canal', '') == 'COMERCIAL' && resource.data.status in ['REMOTA', 'ANALISE', 'APROVADA'] && request.resource.data.status == 'CANCELADA'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'canceladoEm', 'canceladoPor', 'motivoCancelamento', 'estorno', 'canceladoVia']))
-                    // vendedor: escolher aparelho (preço do catálogo, entrada mínima)
-                    || (minhaVenda() && resource.data.status == 'APROVADA' && request.resource.data.status == 'APROVADA'
-                        && semMexer(['analise', 'cliente', 'clienteCpf', 'vendedorUid', 'lojaId', 'vip'])
-                        // iPhone: só com a aprovação da central e em loja liberada (o vendedor não mexe no pedido aqui)
-                        && semMexer(['iphone'])
-                        && (!(get(/databases/$(database)/documents/catalogo/$(request.resource.data.aparelho.catalogoId)).data.get('marca', '') in ['Apple', 'APPLE', 'apple'])
-                            || (resource.data.get('iphone', {}).get('status', '') == 'APROVADA'
-                                && resource.data.iphone.catalogoId == request.resource.data.aparelho.catalogoId
-                                && request.resource.data.entrada >= resource.data.iphone.entrada
-                                && request.resource.data.parcelas.size() <= resource.data.iphone.n
-                                && get(/databases/$(database)/documents/lojas/$(resource.data.lojaId)).data.get('iphone', false) == true))
-                        // valor = preço do catálogo + acessórios (no máximo 50% do aparelho)
-                        && request.resource.data.valor == catalogoPreco(request.resource.data) + request.resource.data.get('acessoriosValor', 0)
-                        && request.resource.data.get('acessoriosValor', 0) >= 0
-                        && request.resource.data.get('acessoriosValor', 0) <= catalogoPreco(request.resource.data) * 0.5
-                        // juros do catálogo (ou padrão), menos o desconto do programa VIP gravado na aprovação do crédito
-                        // quinzenal só se o Dono ligou; juros do quinzenal vem do catálogo ou do padrão quinzenal
-                        && (request.resource.data.get('frequencia', 'MENSAL') == 'MENSAL'
-                            || (request.resource.data.get('frequencia', 'MENSAL') == 'QUINZENAL' && get(/databases/$(database)/documents/config/sistema).data.get('quinzenalAtivo', 'nao') == 'sim'))
-                        && request.resource.data.juros == jurosComVip(
-                             request.resource.data.get('frequencia', 'MENSAL') == 'QUINZENAL'
-                               ? (get(/databases/$(database)/documents/catalogo/$(request.resource.data.aparelho.catalogoId)).data.get('jurosQuinzenal', null) == null
-                                   ? get(/databases/$(database)/documents/config/sistema).data.get('jurosQuinzenalPct', 35)
-                                   : get(/databases/$(database)/documents/catalogo/$(request.resource.data.aparelho.catalogoId)).data.jurosQuinzenal)
-                               : (get(/databases/$(database)/documents/catalogo/$(request.resource.data.aparelho.catalogoId)).data.get('juros', null) == null
-                                   ? get(/databases/$(database)/documents/config/sistema).data.get('jurosFinanciamentoPct', 25)
-                                   : get(/databases/$(database)/documents/catalogo/$(request.resource.data.aparelho.catalogoId)).data.juros),
-                             resource.data.get('vip', {}) == null ? 0 : resource.data.get('vip', {}).get('descontoJuros', 0))
-                        // usado na entrada: no máximo 50% do valor
-                        // (usado vem null quando não tem aparelho usado na entrada)
-                        && (request.resource.data.get('usado', null) == null ? 0 : request.resource.data.usado.get('valor', 0)) <= request.resource.data.valor * 0.5
-                        // produto sem trava exige entrada maior
-                        && request.resource.data.entrada >= request.resource.data.valor * (get(/databases/$(database)/documents/catalogo/$(request.resource.data.aparelho.catalogoId)).data.get('semTrava', false) == true
-                              ? get(/databases/$(database)/documents/config/sistema).data.get('entradaSemTravaPct', 50) : entradaMinVenda()) / 100)
-                        // contraproposta do dono: entrada mínima maior e/ou valor financiado máximo
-                        && request.resource.data.entrada >= request.resource.data.valor * resource.data.analise.get('contraproposta', {}).get('entradaPct', 0) / 100
-                        && (resource.data.analise.get('contraproposta', {}).get('limite', null) == null
-                            || request.resource.data.valor - request.resource.data.entrada <= resource.data.analise.contraproposta.limite)
-                        // cashback usado na entrada: no máximo o saldo do cliente
-                        && (request.resource.data.get('cashbackUsado', 0) == 0
-                            || (exists(/databases/$(database)/documents/clientes/$(resource.data.clienteCpf))
-                                && request.resource.data.cashbackUsado <= get(/databases/$(database)/documents/clientes/$(resource.data.clienteCpf)).data.get('cashback', {}).get('saldo', 0)))
-                    // vendedor: anota que chamou o cliente aprovado de volta (propostas para retomar)
-                    || (minhaVenda() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retomada']))
-                    // vendedor: pede a análise do iPhone (nasce EM ANÁLISE, prazo da central) ou desiste do pedido
-                    || (minhaVenda() && resource.data.status == 'APROVADA' && request.resource.data.status == 'APROVADA'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['iphone'])
-                        && get(/databases/$(database)/documents/lojas/$(resource.data.lojaId)).data.get('iphone', false) == true
-                        && ((request.resource.data.iphone.status == 'ANALISE'
-                             && resource.data.get('iphone', {}).get('status', '') in ['', 'CANCELADA']
-                             && request.resource.data.iphone.prazoEm > request.time.toMillis())
-                            || (request.resource.data.iphone.status == 'CANCELADA' && resource.data.get('iphone', {}).get('status', '') == 'ANALISE')))
-                    // vendedor: venda reprovada automaticamente por IMEI irregular (Anatel)
-                    || (minhaVenda() && resource.data.status == 'APROVADA' && request.resource.data.status == 'REPROVADA'
-                        && request.resource.data.reprovadoPorImei == true && semMexer(['analise', 'cliente', 'valor', 'entrada', 'parcelas']))
-                    // vendedor: contrato assinado (sem mudar valores)
-                    || (minhaVenda() && resource.data.status == 'APROVADA' && request.resource.data.status == 'AGUARDANDO_ENTRADA'
-                        && semMexer(['analise', 'cliente', 'aparelho', 'valor', 'entrada', 'parcelas', 'nParcelas', 'valorParcela', 'juros']))
-                    // vendedor: entrada recebida → aguardando a trava subir
-                    || (minhaVenda() && resource.data.status == 'AGUARDANDO_ENTRADA' && request.resource.data.status == 'INSTALANDO'
-                        && semMexer(['analise', 'cliente', 'aparelho', 'valor', 'entrada', 'parcelas', 'nParcelas', 'valorParcela', 'juros'])
-                        && request.resource.data.entradaPaga.valor + (resource.data.get('usado', null) == null ? 0 : resource.data.usado.get('valor', 0)) >= resource.data.entrada)
-                    // vendedor: produto SEM TRAVA (cadastrado assim pelo dono) fica ativo direto ao receber a entrada
-                    || (minhaVenda() && resource.data.status == 'AGUARDANDO_ENTRADA' && request.resource.data.status == 'ATIVA'
-                        && get(/databases/$(database)/documents/catalogo/$(resource.data.aparelho.catalogoId)).data.get('semTrava', false) == true
-                        && semMexer(['analise', 'cliente', 'aparelho', 'valor', 'entrada', 'parcelas', 'nParcelas', 'valorParcela', 'juros'])
-                        && request.resource.data.entradaPaga.valor + (resource.data.get('usado', null) == null ? 0 : resource.data.usado.get('valor', 0)) >= resource.data.entrada)
-                    // vendedor: registra tentativas/alertas da instalação
-                    || (minhaVenda() && resource.data.status == 'INSTALANDO' && request.resource.data.status == 'INSTALANDO'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['instalacao']))
-                    // venda só é concluída quando o PRÓPRIO APARELHO confirmou a trava (check-in com administrador e IMEI certo)
-                    || (minhaVenda() && resource.data.status == 'INSTALANDO' && request.resource.data.status == 'ATIVA'
-                        && semMexer(['analise', 'cliente', 'aparelho', 'valor', 'entrada', 'parcelas', 'nParcelas', 'valorParcela', 'juros', 'aparelhoToken'])
-                        // QR: Device Owner · link: administrador comum ativo (se o Dono permitir)
-                        && (get(/databases/$(database)/documents/aparelhos/$(resource.data.aparelhoToken)).data.checkin.deviceOwner == true
-                            || (get(/databases/$(database)/documents/aparelhos/$(resource.data.aparelhoToken)).data.checkin.get('modo', '') == 'link'
-                                && get(/databases/$(database)/documents/aparelhos/$(resource.data.aparelhoToken)).data.checkin.get('adminAtivo', false) == true
-                                && get(/databases/$(database)/documents/config/sistema).data.get('instalacaoLink', 'sim') != 'nao'))
-                        && get(/databases/$(database)/documents/aparelhos/$(resource.data.aparelhoToken)).data.checkin.get('imeiConfere', true) == true);
-      allow delete: if false;
+      allow read: if vendaRead(perfilU());
+      // proposta nasce em análise, sem aparelho e sem valores (venda só de notebook aprovado)
+      allow create: if vendaCreate(perfilU());
+      allow update: if vendaUpd(perfilU());
+      allow delete: if vendaDelete(perfilU());
     }
 
     // ---------- Aparelhos (trava) ----------
@@ -920,6 +932,26 @@ service cloud.firestore {
     }
 
     // ---------- Suporte ----------
+    // ---------- Suporte técnico (dez/2026): o SOLUTION encaminha, o dono resolve e responde ----------
+    // o usuário (vendedor/gerente) só lê os próprios chamados na caixa do suporte técnico e marca como lido; não conversa com o técnico
+    match /suporteTecnico/{id} {
+      allow read: if hasRole(['DONO', 'SUPORTE']) || (signed() && !anon() && resource.data.usuarioUid == request.auth.uid);
+      allow create: if hasRole(['DONO', 'SUPORTE']) && request.resource.data.status == 'ABERTO' && request.resource.data.criadoPorUid == request.auth.uid
+        && request.resource.data.protocolo == id && request.resource.data.tipo in ['RESET', 'PROBLEMA'];
+      allow update: if hasRole(['DONO'])
+        || (hasRole(['SUPORTE']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['complemento', 'atualizadoEm']) && resource.data.status != 'RESOLVIDO')
+        || (signed() && !anon() && resource.data.usuarioUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lidoUsuario', 'lidoEm']));
+      allow delete: if hasRole(['DONO']);
+    }
+
+    // ---------- E-mail do SAC e da Ouvidoria no CRM (dez/2026): entra pelo servidor; a equipe lê e organiza ----------
+    match /emails/{id} {
+      allow read: if hasRole(['DONO', 'SUPORTE', 'FINANCEIRO']);
+      allow update: if hasRole(['DONO', 'SUPORTE', 'FINANCEIRO']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'naoLido', 'resp', 'nota', 'atualizadoEm']);
+      allow delete: if hasRole(['DONO']);
+      allow create: if false;
+    }
+
     match /chamados/{id} {
       allow read: if staff();
       allow create: if staff() && request.resource.data.abertoPor == request.auth.uid;
