@@ -1915,7 +1915,7 @@ async function assinaturaRemota(v){
   const msg=`Olá, ${primeiroNome(v.clienteNome)}! Aqui é da ${S.cfg.empresa}. Para assinar o contrato nº ${v.numero} do seu ${apNome(v)}, abra este link no seu celular: ${url}`;
   box.innerHTML=`<div class="grid g2 mt" style="align-items:center"><div class="qr" style="margin:0 auto">${qrHtml}</div>
     <div><p>O cliente aponta a câmera do celular <b>dele</b> para o QR code (ou abre o link do WhatsApp), lê o contrato, marca as autorizações e assina com o dedo.</p>
-      <div class="row mt"><a class="btn green" target="_blank" rel="noopener" href="https://wa.me/55${onlyDig(tel)}?text=${encodeURIComponent(msg)}">Enviar no WhatsApp</a><button class="btn" data-act="copiarTexto" data-t="${esc(url)}">Copiar link</button></div>
+      <div class="row mt"><a class="btn green" target="_blank" rel="noopener" href="https://wa.me/${telWa(tel)}?text=${encodeURIComponent(msg)}">Enviar no WhatsApp</a><button class="btn" data-act="copiarTexto" data-t="${esc(url)}">Copiar link</button></div>
       <div id="assSt" class="inst-status mt"><span class="spin"></span> Aguardando o cliente assinar…</div><p class="hint">O link vale por 24 horas.</p></div></div>
     <div class="row mt"><button class="btn" data-act="irPasso" data-n="5">Voltar</button></div>`;
   unwatch&&unwatch();
@@ -11727,7 +11727,7 @@ function blocoPrevAtraso(l){
     const cor=x.score>=70?'red':x.score>=55?'amber':'blue';
     return `<div class="pv-i ${x.avisado?'feito':''}"><div class="pv-s ${cor}"><b>${x.score}%</b><small>risco</small></div><div class="pv-t"><b>${esc(v.clienteNome)}</b> <span class="small muted">· nº ${v.numero} · ${esc(v.lojaNome||'')}</span>
       <div class="small">Parcela ${x.p.n} de ${brl(x.p.valor)} ${fal(x.fal)}</div><div class="pv-m">${x.mot.map(m=>`<span>${esc(m)}</span>`).join('')}</div></div>
-      <div class="pv-a">${x.avisado?'<span class="badge b-green">Lembrete enviado</span>':`${tel?`<a class="btn sm green" target="_blank" rel="noopener" data-pvok="${v.id}" href="https://wa.me/55${tel}?text=${encodeURIComponent(msg)}">Lembrar no WhatsApp</a>`:''}<button class="btn sm" data-pvok="${v.id}" data-so="1">Já avisei</button>`}</div></div>`; };
+      <div class="pv-a">${x.avisado?'<span class="badge b-green">Lembrete enviado</span>':`${tel?`<a class="btn sm green" target="_blank" rel="noopener" data-pvok="${v.id}" href="https://wa.me/${telWa(tel)}?text=${encodeURIComponent(msg)}">Lembrar no WhatsApp</a>`:''}<button class="btn sm" data-pvok="${v.id}" data-so="1">Já avisei</button>`}</div></div>`; };
   const pend=l.filter(x=>!x.avisado).length;
   return `<details class="card pv-card" ${pend?'open':''}><summary><div><h3 style="margin:0">Podem atrasar nos próximos 7 dias <span class="badge b-${pend?"amber":"green"}">${pend} para avisar</span></h3>
     <p class="small muted" style="margin:3px 0 0">Previsão pelo histórico de cada cliente: atrasos anteriores, promessas quebradas e pagamentos pela metade. Um lembrete antes do vencimento evita boa parte dos atrasos.</p></div></summary>

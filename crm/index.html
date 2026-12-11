@@ -221,6 +221,8 @@ const MSG_ACK = 'Olá, {nome}! Recebemos o seu atendimento (protocolo {protocolo
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const soD = v => String(v || '').replace(/\D/g, '');
+// 55 na frente pelo tamanho: telefone com DDD tem 10 ou 11 dígitos (DDD 55, do RS, começa com 55 e não é o código do país)
+const n55De = v => { const d = soD(v); return d.length <= 11 ? '55' + d : d; };
 const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtTel = t => { const d = soD(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
 const fmtCpf = c => { c = soD(c); return c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c; };
@@ -355,6 +357,8 @@ function ouvir() {
   C.un.push(DB.watch('users', [['role', 'in', ['SUPORTE', 'FINANCEIRO', 'COMERCIAL']]], l => { C.equipe = l.map(u => ({ ...u, fila: u.crmFila || PAPEL[u.role] })); desenhar(); }));
   C.un.push(DB.watchDoc('config', 'crm', d => { C.cfg = d || {}; }));
   C.un.push(DB.watchDoc('plataforma', 'waWebStatus', d => { C.wa = d || {}; desenharNav(); if ($('#qrBox')) pintarQr(); }));
+  C.un.push(DB.watch('waSaida', [['status', '==', 'ERRO']], l => waSaidaErros(l)));
+  C.un.push(DB.watch('waSaida', [['status', '==', 'PENDENTE']], l => { C.waPend = l; if ($('#qrBox')) pintarQr(); }));
   if (dono()) C.un.push(DB.watchDoc('plataforma', 'waWebQr', d => { C.waQr = d || {}; if ($('#qrBox')) pintarQr(); }));
 }
 
@@ -390,10 +394,10 @@ async function enviar(i, texto, arquivo) {
     else if (i.canal === 'pedido') await DB.set('pedidos', i.id, { resposta: linha, respondidoEm: agora, respondidoPor: quem, status: i.raw.status === 'ABERTO' ? 'RECEBIDO' : i.raw.status });
     else { // WhatsApp, lead, pré-análise e liberação: pelo WhatsApp conectado no CRM (ou abre o WhatsApp no navegador)
       const num = soD(i.tel || i.raw.telefone || i.raw.whatsapp || ''); if (num.length < 10) return toast('Sem WhatsApp neste atendimento', true);
-      if (waOn()) { const n55 = i.canal === 'wa' || i.raw?.jid ? i.id : num.startsWith('55') ? num : '55' + num; await DB.add('waSaida', { numero: n55, texto: t, arquivo: arquivo || null, status: 'PENDENTE', em: agora, por: quem });
+      if (waOn()) { const n55 = i.canal === 'wa' || i.raw?.jid ? i.id : n55De(num); await DB.add('waSaida', { numero: n55, texto: t, arquivo: arquivo || null, status: 'PENDENTE', em: agora, por: quem });
         await DB.add(`waConversas/${n55}/msgs`, { de: 'equipe', t: linha, em: agora, por: quem, arquivo: arquivo || null });
         await DB.set('waConversas', n55, { numero: n55, nome: i.nome, ultimaMsg: t.slice(0, 120) || '📎 arquivo', ultimaDe: 'equipe', atualizadoEm: agora, respondidoEm: agora, naoLido: false, fim: false, ...(i.canal !== 'wa' ? { fila: i.fila } : {}) }); }
-      else { const n55 = num.startsWith('55') ? num : '55' + num; abrirWaWeb(`https://web.whatsapp.com/send?phone=${n55}&text=${encodeURIComponent(linha)}`);
+      else { const n55 = n55De(num); abrirWaWeb(`https://web.whatsapp.com/send?phone=${n55}&text=${encodeURIComponent(linha)}`);
         await DB.add(`waConversas/${n55}/msgs`, { de: 'equipe', t: linha, em: agora, por: quem, via: 'whatsapp-web' }).catch(() => { });
         await DB.set('waConversas', n55, { numero: n55, nome: i.nome, ultimaMsg: t.slice(0, 120), ultimaDe: 'equipe', atualizadoEm: agora, respondidoEm: agora, naoLido: false, fim: false, ...(i.canal !== 'wa' ? { fila: i.fila } : {}) }).catch(() => { });
         toast('A mensagem abriu no WhatsApp Web já escrita: confira e toque em Enviar.'); }
@@ -486,7 +490,7 @@ const waOn = () => C.wa.status === 'conectado' && C.wa.vivoEm && Date.now() - C.
 function novaConversa() {
   const m = modal('Nova conversa no WhatsApp', `<label class="small" style="font-weight:600;color:var(--mut)">WhatsApp (com DDD)</label><input id="ncT" inputmode="tel" placeholder="(45) 99999-0000"><label class="small" style="font-weight:600;color:var(--mut);display:block;margin-top:10px">Nome</label><input id="ncN"><label class="small" style="font-weight:600;color:var(--mut);display:block;margin-top:10px">Fila</label><select id="ncF">${filasMinhas().map(k => `<option value="${k}">${FILAS[k][0]}</option>`).join('')}</select><label class="small" style="font-weight:600;color:var(--mut);display:block;margin-top:10px">Mensagem</label><textarea id="ncM" rows="3">Olá! Aqui é ${esc(C.me.nome.split(' ')[0])}, da NexumCell.</textarea>`, '<button class="btn" data-x3>Cancelar</button><button class="btn pri" id="ncOk">Enviar</button>');
   $('[data-x3]', m).onclick = fechar;
-  $('#ncOk').onclick = async () => { const n = soD($('#ncT').value); if (n.length < 10) return toast('WhatsApp com DDD', true); const n55 = n.startsWith('55') ? n : '55' + n;
+  $('#ncOk').onclick = async () => { const n = soD($('#ncT').value); if (n.length < 10) return toast('WhatsApp com DDD', true); const n55 = n55De(n);
     await DB.set('waConversas', n55, { numero: n55, nome: $('#ncN').value.trim() || fmtTel(n), fila: $('#ncF').value, atualizadoEm: Date.now(), criadoEm: Date.now(), iniciadaPor: C.me.nome });
     fechar(); const it = { canal: 'wa', id: n55, nome: $('#ncN')?.value || fmtTel(n), tel: n55, fila: $('#ncF')?.value || 'suporte', raw: {}, key: 'wa:' + n55 }; await enviar(it, ($('#ncM')?.value || '').trim() || 'Olá! Aqui é da NexumCell.'); abrir('wa:' + n55); };
 }
@@ -951,7 +955,7 @@ async function locAbrir(r) {
   $$('[data-ab]', el).forEach(d => d.onclick = () => abrir(d.dataset.ab));
   $$('[data-vl]', el).forEach(b => b.onclick = () => { const l = LOC.lojas.find(x => x.id === b.dataset.vl); if (l) { LOC.sel = { k: 'loja', id: l.id, o: l }; locAbrir(LOC.sel); } });
   $$('[data-vp]', el).forEach(b => b.onclick = () => { const u = LOC.gente.find(x => x.id === b.dataset.vp); if (u) { LOC.sel = { k: 'pessoa', id: u.id, o: u }; locAbrir(LOC.sel); } });
-  $$('[data-wa]', el).forEach(b => b.onclick = () => { const n = b.dataset.wa, n55 = n.startsWith('55') ? n : '55' + n; DB.set('waConversas', n55, { numero: n55, nome: b.dataset.wn, atualizadoEm: Date.now(), criadoEm: Date.now(), fila: filasMinhas()[0] }).then(() => abrir('wa:' + n55)).catch(e => toast(e.code || e.message, true)); });
+  $$('[data-wa]', el).forEach(b => b.onclick = () => { const n = b.dataset.wa, n55 = n55De(n); DB.set('waConversas', n55, { numero: n55, nome: b.dataset.wn, atualizadoEm: Date.now(), criadoEm: Date.now(), fila: filasMinhas()[0] }).then(() => abrir('wa:' + n55)).catch(e => toast(e.code || e.message, true)); });
 }
 function vPainel(el) {
   const l = C.itens.filter(i => dono() || i.fila === C.papel), ab = l.filter(i => i.etapa !== 'fim'), ini0 = new Date(hoje() + 'T00:00:00-03:00').getTime();
@@ -1059,7 +1063,7 @@ function vCobranca(el) {
 }
 const vendaCob = id => (C.cob.vendas || []).find(v => v.id === id);
 async function vendaPorId(id) { return vendaCob(id) || await DB.get('vendas', id); }
-async function conversaDo(v) { const t = soD((v.cliente?.telefones || [])[0] || v.clienteTel1 || ''); if (t.length < 10) { toast('Este cliente não tem telefone cadastrado.', true); return null; } const n55 = t.startsWith('55') ? t : '55' + t;
+async function conversaDo(v) { const t = soD((v.cliente?.telefones || [])[0] || v.clienteTel1 || ''); if (t.length < 10) { toast('Este cliente não tem telefone cadastrado.', true); return null; } const n55 = n55De(t);
   const ex = await DB.get('waConversas', n55).catch(() => null); if (!ex) await DB.set('waConversas', n55, { numero: n55, nome: v.clienteNome, cpf: v.clienteCpf, atualizadoEm: Date.now(), criadoEm: Date.now(), fila: 'financeiro', ultimaMsg: 'Cobrança', ultimaDe: 'equipe' }); return n55; }
 async function mandarAoCliente(v, texto) { const n55 = await conversaDo(v); if (!n55) return; const it = { canal: 'wa', id: n55, key: 'wa:' + n55, nome: v.clienteNome, tel: n55, fila: 'financeiro', raw: {} }; await enviar(it, texto); }
 let fmtV = (t, v, p) => String(t).replace(/\{nome\}/g, String(v.clienteNome || '').split(' ')[0]).replace(/\{valor\}/g, brlC(p?.valor || 0)).replace(/\{venc\}/g, p?.venc ? p.venc.split('-').reverse().join('/') : '').replace(/\{parcela\}/g, p ? p.n + 'ª' : '');
@@ -1119,7 +1123,7 @@ document.addEventListener('click', async e => {
   $('#fmOk', m).onclick = async () => { const mot = $('#fmM').value, pesq = $('#fmP')?.checked; fechar();
     await DB.set('crmAtrib', i.key.replace(/[/:]/g, '_'), { key: i.key, motivo: mot, motivoEm: Date.now(), fila: i.fila, finalizadoPor: C.me.nome, finalizadoUid: C.me.uid, finalizadoEm: Date.now() }).catch(() => { });
     await _cc(i);
-    if (pesq) { const n = soD(i.tel || i.id), n55 = n.startsWith('55') ? n : '55' + n;
+    if (pesq) { const n = soD(i.tel || i.id), n55 = n55De(n);
       try { await enviar({ ...i, canal: 'wa', id: n55, key: 'wa:' + n55, tel: n55 }, preencher(msgDe('pesquisa'), i, C.me.nome));
         await DB.set('waConversas', n55, { pesquisaEm: Date.now(), pesquisaUid: C.me.uid, pesquisaAtendente: C.me.nome, pesquisaFila: i.fila, pesquisaKey: i.key }); } catch (e) { } } }; }; }
 async function registrarNota(i) {
@@ -1207,11 +1211,11 @@ async function vCampanhas(el) {
   ligaMenu(el); $$('[data-ct]', el).forEach(b => b.onclick = () => { C.campT = b.dataset.ct; vCampanhas(el); });
   const texto = () => $('#cpTx').value.trim() || msgDe(tipo);
   if ($('#cpSalvar')) $('#cpSalvar').onclick = () => DB.set('config', 'crm', { msgs: { ...(C.cfg.msgs || {}), [tipo]: texto() } }).then(() => toast('Texto salvo'));
-  $$('[data-um]', el).forEach(b => b.onclick = async () => { const x = l.find(y => y.id === b.dataset.um), t = fmtV(texto(), x.v, x.p), n = soD(x.tel), n55 = n.startsWith('55') ? n : '55' + n;
+  $$('[data-um]', el).forEach(b => b.onclick = async () => { const x = l.find(y => y.id === b.dataset.um), t = fmtV(texto(), x.v, x.p), n = soD(x.tel), n55 = n55De(n);
     if (waOn()) await DB.add('waSaida', { numero: n55, texto: t, status: 'PENDENTE', em: Date.now(), por: C.me.nome, campanha: tipo }); else abrirWaWeb(`https://web.whatsapp.com/send?phone=${n55}&text=${encodeURIComponent(t)}`);
     await DB.set('crmEnvios', x.id, { tipo, vendaId: x.v.id, numero: n55, em: Date.now(), por: C.me.nome }); b.outerHTML = '<span class="pill" style="background:var(--ok-s);color:var(--ok)">Enviada</span>'; });
   if ($('#cpTodos')) $('#cpTodos').onclick = async e => { const b = e.currentTarget, lote = falta.slice(0, Math.max(0, lim - hojeEnv)); if (!confirm(`Enviar ${lote.length} mensagens? Saem uma a cada ~15 segundos.`)) return; b.disabled = true; let k = 0;
-    for (const x of lote) { const n = soD(x.tel), n55 = n.startsWith('55') ? n : '55' + n; await DB.add('waSaida', { numero: n55, texto: fmtV(texto(), x.v, x.p), status: 'PENDENTE', em: Date.now() + k, naoAntes: Date.now() + k * 15e3, por: C.me.nome, campanha: tipo }); await DB.set('crmEnvios', x.id, { tipo, vendaId: x.v.id, numero: n55, em: Date.now(), por: C.me.nome }); k++; }
+    for (const x of lote) { const n = soD(x.tel), n55 = n55De(n); await DB.add('waSaida', { numero: n55, texto: fmtV(texto(), x.v, x.p), status: 'PENDENTE', em: Date.now() + k, naoAntes: Date.now() + k * 15e3, por: C.me.nome, campanha: tipo }); await DB.set('crmEnvios', x.id, { tipo, vendaId: x.v.id, numero: n55, em: Date.now(), por: C.me.nome }); k++; }
     toast(`${k} mensagens na fila de envio`); vCampanhas(el); };
 }
 
@@ -1594,7 +1598,7 @@ function agendarMensagem(i) {
   $$('[data-agq]', m).forEach(b => b.onclick = () => { $('#agQ', m).value = b.dataset.agq; });
   $('#agOk', m).onclick = async e => { const texto = $('#agT', m).value.trim(), quando = new Date($('#agQ', m).value).getTime();
     if (texto.length < 2) return toast('Escreva a mensagem', true); if (!(quando > Date.now() + 30e3)) return toast('Escolha um horário no futuro', true); e.currentTarget.disabled = true;
-    const num = soD(i.tel || i.raw?.telefone || i.raw?.whatsapp || (i.canal === 'wa' ? i.id : '')), n55 = num ? (num.startsWith('55') ? num : '55' + num) : '';
+    const num = soD(i.tel || i.raw?.telefone || i.raw?.whatsapp || (i.canal === 'wa' ? i.id : '')), n55 = num ? (n55De(num)) : '';
     if (viaWa && num.length < 10) { e.currentTarget.disabled = false; return toast('Sem WhatsApp neste atendimento', true); }
     const doc = { key: i.key, canal: viaWa ? 'wa' : i.canal, alvoId: i.id, numero: n55, nome: i.nome, cpf: cpfDe(i), texto, quando, por: C.me.nome.split(' ')[0], porUid: C.me.uid, em: Date.now(), status: 'PENDENTE' };
     if (viaWa && !webMode) { doc.saidaId = await DB.add('waSaida', { numero: n55, texto, status: 'PENDENTE', em: quando, naoAntes: quando, por: C.me.nome, agendada: true }); doc.status = 'NA_FILA'; }
@@ -2701,7 +2705,7 @@ const ehCanalWa = i => !['portal', 'app', 'chamado', 'pedido'].includes(i.canal)
 async function filaAuto(i, acao) {
   if (!ehCanalWa(i) || !waNovo()) return false;
   const num = soD(i.tel || i.raw?.telefone || i.raw?.whatsapp || i.raw?.numero || ''); if (num.length < 10) return false;
-  const n55 = i.canal === 'wa' ? i.id : num.startsWith('55') ? num : '55' + num, agora = Date.now();
+  const n55 = i.canal === 'wa' ? i.id : n55De(num), agora = Date.now();
   await DB.add('waSaida', { numero: n55, auto: acao, cpf: soD(i.raw?.cpf || i.cpf || ''), texto: '', status: 'PENDENTE', em: agora, por: C.me.nome });
   await DB.set('waConversas', n55, { numero: n55, atualizadoEm: agora, respondidoEm: agora, naoLido: false, fim: false, ultimaDe: 'equipe' });
   if (!i.resp) atribuir(i, C.equipe.some(u => u.id === C.me.uid) ? C.me.uid : '');
@@ -3249,7 +3253,7 @@ async function crmLinkAssinatura(v) {
   const m = modal('Link de assinatura do contrato', `<p class="hint" style="margin:0 0 10px">Envie ao cliente. Quando ele assinar, a venda segue no portal do vendedor.</p><textarea class="inp" id="lvTx" rows="7" style="width:100%">${esc(texto)}</textarea>`,
     `<button class="btn sec" data-x>Fechar</button><button class="btn sec" id="lvCp">Copiar</button>${tel ? `<button class="btn" id="lvWa">${I('wa')}Enviar no WhatsApp</button>` : ''}`);
   $('[data-x]', m).onclick = fechar; $('#lvCp').onclick = () => navigator.clipboard?.writeText($('#lvTx').value).then(() => toast('Copiado'));
-  $('#lvWa') && ($('#lvWa').onclick = async () => { const n55 = tel.startsWith('55') ? tel : '55' + tel;
+  $('#lvWa') && ($('#lvWa').onclick = async () => { const n55 = n55De(tel);
     if (waOn()) { await DB.add('waSaida', { numero: n55, texto: $('#lvTx').value, status: 'PENDENTE', em: Date.now(), por: C.me.nome }); toast('Enviado pelo WhatsApp da NexumCell'); }
     else window.open(`https://wa.me/${n55}?text=${encodeURIComponent($('#lvTx').value)}`, '_blank'); fechar(); });
 }
@@ -3740,6 +3744,29 @@ function vEmail(el) {
     env.disabled = true; try { await api('email-atendimento', { acao: 'responder', id: c.id, texto, status: $('#em5St', el).value }); $('#em5Txt', el).value = ''; toast('Resposta enviada por e-mail'); } catch (e) { toast(e.message, true); env.disabled = false; } };
   const enc = $('#em5Enc', el); if (enc) enc.onclick = () => DB.set('emails', c.id, { status: 'ENCERRADO', naoLido: false, atualizadoEm: Date.now() }).then(() => toast('Conversa encerrada')).catch(e => toast(e.message, true));
 }
+
+
+/* ---------- WhatsApp: mensagem que não chegou (dez/2026) ----------
+   O programa do WhatsApp 1.8 confere o número no WhatsApp antes de mandar (celular registrado sem o 9).
+   Quando não dá para entregar, a fila (waSaida) fica com status ERRO: o CRM avisa quem mandou e lista no WhatsApp.
+   Mensagens paradas em PENDENTE por mais de 2 minutos = programa desligado ou WhatsApp desconectado. */
+const WA_VERSAO_MIN = 1.8, WA_DESDE = Date.now();
+C.waErr = []; C.waPend = []; const waErrVistos = new Set();
+function waSaidaErros(l) {
+  C.waErr = l.sort((a, b) => (b.em || 0) - (a.em || 0));
+  for (const x of C.waErr) { if (waErrVistos.has(x.id)) continue; waErrVistos.add(x.id);
+    if ((x.em || 0) > WA_DESDE - 60e3 && (dono() || x.por === C.me?.nome)) toast(`A mensagem para ${fmtTel(x.numero)} não foi entregue no WhatsApp: ${x.erro || 'erro no envio'}`, true); }
+  if ($('#qrBox')) pintarQr();
+}
+{ const _pq = pintarQr; pintarQr = function () { _pq(); const el = $('#qrBox'); if (!el) return; const w = C.wa || {}, vivo = w.vivoEm && Date.now() - w.vivoEm < 3 * 60e3;
+  const ver = parseFloat(w.versao || '0'), parado = (C.waPend || []).filter(x => (x.naoAntes || x.em || 0) < Date.now() - 2 * 60e3), dia = Date.now() - 24 * 3600e3, err = (C.waErr || []).filter(x => (x.em || 0) > dia);
+  let h = '';
+  if (w.vivoEm && ver && ver < WA_VERSAO_MIN) h += `<p class="hint" style="margin:14px 0 0;text-align:left;background:var(--warn-s);color:#6E4A0B;border-radius:10px;padding:10px 12px"><b>Atualize o programa do WhatsApp para a versão ${WA_VERSAO_MIN}.</b> A versão ${esc(w.versao)} manda para o endereço errado os celulares que estão no WhatsApp sem o 9, e a mensagem não chega no cliente. Troque o arquivo index.js da pasta whatsapp e abra o iniciar.bat de novo.</p>`;
+  else if (w.vivoEm && ver) h += `<p class="hint" style="margin:10px 0 0">Programa do WhatsApp: versão ${esc(w.versao)}</p>`;
+  if (parado.length) h += `<p class="hint" style="margin:14px 0 0;text-align:left;background:var(--warn-s);color:#6E4A0B;border-radius:10px;padding:10px 12px"><b>${parado.length} mensagem(ns) esperando para sair há mais de 2 minutos.</b> ${vivo && w.status === 'conectado' ? 'O programa está ligado: se continuar, feche e abra o iniciar.bat de novo.' : 'O programa do WhatsApp está desligado ou desconectado, e nada sai até ele voltar.'}</p>`;
+  if (err.length) h += `<div style="margin-top:14px;text-align:left"><b style="font-size:13px">Não entregues nas últimas 24 horas (${err.length})</b>${err.slice(0, 8).map(x => `<div class="hint" style="margin:6px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px">${esc(fmtTel(x.numero))} · ${fdt(x.em)}${x.por ? ' · ' + esc(x.por) : ''}<br>${esc(x.erro || 'erro no envio')}</div>`).join('')}</div>`;
+  if (h) el.insertAdjacentHTML('beforeend', h);
+}; }
 
 </script>
 </body>
