@@ -3673,6 +3673,74 @@ ofertaVCom = propostaVCom;
     const box = $('.loc-box', el); if (box && !$('#r4Guia', el)) box.insertAdjacentHTML('afterbegin', `<div class="pf-sec" id="r4Guia"><h4>Onde está a venda: ${esc(t)}</h4><p class="hint" style="margin:0">${esc(d)}</p>${x.protocolo ? `<p class="hint" style="margin:4px 0 0">ID da venda: <b>${esc(x.protocolo)}</b></p>` : ''}${pend.length ? `<ul style="margin:6px 0 0;padding-left:18px">${pend.map(p => `<li class="hint">${esc(p)}</li>`).join('')}</ul>` : ''}</div>`);
   } catch (e) { console.warn('guia da venda', e); } return r; };
 }
+
+/* ===================== dez/2026 (5): E-mail do SAC e da Ouvidoria, separado do Sistema (chat das lojas) e do WhatsApp ===================== */
+document.head.insertAdjacentHTML('beforeend', `<style>
+.em5{flex:1;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);min-height:0}
+.em5-l{border-right:1px solid var(--line);overflow:auto;background:#fff}.em5-f{display:flex;gap:6px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}
+.em5-f button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}.em5-f button.on{background:#EAF0FF;border-color:#1A5CFF;color:#1A5CFF;font-weight:600}
+.em5-i{display:grid;gap:2px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:#fff;padding:12px 14px;font:inherit;cursor:pointer}
+.em5-i.on{background:#F2F6FF}.em5-i.novo b::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#1A5CFF;margin-left:6px;vertical-align:middle}
+.em5-i span{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.em5-i small{font-size:12px;color:#6B7280}
+.em5-c{display:flex;flex-direction:column;min-height:0;overflow:auto;padding:18px 22px;gap:10px}
+.em5-m{border-radius:12px;padding:10px 12px;font-size:14px;white-space:pre-wrap;max-width:86%}.em5-m.cli{background:#F1F5F9;align-self:flex-start}.em5-m.eq{background:#EAF0FF;align-self:flex-end}
+.em5-m small{display:block;font-size:11.5px;color:#6B7280;margin-bottom:4px}
+.em5-r{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin-top:auto}.em5-r textarea{min-height:110px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px}
+.em5-r .ln{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+@media (max-width:900px){.em5{grid-template-columns:1fr}.em5-c{border-top:1px solid var(--line)}}
+</style>`);
+ICN.email5 = '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>';
+ICN.sistema5 = '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>';
+C.emails = [];
+let em5Un = null, em5Sel = '', em5F = 'abertos';
+const em5Pode = () => ['dono', 'suporte', 'financeiro'].includes(C.papel);
+const em5St = s => ({ ABERTO: 'aberto', RESPONDIDO: 'respondido', ENCERRADO: 'encerrado' }[s] || String(s || '').toLowerCase());
+const em5Hora = ms => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+function em5Ouvir() {
+  if (em5Un || !C.me || !em5Pode()) return;
+  em5Un = DB.watch('emails', [], l => { C.emails = l.sort((a, b) => (b.atualizadoEm || 0) - (a.atualizadoEm || 0)); if (C.view === 'email') vEmail($('#kb')); else desenharNav(); }, () => { });
+  if (Array.isArray(C.un)) C.un.push(() => { try { em5Un(); } catch (e) { } em5Un = null; });
+}
+if (location.hash === '#email') C.view = 'email';
+{ const _dn5 = desenharNav; desenharNav = function (...a) { const r = _dn5.apply(this, a); try {
+  const el = $('#nav'); if (!el || !C.me || $('#nv-at5', el)) return r; em5Ouvir();
+  const ref = $('[data-vw="retornos"]', el); if (!ref) return r;
+  const novos = C.emails.filter(c => c.naoLido && c.status !== 'ENCERRADO').length;
+  const on = v => C.view === 'inbox' && C.f.canal === v ? 'on' : '';
+  const icWa = (typeof CANAL_ICN !== 'undefined' && CANAL_ICN.wa) || 'sistema5';
+  ref.insertAdjacentHTML('afterend', `<h6 id="nv-at5">Atendimento</h6>
+    ${em5Pode() ? `<button data-em5vw="1" class="${C.view === 'email' ? 'on' : ''}">${I('email5')}<span>E-mail (SAC e Ouvidoria)</span>${novos ? `<span class="n r">${novos}</span>` : ''}</button>` : ''}
+    <button data-at5="portal" class="${on('portal')}">${I('sistema5')}<span>Sistema (chat das lojas)</span></button>
+    <button data-at5="wa" class="${on('wa')}">${I(icWa)}<span>WhatsApp</span></button>`);
+  $$('[data-em5vw]', el).forEach(x => x.onclick = () => { C.view = 'email'; el.classList.remove('aberto'); desenhar(); });
+  $$('[data-at5]', el).forEach(x => x.onclick = () => { C.f.canal = x.dataset.at5; C.f.meus = false; C.view = 'inbox'; salvarF(); el.classList.remove('aberto'); desenhar(); });
+} catch (e) { console.warn('nav e-mail', e); } return r; }; }
+{ const _ds5 = desenhar; desenhar = function (...a) {
+  if (C.view !== 'email' || !C.me || !$('#app')) return _ds5.apply(this, a);
+  if (!em5Pode()) { C.view = 'inbox'; return _ds5.apply(this, a); }
+  const app = $('#app'); if (!$('#kb')) app.innerHTML = `<nav class="nav" id="nav"></nav><section class="kb" id="kb"></section>`;
+  desenharNav(); return vEmail($('#kb')); }; }
+function vEmail(el) {
+  if (!el) return; em5Ouvir();
+  const l = C.emails.filter(c => em5F === 'todos' || (em5F === 'abertos' ? c.status !== 'ENCERRADO' : em5F === 'sac' ? c.tipo === 'SAC' : c.tipo === 'OUVIDORIA'));
+  const c = C.emails.find(x => x.id === em5Sel), rasc = $('#em5Txt', el)?.value || '';
+  el.innerHTML = topoKb('E-mail · SAC e Ouvidoria', '<span class="hint">O chat das lojas fica em Sistema e o WhatsApp em WhatsApp.</span>') + `<div class="em5">
+    <div class="em5-l"><div class="em5-f">${[['abertos', 'Em aberto'], ['sac', 'SAC'], ['ouv', 'Ouvidoria'], ['todos', 'Todos']].map(([k, t]) => `<button data-em5f="${k}" class="${em5F === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      ${l.map(x => `<button class="em5-i ${x.id === em5Sel ? 'on' : ''} ${x.naoLido ? 'novo' : ''}" data-em5i="${esc(x.id)}"><b>${esc(x.nome || x.de)}</b><span>${esc(x.assunto || '')}</span><small>${x.tipo === 'OUVIDORIA' ? 'Ouvidoria' : 'SAC'} · ${em5St(x.status)} · ${em5Hora(x.atualizadoEm)}</small></button>`).join('') || '<p class="hint" style="padding:16px">Nenhum e-mail aqui. Os e-mails chegam depois que a caixa da NexumCell for ligada ao servidor.</p>'}</div>
+    <div class="em5-c">${c ? `<div><h3 style="margin:0">${esc(c.assunto || '')}</h3><p class="hint" style="margin:4px 0 0">${c.tipo === 'OUVIDORIA' ? 'Ouvidoria' : 'SAC'} · ${esc(c.nome || '')} &lt;${esc(c.de || '')}&gt; · protocolo ${esc(c.protocolo || c.id)} · ${em5St(c.status)}${c.resp?.nome ? ' · respondido por ' + esc(c.resp.nome) : ''}</p></div>
+      ${(c.msgs || []).map(m => `<div class="em5-m ${m.de === 'cliente' ? 'cli' : 'eq'}"><small>${m.de === 'cliente' ? esc(c.nome || 'Cliente') : 'NexumCell · ' + esc(m.por || '')} · ${em5Hora(m.em)}${m.anexos?.length ? ' · anexos: ' + esc(m.anexos.join(', ')) : ''}</small>${esc(m.t || '')}</div>`).join('')}
+      <div class="em5-r"><textarea id="em5Txt" placeholder="Escreva a resposta. Ela sai pelo e-mail da NexumCell com o protocolo.">${esc(rasc)}</textarea>
+        <div class="ln"><label class="hint">Depois de enviar <select id="em5St"><option value="RESPONDIDO">deixar como respondido</option><option value="ENCERRADO">encerrar a conversa</option><option value="ABERTO">deixar em aberto</option></select></label>
+          <span style="display:flex;gap:8px">${c.status !== 'ENCERRADO' ? '<button class="btn" id="em5Enc">Encerrar sem responder</button>' : ''}<button class="btn pri" id="em5Env">Enviar a resposta</button></span></div></div>`
+      : '<p class="hint" style="padding:30px;text-align:center">Escolha um e-mail para ler e responder.</p>'}</div></div>`;
+  ligaMenu(el);
+  $$('[data-em5f]', el).forEach(b => b.onclick = () => { em5F = b.dataset.em5f; vEmail(el); });
+  $$('[data-em5i]', el).forEach(b => b.onclick = () => { em5Sel = b.dataset.em5i; const x = C.emails.find(y => y.id === em5Sel); if (x?.naoLido) DB.set('emails', x.id, { naoLido: false }).catch(() => { }); vEmail(el); });
+  const env = $('#em5Env', el); if (env) env.onclick = async () => { const texto = ($('#em5Txt', el).value || '').trim(); if (texto.length < 2) return toast('Escreva a resposta', true);
+    env.disabled = true; try { await api('email-atendimento', { acao: 'responder', id: c.id, texto, status: $('#em5St', el).value }); $('#em5Txt', el).value = ''; toast('Resposta enviada por e-mail'); } catch (e) { toast(e.message, true); env.disabled = false; } };
+  const enc = $('#em5Enc', el); if (enc) enc.onclick = () => DB.set('emails', c.id, { status: 'ENCERRADO', naoLido: false, atualizadoEm: Date.now() }).then(() => toast('Conversa encerrada')).catch(e => toast(e.message, true));
+}
+
 </script>
 </body>
 </html>

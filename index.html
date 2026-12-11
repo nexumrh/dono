@@ -495,7 +495,7 @@ details summary{cursor:pointer}
         <h2>Faça seu login</h2>
         <p class="adl-p" id="loginP"></p>
         <form id="fLogin" novalidate>
-          <label class="adl-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="lEmail" type="text" placeholder="Seu ID (ex.: VND-1234) ou e-mail" autocomplete="username" autocapitalize="characters"></label>
+          <label class="adl-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="lEmail" type="text" placeholder="Sua matrícula (ex.: M1234567), ID ou e-mail" autocomplete="username" autocapitalize="characters"></label>
           <label class="adl-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/></svg><input id="lSenha" type="password" placeholder="Senha" autocomplete="current-password"><button type="button" class="adl-olho" id="lOlho" aria-label="Mostrar senha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg></button></label>
           <button class="adl-ent" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Entrar</button>
         </form>
@@ -1759,7 +1759,7 @@ async function passoAparelho(){
       ${quinzenalAtivo()&&!item.semTrava?`<label>Pagamento<select id="nFreq"><option value="MENSAL" ${freq==='MENSAL'?'selected':''}>Mensal</option><option value="QUINZENAL" ${freq==='QUINZENAL'?'selected':''}>Quinzenal (a cada 15 dias)</option></select></label>`:''}
       <label>Parcelas<select id="nParc">${ops.map(n=>`<option value="${n}" ${n===(w.sel.n||(ops.includes(12)?12:ops[ops.length-1]))?'selected':''}>${n}x${freq==='QUINZENAL'?' quinzenais':''}</option>`).join('')}</select></label>
       ${freq!=='QUINZENAL'?`<label>Dia do pagamento (salário do cliente)<select id="nDiaVenc"><option value="">Escolher…</option>${Array.from({length:28},(_,i)=>i+1).map(d=>`<option value="${d}" ${+w.sel.diaVenc===d?'selected':''}>Todo dia ${d}</option>`).join('')}</select></label>`:''}
-      <label>1º vencimento<input id="nVenc" type="date" min="${addDays(hoje(),1)}" max="${addDays(hoje(),+S.cfg.vencMaxDias||45)}" value="${w.sel.venc||(freq==='QUINZENAL'?addDays(hoje(),15):addMonths(hoje(),1))}"></label>
+      <label>1º vencimento<input id="nVenc" type="date" min="${addDays(hoje(),1)}" max="${vencLimite()}" value="${(w.sel.venc&&w.sel.venc<=vencLimite())?w.sel.venc:[(freq==='QUINZENAL'?addDays(hoje(),15):addMonths(hoje(),1)),vencLimite()].sort()[0]}"></label>
       <label>Cor<input id="nCor" value="${esc(w.sel.cor||'')}"></label>
     </div>
     <div id="acessBox"></div>
@@ -1836,6 +1836,8 @@ function simular(){
 }
 async function trocarFreq(freq){ guardarCampos(); const x=await DB.get('catalogo',S.w.sel.itemId); S.w.sel.freq=freq; S.w.sel.n=null; S.w.sel.venc=null; S.w.sel.juros=jurosVip(jurosFreq(x,freq),S.w.vip); passoAparelho(); }
 async function selItem(id){ const x=await DB.get('catalogo',id), vv=await DB.get('vendas',S.w.vendaId).catch(()=>null); S.w.vip=vv?.vip||null; S.w.sel={...S.w.sel,itemId:id,preco:x.preco,marca:x.marca,juros:jurosVip(jurosFreq(x,quinzenalAtivo()?(S.w.sel.freq||'MENSAL'):'MENSAL'),vv?.vip),entrada:null,semTrava:!!x.semTrava}; passoAparelho(); }
+/* 1º pagamento: no máximo até o dia 15 do próximo mês (dez/2026) */
+function vencLimite(){ const d=new Date(hoje()+'T12:00:00'); const m=new Date(d.getFullYear(),d.getMonth()+1,15,12); return m.getFullYear()+'-'+String(m.getMonth()+1).padStart(2,'0')+'-15'; }
 async function salvarAparelho(btn){
   const w=S.w, x=await DB.get('catalogo',w.sel.itemId), pct=entradaMinPct();
   const imei=onlyDig($('#nImei').value), imei2=onlyDig($('#nImei2').value), entrada=r2(+$('#nEntrada').value||0), n=+$('#nParc').value, venc=$('#nVenc').value;
@@ -1862,7 +1864,7 @@ async function salvarAparelho(btn){
   if(entrada<r2(valorTotal*pct/100)) return toast(`A entrada mínima é ${pct}% (${brl(valorTotal*pct/100)})`,'err');
   if(entrada>=valorTotal) return toast('Entrada maior que o valor da compra','err');
   if(!venc||diasEntre(hoje(),venc)<1) return toast('O 1º vencimento precisa ser uma data futura','err');
-  if(diasEntre(hoje(),venc)>(+S.cfg.vencMaxDias||45)) return toast(`O 1º vencimento pode ser no máximo ${+S.cfg.vencMaxDias||45} dias depois da compra`,'err');
+  if(venc>vencLimite()) return toast(`O 1º pagamento pode ser no máximo até o dia 15 do próximo mês (${fmtD(vencLimite())})`,'err');
   btn.disabled=true;
   const v0=await DB.get('vendas',w.vendaId);
   const dupC=await contratoAtivoImei(imei,imei2).catch(()=>null);
@@ -2545,12 +2547,12 @@ PAGES.vendas = async () => {
   const lista=vendas.filter(v=>(f==='todas'||v.status===f) && (!q || [v.clienteNome,v.clienteCpf,v.aparelho?.imei,String(v.numero),deviceTag(v.numero)].join(' ').toLowerCase().includes(q)));
   const tabs=[['todas','Todas'],['ANALISE','Em análise'],['APROVADA','Aprovadas'],['AGUARDANDO_ENTRADA','Aguardando entrada'],['INSTALANDO','Aguardando trava'],['ATIVA','Ativas'],['QUITADA','Quitadas'],['RETOMADA','Retomadas'],['REPROVADA','Reprovadas'],['CANCELADA','Canceladas']];
   $('#view').innerHTML=`
-  <div class="row mb"><input id="vq" placeholder="Buscar por nome, CPF, IMEI ou nº" style="max-width:340px" value="${esc(S.filtro.vq||'')}"></div>
+  <div class="row mb"><input id="vq" placeholder="Buscar por nome, CPF, IMEI, nº ou protocolo" style="max-width:340px" value="${esc(S.filtro.vq||'')}"></div>
   <div class="tabs">${tabs.map(([k,l])=>`<button data-act="filtro" data-k="vendas" data-v="${k}" class="${f===k?'on':''}">${l} (${k==='todas'?vendas.length:vendas.filter(v=>v.status===k).length})</button>`).join('')}</div>
   <div class="card tablewrap"><table>
-    <tr><th>Nº</th><th>Cliente</th><th>Aparelho</th><th>Plano</th><th>Loja / vendedor</th><th>Situação</th></tr>
+    <tr><th>Nº da venda / protocolo</th><th>Cliente</th><th>Aparelho</th><th>Plano</th><th>Loja / vendedor</th><th>Situação</th></tr>
     ${lista.map(v=>{ const atr=(v.parcelas||[]).filter(p=>v.status==='ATIVA'&&stParc(p)==='atraso').length;
-      return `<tr class="click" data-act="verVenda" data-id="${v.id}"><td class="mono">${v.numero}</td><td><b>${esc(v.clienteNome)}</b><br><span class="small muted">${fmtCpf(v.clienteCpf)}</span></td>
+      return `<tr class="click" data-act="verVenda" data-id="${v.id}"><td class="mono"><b>${v.numero}</b><br><span class="small muted" title="Protocolo da venda: informe ao suporte">${esc(protocoloVenda(v))}</span></td><td><b>${esc(v.clienteNome)}</b><br><span class="small muted">${fmtCpf(v.clienteCpf)}</span></td>
       <td>${esc(apNome(v))}<br><span class="small muted mono">${esc(v.aparelho?.imei||'')}</span></td>
       <td>${v.nParcelas?`${v.nParcelas}x ${brl(v.valorParcela)}<br><span class="small muted">entrada ${brl(v.entrada)}</span>`:'—'}</td>
       <td>${esc(v.lojaNome)}<br><span class="small muted">${esc(v.vendedorNome)}</span></td>
@@ -4247,7 +4249,7 @@ async function salvarProdutoSemTrava(x,btn){
   if(entrada>=valorTotal) return toast('Entrada maior que o valor da compra','err');
   if(usado&&usado.valor>entrada) return toast('O valor do usado é maior que a entrada','err');
   if(!venc||diasEntre(hoje(),venc)<1) return toast('O 1º vencimento precisa ser uma data futura','err');
-  if(diasEntre(hoje(),venc)>(+S.cfg.vencMaxDias||45)) return toast(`O 1º vencimento pode ser no máximo ${+S.cfg.vencMaxDias||45} dias depois da compra`,'err');
+  if(venc>vencLimite()) return toast(`O 1º pagamento pode ser no máximo até o dia 15 do próximo mês (${fmtD(vencLimite())})`,'err');
   btn.disabled=true;
   const juros=jurosDo(x), fin=r2(valorTotal-entrada), vp=parcelaPlano(valorTotal,entrada,juros,n);
   await DB.set('vendas',w.vendaId,{aparelho:{catalogoId:x.id,marca:x.marca,modelo:x.modelo,capacidade:x.capacidade,armazenamento:x.capacidade,imei:'',imei2:'',serie:($('#nSerie')?.value||'').trim(),cor:w.sel.cor||'',semTrava:true},
@@ -5288,7 +5290,7 @@ async function salvarUsuario(btn){
     const us=await DB.list('users');
     if(us.some(u=>fone(u.telefone||'')===tel)){ toast('Este telefone já pertence a outra pessoa da equipe','err'); btn.disabled=false; return; }
     const pre={DONO:'DON',GERENTE:'GER',VENDEDOR:'VND',FINANCEIRO:'FIN',SUPORTE:'SUP',COMERCIAL:'COM'}[role]; let codigo;
-    do{ codigo=pre+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(u=>u.codigo===codigo));
+    do{ codigo=['GERENTE','VENDEDOR'].includes(role)?matriculaNova():pre+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(u=>u.codigo===codigo));
     let uid;
     if(fb){ const sec=fb.a.initializeApp(FIREBASE_CONFIG,'sec'+Date.now()); try{ const sa=fb.au.getAuth(sec); const cr=await fb.au.createUserWithEmailAndPassword(sa,email,senhaFb(senha)); uid=cr.user.uid; await fb.au.signOut(sa); } finally{ fb.a.deleteApp(sec).catch(()=>{}); } }
     else uid='u_'+token(8);
@@ -5623,7 +5625,7 @@ async function criarAcesso({nome,email,tel,senha,role,lojaId='',extra={}}){
   if(us.some(u=>fone(u.telefone||'')===tel)) throw new Error('Este telefone já pertence a outra pessoa');
   if(us.some(u=>String(u.email||'').toLowerCase()===email)) throw new Error('Esse e-mail já tem acesso');
   const pre={DONO:'DON',GERENTE:'GER',VENDEDOR:'VND',FINANCEIRO:'FIN',SUPORTE:'SUP',COMERCIAL:'COM'}[role]; let codigo;
-  do{ codigo=pre+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(u=>u.codigo===codigo));
+  do{ codigo=['GERENTE','VENDEDOR'].includes(role)?matriculaNova():pre+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(u=>u.codigo===codigo));
   let uid;
   if(fb){ const sec=fb.a.initializeApp(FIREBASE_CONFIG,'sec'+Date.now()); try{ const sa=fb.au.getAuth(sec); const cr=await fb.au.createUserWithEmailAndPassword(sa,email,senhaFb(senha)); uid=cr.user.uid; await fb.au.signOut(sa); } finally{ fb.a.deleteApp(sec).catch(()=>{}); } }
   else uid='u_'+token(8);
@@ -7186,7 +7188,7 @@ Object.assign(ACT,{ copiarErro:d=>{ const e=ERROS[d.cod]; if(e&&e.cliente){ (nav
 
 { const _c2=PAGES.config; PAGES.config=async()=>{ await _c2(); const c=S.cfg, vw=$('#view'); if(!vw||!can('DONO')) return;
   const f=(k,l,pad)=>`<label>${l}<input data-cfg="${k}" type="number" min="0" value="${esc(c[k]??pad)}"></label>`;
-  const html=`<div class="card mt"><h2>Prazos e limites</h2><div class="grid g4">${f('vencMaxDias','1º vencimento até (dias depois da compra)',45)}${f('recolherDias','Sugerir recolher com atraso de (dias)',60)}${f('localizarDias','Permitir localizar o aparelho com atraso de (dias)',30)}${f('foraPaisDias','Alerta de aparelho fora do Brasil após (dias)',3)}${f('preAprovadoMax','Pré-aprovado: limite máximo (R$)',6000)}
+  const html=`<div class="card mt"><h2>Prazos e limites</h2><div class="grid g4">${f('recolherDias','Sugerir recolher com atraso de (dias)',60)}${f('localizarDias','Permitir localizar o aparelho com atraso de (dias)',30)}${f('foraPaisDias','Alerta de aparelho fora do Brasil após (dias)',3)}${f('preAprovadoMax','Pré-aprovado: limite máximo (R$)',6000)}
     ${f('atendHoraIni','Atendimento humano: abre (hora)',8)}${f('atendHoraFim','Atendimento humano: fecha (hora)',20)}${f('retornoDias','Chamar de novo o reprovado após (dias)',30)}<label>Cliente pode pedir acordo do atraso pelo portal<select data-cfg="acordoCliente"><option value="sim" ${c.acordoCliente!=='nao'?'selected':''}>Sim</option><option value="nao" ${c.acordoCliente==='nao'?'selected':''}>Não</option></select></label>${f('acordoMaxParcelas','Acordo: máximo de parcelas',4)}<label>Ao pedir acordo, liberar o aparelho na hora<select data-cfg="acordoLiberar"><option value="sim" ${c.acordoLiberar!=='nao'?'selected':''}>Sim, por algumas horas</option><option value="nao" ${c.acordoLiberar==='nao'?'selected':''}>Não</option></select></label>${f('acordoLiberarHoras','Liberar por quantas horas',48)}<label>Cópia de segurança diária por e-mail<select data-cfg="backupAuto"><option value="sim" ${c.backupAuto!=='nao'?'selected':''}>Ligada</option><option value="nao" ${c.backupAuto==='nao'?'selected':''}>Desligada</option></select></label><label>E-mails extras para a cópia (opcional)<input data-cfg="backupEmail" value="${esc(c.backupEmail||'')}" placeholder="contador@empresa.com"></label><label>Instalar a trava por link (sem QR)<select data-cfg="instalacaoLink"><option value="sim" ${c.instalacaoLink!=='nao'?'selected':''}>Permitido</option><option value="nao" ${c.instalacaoLink==='nao'?'selected':''}>Só pelo QR</option></select></label>${f('assistentePct','Assistente: parcela ideal até (% da renda)',30)}</div>
     <p class="small muted">Pré-aprovado: todo dia à noite, quem pagou 60% ou mais em dia (ou quitou) ganha limite para trocar de aparelho, válido por 90 dias. Aparece no app e no portal do cliente e acelera a análise.</p></div>`;
   const ult=[...vw.querySelectorAll('[data-act="salvarConfig"]')].pop()?.closest('.row'); if(ult) ult.insertAdjacentHTML('beforebegin',html); else vw.insertAdjacentHTML('beforeend',html);
@@ -8045,16 +8047,19 @@ async function entrarDemo(role){
 function mascara(e){ const [u,d]=String(e).split('@'); return (u.slice(0,2)+'***@'+d); }
 const SENHA_PADRAO='12345';
 const senhaFb=s=>{ s=String(s); return s.length<6?'nx-'+s:s; };
+/* matrícula de gerentes e vendedores: a letra M e 7 números (dez/2026). M8756300 fica reservada para o teste do NEXUM PAY */
+const MATRICULA_RX=/^M\d{7}$/;
+function matriculaNova(){ let m; do{ m='M'+String(Math.floor(1000000+Math.random()*9000000)); }while(m==='M8756300'); return m; }
 async function emailDoLogin(v){
   v=v.trim(); if(v.includes('@')) return v.toLowerCase();
-  const id=v.toUpperCase().replace(/\s+/g,'');
+  let id=v.toUpperCase().replace(/\s+/g,''); if(/^\d{7}$/.test(id)) id='M'+id;
   const l=await DB.get('logins',id).catch(()=>null);
-  if(!l?.email) throw Object.assign(new Error('ID não encontrado. Confira o ID enviado pela NexumCell.'),{code:'nx/id'});
+  if(!l?.email) throw Object.assign(new Error('Matrícula ou ID não encontrado. Confira a matrícula enviada pela NexumCell.'),{code:'nx/id'});
   return l.email;
 }
 async function fazerLogin(){
   const login=$('#lEmail').value.trim(), senha=$('#lSenha').value; $('#lMsg').textContent='';
-  if(!login||!senha){ $('#lMsg').textContent='Informe seu ID e a senha.'; return; }
+  if(!login||!senha){ $('#lMsg').textContent='Informe sua matrícula (ou ID) e a senha.'; return; }
   try{ if(!fb) await fbInit(); const email=await emailDoLogin(login); await fb.au.signInWithEmailAndPassword(fb.auth,email,senhaFb(senha)); }
   catch(e){ $('#lMsg').textContent=e.code==='nx/id'?e.message:['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email'].includes(e.code)?'ID ou senha incorretos.':e.code==='auth/too-many-requests'?'Muitas tentativas. Aguarde alguns minutos ou use “Esqueci minha senha”.':'Erro: '+e.message; }
 }
@@ -13803,14 +13808,14 @@ async function r4GerarIds(){
       await log('IDs das lojas criados',sem.map(l=>l.codigo).join(', '),''); }
     const us=await DB.list('users').catch(()=>[]), faltam=us.filter(u=>!u.codigo&&u.role&&u.email);
     const pre={DONO:'DON',GERENTE:'GER',VENDEDOR:'VND',FINANCEIRO:'FIN',SUPORTE:'SUP',COMERCIAL:'COM'};
-    for(const u of faltam){ let c; do{ c=(pre[u.role]||'USR')+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(x=>x.codigo===c));
+    for(const u of faltam){ let c; do{ c=['GERENTE','VENDEDOR'].includes(u.role)?matriculaNova():(pre[u.role]||'USR')+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(x=>x.codigo===c));
       u.codigo=c; await DB.batch([{c:'users',id:u.id,data:{codigo:c}},{c:'logins',id:c,data:{email:String(u.email).toLowerCase(),uid:u.id}}]).catch(()=>{}); }
     if(faltam.length) await log('IDs de usuários criados',faltam.map(u=>u.codigo).join(', '),'');
   }catch(e){ console.warn('ids',e); }
 }
 function r4MostrarId(){
   try{ const alvo=$('#empresaNome'); if(!alvo||!S.me) return;
-    const txt=`Seu ID <b>${esc(S.me.codigo||'—')}</b>${S.me.lojaId&&r4LojaCod(S.me.lojaId)?` · Loja <b>${esc(r4LojaCod(S.me.lojaId))}</b>`:''}`;
+    const txt=`${MATRICULA_RX.test(S.me.codigo||'')?'Sua matrícula':'Seu ID'} <b>${esc(S.me.codigo||'—')}</b>${S.me.lojaId&&r4LojaCod(S.me.lojaId)?` · Loja <b>${esc(r4LojaCod(S.me.lojaId))}</b>`:''}`;
     let el=$('#r4Id'); if(!el){ alvo.insertAdjacentHTML('afterend',`<div class="r4-id" id="r4Id"></div>`); el=$('#r4Id'); }
     if(el.innerHTML!==txt) el.innerHTML=txt; }catch(e){}
 }
@@ -13826,7 +13831,7 @@ function r4IdBoxHtml(a,u){ const iv=a.idValidacao, cod=u?.codigo||a.codigoUser||
   if(iv?.ok) return `<div class="r4-idbox ok" id="r4IdBox"><b>ID conferido: ${esc(iv.codigoUser||cod)}</b><div class="small muted">Informado “${esc(iv.informado||'')}” · conferido por ${esc(iv.por||'')} em ${fmtDT(iv.em)}${iv.lojaCodigo?' · loja '+esc(iv.lojaCodigo):''}</div></div>`;
   return `<div class="r4-idbox ${iv&&!iv.ok?'bad':''}" id="r4IdBox"><b>ID NexumCell de quem chamou</b>${iv&&!iv.ok?`<div class="small" style="color:#B42318">Última conferência não bateu: informado “${esc(iv.informado||'')}” (${fmtDT(iv.em)}).</div>`:''}
     <div class="small muted">Peça o ID no chat e confira aqui antes de atender. A conferência fica registrada no atendimento.</div>
-    <div class="row mt" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="r4PedirId" data-id="${esc(a.id)}">Pedir o ID</button><input id="r4IdInf" placeholder="ID informado (ex.: VND-1234)" style="flex:1;min-width:160px" autocomplete="off"><button class="btn sm gold" data-act="r4ValidarId" data-id="${esc(a.id)}">Conferir</button></div></div>`; }
+    <div class="row mt" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="r4PedirId" data-id="${esc(a.id)}">Pedir o ID</button><input id="r4IdInf" placeholder="Matrícula ou ID informado (ex.: M1234567)" style="flex:1;min-width:160px" autocomplete="off"><button class="btn sm gold" data-act="r4ValidarId" data-id="${esc(a.id)}">Conferir</button></div></div>`; }
 async function r4ValidarIdDoc(atId,informado,porNome,porUid){
   const a=await DB.get('atendimentos',atId); if(!a) throw new Error('Atendimento não encontrado');
   const u=a.abertoPor?await DB.get('users',a.abertoPor).catch(()=>null):null, cod=u?.codigo||'';
@@ -14125,7 +14130,296 @@ Object.assign(ACT,{
 
 /* ---------- ligações no render ---------- */
 { const _rd4=render; render=async function(...a){ r4AplicarTreino(); const r=await _rd4.apply(this,a); try{ r4MostrarId(); r4ObservarAtendimento(); r4GerarIds(); r4FaixaVenda(); }catch(e){} return r; }; }
-if(typeof irPasso==='function'){ const _ip4=irPasso; irPasso=async function(...a){ const r=await _ip4.apply(this,a); try{ setTimeout(()=>r4FaixaVenda().catch(()=>{}),120); }catch(e){} return r; }; }
+try{ if(typeof irPasso==='function'){ const _ip4=irPasso; irPasso=async function(...a){ const r=await _ip4.apply(this,a); try{ setTimeout(()=>r4FaixaVenda().catch(()=>{}),120); }catch(e){} return r; }; } }catch(e){ /* irPasso é constante: a faixa da venda é atualizada pelo render */ }
+
+
+/* ======================= RODADA DEZ/2026 (5) =======================
+   Matrícula de gerentes e vendedores (M + 7 números) · Suporte técnico: o SOLUTION pede a matrícula, gera o protocolo e
+   encaminha; o dono resolve (reset da senha ou resposta) e manda por e-mail e/ou para a Caixa do suporte técnico do usuário
+   Reset de vendas recusadas e em análise · Instalação da trava: QR, USB ou os dois (o dono escolhe)
+   O dono não entra no portal das lojas parceiras nem vê o estoque delas · E-mail do SAC e da Ouvidoria no SOLUTION */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.r5-enc{margin-top:10px}.r5-enc>summary{display:inline-flex;cursor:pointer;list-style:none}.r5-enc>summary::-webkit-details-marker{display:none}
+.r5-form{display:grid;gap:8px;margin-top:10px;background:#fff;border:1px solid var(--line,#E4E8F0);border-radius:12px;padding:12px}
+.r5-form .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:640px){.r5-form .g2{grid-template-columns:1fr}}
+.r5-form label{display:grid;gap:4px;font-size:13px}.r5-form textarea{min-height:76px}
+.r5-ok{border:1px solid #9AD8BC;background:#EEFAF4;border-radius:12px;padding:10px 12px}.r5-ok b.mono{font-size:17px}
+.r5-lista{display:grid;gap:10px}
+.r5-it{background:#fff;border:1px solid var(--line,#E4E8F0);border-radius:14px;padding:14px 16px}
+.r5-it.novo{border-color:#1D4ED8;box-shadow:0 0 0 2px rgba(29,78,216,.08)}
+.r5-it .topo{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.r5-it .prot{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:15px;color:#0A1733}
+.r5-it .meta{font-size:12.5px;color:var(--mut,#64748B);margin-top:4px}
+.r5-it .txt{white-space:pre-wrap;font-size:14px;margin-top:8px}
+.r5-it .res{white-space:pre-wrap;margin-top:10px;border-left:4px solid #0E9F6E;background:#F3FBF7;border-radius:8px;padding:10px 12px;font-size:14px}
+.r5-it .acoes{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px}
+.r5-resp{display:grid;gap:8px;margin-top:10px;border-top:1px dashed var(--line,#E4E8F0);padding-top:10px}
+.r5-resp .chk{display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px}.r5-resp .chk label{display:flex;gap:6px;align-items:center}
+.r5-ml{display:grid;gap:8px;max-height:46vh;overflow:auto;padding:4px 2px;margin:8px 0}
+.r5-ml .m{border-radius:12px;padding:10px 12px;font-size:14px;white-space:pre-wrap;max-width:88%}
+.r5-ml .m.cli{background:#F1F5F9;justify-self:start}.r5-ml .m.eq{background:#EAF0FF;justify-self:end}
+.r5-ml .m small{display:block;font-size:11.5px;color:var(--mut,#64748B);margin-bottom:4px}
+</style>`);
+
+const R5_TIPO={RESET:'Reset de senha',PROBLEMA:'Problema no sistema'};
+const R5_ST={ABERTO:['Aberto','amber'],EM_ANALISE:['Em análise','blue'],RESOLVIDO:['Resolvido','green']};
+const r5Mat=s=>{ let x=String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); if(/^\d{7}$/.test(x)) x='M'+x; return x; };
+const r5Badge=st=>{ const b=R5_ST[st]||[st,'gray']; return badge(b[0],b[1]); };
+
+/* ---------- 1. matrícula: gerentes e vendedores com ID antigo (GER-/VND-) ganham matrícula M + 7 números ---------- */
+let r5MigFeita=false;
+async function r5MigrarMatriculas(){
+  if(r5MigFeita||S.me?.role!=='DONO'||!fb) return; r5MigFeita=true;
+  try{
+    const us=await DB.list('users'), usados=new Set(us.map(u=>u.codigo).filter(Boolean)); usados.add('M8756300');
+    const alvo=us.filter(u=>['GERENTE','VENDEDOR'].includes(u.role)&&u.email&&u.codigo&&!MATRICULA_RX.test(u.codigo)), feitos=[];
+    for(const u of alvo){ let m; do{ m=matriculaNova(); }while(usados.has(m)||(await DB.get('logins',m).catch(()=>null))); usados.add(m);
+      await DB.batch([{c:'users',id:u.id,data:{codigo:m,codigoAntigo:u.codigo,matriculaEm:Date.now()}},{c:'logins',id:m,data:{email:String(u.email).toLowerCase(),uid:u.id}}]);
+      feitos.push(`${u.codigo} → ${m}`); }
+    if(feitos.length){ await log('Matrículas criadas para gerentes e vendedores',feitos.length+' usuário(s)',feitos.join(', ').slice(0,1500));
+      toast(`${feitos.length} gerente(s) e vendedor(es) receberam a matrícula nova (M e 7 números). O ID antigo continua entrando.`,'ok'); }
+  }catch(e){ console.warn('matriculas',e); }
+}
+const R5_PEDIR_MAT='Para seguir com o atendimento, me informe a sua matrícula NexumCell (a letra M e 7 números, ex.: M1234567). Ela aparece no menu do portal, embaixo do seu nome.';
+Object.assign(ACT,{ r4PedirId:async d=>{ try{ const a=await DB.get('atendimentos',d.id); if(!a) return; const agora=Date.now();
+    await DB.set('atendimentos',d.id,{msgs:[...(a.msgs||[]),{de:'atendente',t:R5_PEDIR_MAT,em:agora,por:S.me.nome}],naoLidoUser:true,naoLidoSuporte:false,atendente:a.atendente||S.me.nome,atualizadoEm:agora});
+    toast('Pedido da matrícula enviado no chat','ok'); }catch(e){ toast(e.message,'err'); } } });
+
+/* ---------- 2. suporte técnico ---------- */
+async function r5NovoProtocolo(){
+  const d=new Date(Date.now()-3*3600e3).toISOString(), base='TEC'+d.slice(2,4)+d.slice(5,7)+d.slice(8,10);
+  for(let i=0;i<8;i++){ const p=base+String(Math.floor(1000+Math.random()*9000)); if(!(await DB.get('suporteTecnico',p).catch(()=>null))) return p; }
+  return base+String(Date.now()).slice(-6);
+}
+async function r5UsuarioPorMatricula(m){
+  const id=r5Mat(m); if(!id) return null;
+  const l=await DB.get('logins',id).catch(()=>null); if(!l?.uid) return null;
+  const u=await DB.get('users',l.uid).catch(()=>null); return u?{...u,id:l.uid,matricula:u.codigo||id}:null;
+}
+async function r5VendaPorProtocolo(p){
+  const x=String(p||'').trim().toUpperCase(), m=x.match(/^V\d{6}-(\d+)$/); if(!m) return null;
+  const l=await DB.list('vendas',[['numero','==',+m[1]]]).catch(()=>[]);
+  return l.find(v=>String(protocoloVenda(v)).toUpperCase()===x)||null;
+}
+function r5FormHtml(pre={}){
+  return `<details class="r5-enc" ${pre.aberto?'open':''}><summary class="btn sm ${pre.aberto?'':'gold'}">Encaminhar ao suporte técnico</summary>
+    <div class="r5-form">
+      <div class="small muted">Peça a matrícula de quem chamou, confira e gere o protocolo. O suporte técnico resolve e manda a resposta por e-mail e para a Caixa do suporte técnico do portal da pessoa. Ela não conversa direto com o técnico.</div>
+      <div class="g2"><label>O que precisa<select class="r5-tipo"><option value="RESET">Reset de senha</option><option value="PROBLEMA" ${pre.tipo==='PROBLEMA'?'selected':''}>Problema no sistema</option></select></label>
+        <label>Matrícula do usuário<input class="r5-mat" placeholder="M1234567" value="${esc(pre.matricula||'')}" maxlength="10" autocomplete="off"></label></div>
+      <label>Protocolo da venda, se o problema for numa venda<input class="r5-vp" placeholder="Ex.: V261211-1234" autocomplete="off"></label>
+      <label>O que aconteceu<textarea class="r5-desc" placeholder="Descreva o problema com as palavras do usuário. No reset de senha pode deixar em branco."></textarea></label>
+      <div class="row" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">${pre.at?`<button class="btn sm" data-act="r4PedirId" data-id="${esc(pre.at)}">Pedir a matrícula no chat</button>`:''}
+        <button class="btn sm gold" data-act="r5Encaminhar" data-at="${esc(pre.at||'')}">Gerar protocolo e encaminhar</button></div>
+      <div class="r5-out"></div></div></details>`;
+}
+/* caixa de ID do atendimento (chat do SOLUTION): ganha o encaminhamento ao suporte técnico */
+{ const _ib5=r4IdBoxHtml; r4IdBoxHtml=function(a,u){ const h=_ib5(a,u); if(!can('DONO','SUPORTE')) return h;
+    const mat=a.idValidacao?.ok?(a.idValidacao.codigoUser||''):''; const i=h.lastIndexOf('</div>');
+    return i<0?h:h.slice(0,i)+r5FormHtml({at:a.id,matricula:mat})+h.slice(i); }; }
+
+Object.assign(ACT,{
+  r5Encaminhar:async(d,b)=>{
+    const f=b.closest('.r5-form'); if(!f) return; const out=f.querySelector('.r5-out');
+    const tipo=f.querySelector('.r5-tipo').value, mat=r5Mat(f.querySelector('.r5-mat').value), vp=f.querySelector('.r5-vp').value.trim().toUpperCase(), desc=f.querySelector('.r5-desc').value.trim().slice(0,3000);
+    if(!mat) return toast('Peça e digite a matrícula do usuário','err');
+    if(tipo==='PROBLEMA'&&desc.length<5) return toast('Descreva o problema para o técnico','err');
+    b.disabled=true;
+    try{
+      const u=await r5UsuarioPorMatricula(mat); if(!u) return toast(`Matrícula ${mat} não encontrada. Confira com o usuário.`,'err');
+      let venda=null; if(vp){ venda=await r5VendaPorProtocolo(vp); if(!venda) return toast('Não achei a venda com este protocolo. Confira o número (ex.: V261211-1234).','err'); }
+      const protocolo=await r5NovoProtocolo(), agora=Date.now();
+      const doc={protocolo,tipo,status:'ABERTO',matricula:u.matricula,usuarioUid:u.id,usuarioNome:u.nome||'',usuarioEmail:String(u.email||'').toLowerCase(),role:u.role||'',
+        lojaId:u.lojaId||'',lojaNome:u.lojaId?lojaNome(u.lojaId):'',descricao:desc||(tipo==='RESET'?'Pedido de reset de senha.':''),
+        vendaProtocolo:venda?vp:'',vendaId:venda?.id||'',vendaNumero:venda?.numero||'',atendimentoId:d.at||'',
+        criadoEm:agora,criadoPor:S.me.nome,criadoPorUid:S.me.uid,lidoUsuario:false};
+      await DB.set('suporteTecnico',protocolo,doc);
+      await log('Encaminhado ao suporte técnico',protocolo,`${R5_TIPO[tipo]} · ${u.nome||''} (${u.matricula})${venda?' · venda '+vp:''}`);
+      if(d.at){ try{ const a=await DB.get('atendimentos',d.at); if(a) await DB.set('atendimentos',d.at,{msgs:[...(a.msgs||[]),{de:'atendente',em:agora,por:S.me.nome,
+        t:`Encaminhei o seu pedido ao suporte técnico da NexumCell.\nProtocolo: ${protocolo}\nMatrícula: ${u.matricula}\nVocê recebe a resposta por e-mail e na Caixa do suporte técnico do seu portal.`}],naoLidoUser:true,naoLidoSuporte:false,atendente:a.atendente||S.me.nome,atualizadoEm:agora}); }catch(e){ console.warn('chat protocolo',e); } }
+      out.innerHTML=`<div class="r5-ok mt">Protocolo gerado: <b class="mono">${esc(protocolo)}</b><div class="small muted">${esc(R5_TIPO[tipo])} · ${esc(u.nome||'')} · matrícula ${esc(u.matricula)}${d.at?' · enviado no chat':''}. Informe o protocolo ao usuário.</div></div>`;
+      ['.r5-mat','.r5-vp','.r5-desc'].forEach(s=>{ const el=f.querySelector(s); if(el) el.value=''; });
+      toast('Encaminhado ao suporte técnico','ok');
+    }catch(e){ toast(e.message,'err'); }
+    finally{ b.disabled=false; }
+  },
+  r5Filtro:d=>{ S.filtro.r5st=d.v; render(); },
+  r5Analise:async d=>{ if(!can('DONO')) return; await DB.set('suporteTecnico',d.id,{status:'EM_ANALISE',analiseEm:Date.now(),analisePor:S.me.nome}); toast('Marcado como em análise','ok'); render(); },
+  r5Reset:async(d,b)=>{ if(!can('DONO')) return; const c=await DB.get('suporteTecnico',d.id); if(!c) return;
+    if(!fb||!servLigado()) return toast('Para fazer o reset é preciso o servidor ligado.','err');
+    if(!confirm(`Fazer o reset da senha de ${c.usuarioNome} (matrícula ${c.matricula})?\n\nA senha volta para ${SENHA_PADRAO} e no próximo acesso o sistema pede uma senha nova.`)) return;
+    b.disabled=true;
+    try{ await apiServ('saas',{acao:'senhaPadrao',uid:c.usuarioUid});
+      await DB.set('suporteTecnico',d.id,{resetFeitoEm:Date.now(),resetPor:S.me.nome,status:c.status==='ABERTO'?'EM_ANALISE':c.status});
+      await log('Reset de senha pelo suporte técnico',d.id,`${c.usuarioNome} (${c.matricula})`);
+      toast('Senha redefinida. Agora mande a resolução para o usuário.','ok');
+      const box=b.closest('.r5-it')?.querySelector('.r5-resp textarea');
+      if(box){ box.value=`Olá, ${primeiroNome(c.usuarioNome)}! Fizemos o reset da sua senha.\n\nEntre no portal com a sua matrícula ${c.matricula} e a senha ${SENHA_PADRAO}. No primeiro acesso o sistema pede para você criar uma senha nova.\n\nProtocolo: ${c.protocolo}`; box.closest('details')&&(box.closest('details').open=true); box.focus(); }
+    }catch(e){ toast(e.message,'err'); }
+    finally{ b.disabled=false; } },
+  r5Resolver:async(d,b)=>{ if(!can('DONO')) return; const c=await DB.get('suporteTecnico',d.id); if(!c) return;
+    const f=b.closest('.r5-resp'), texto=f.querySelector('textarea').value.trim().slice(0,4000), porEmail=f.querySelector('.r5-em').checked, naCaixa=f.querySelector('.r5-cx').checked;
+    if(texto.length<3) return toast('Escreva a resolução','err');
+    if(!porEmail&&!naCaixa) return toast('Escolha para onde mandar: e-mail, caixa do suporte técnico ou os dois','err');
+    if(porEmail&&!c.usuarioEmail) return toast('Este usuário não tem e-mail no cadastro. Mande para a caixa do suporte técnico.','err');
+    b.disabled=true;
+    try{
+      let emailOk=false;
+      if(porEmail){ emailOk=await emailAuto(c.usuarioEmail,`Suporte técnico NexumCell · protocolo ${c.protocolo}`,`${texto}\n\nProtocolo: ${c.protocolo}\nMatrícula: ${c.matricula}\n\nEsta resposta também fica na Caixa do suporte técnico do seu portal${naCaixa?'':' (somente por e-mail neste caso)'}. Para outro problema, fale com o SOLUTION pelo Atendimento.`,'Suporte técnico NexumCell');
+        if(!emailOk&&!naCaixa){ b.disabled=false; return toast('Não consegui mandar o e-mail (confira o servidor e o Brevo). Marque a caixa do suporte técnico para entregar a resposta.','err'); } }
+      await DB.set('suporteTecnico',d.id,{status:'RESOLVIDO',resolucao:texto,resolvidoEm:Date.now(),resolvidoPor:S.me.nome,envio:{email:porEmail,emailOk,caixa:naCaixa},lidoUsuario:false});
+      await log('Suporte técnico resolvido',d.id,`${c.usuarioNome} (${c.matricula})${porEmail?(emailOk?' · e-mail enviado':' · e-mail falhou'):''}${naCaixa?' · caixa do suporte':''}`);
+      toast(porEmail&&!emailOk?'Resolvido. O e-mail não saiu, mas a resposta está na caixa do suporte técnico do usuário.':'Resolvido e enviado ao usuário',porEmail&&!emailOk?'err':'ok'); render();
+    }catch(e){ toast(e.message,'err'); b.disabled=false; } },
+  r5Apagar:async d=>{ if(!can('DONO')||!fb) return; if(!confirm('Apagar este chamado do suporte técnico? Não dá para desfazer.')) return;
+    await fb.m.deleteDoc(fb.m.doc(fb.db,'suporteTecnico',d.id)); await log('Chamado do suporte técnico apagado',d.id,''); toast('Apagado','ok'); render(); },
+});
+
+function r5ItemHtml(c,dono){
+  const quem=`${esc(c.usuarioNome||'')} · matrícula <b class="mono">${esc(c.matricula||'')}</b> · ${esc(ROLES[c.role]||c.role||'')}${c.lojaNome?' · '+esc(c.lojaNome):''}`;
+  const env=c.envio?[c.envio.email?(c.envio.emailOk?'e-mail enviado':'e-mail não saiu'):'',c.envio.caixa?'caixa do suporte':''].filter(Boolean).join(' e '):'';
+  return `<div class="r5-it ${c.status==='ABERTO'?'novo':''}"><div class="topo"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="prot">${esc(c.protocolo)}</span>${r5Badge(c.status)}${badge(R5_TIPO[c.tipo]||c.tipo,c.tipo==='RESET'?'blue':'gray')}${c.resetFeitoEm?badge('reset feito','green'):''}</div>
+      <span class="small muted">${fmtDT(c.criadoEm)}</span></div>
+    <div class="meta">${quem}</div>
+    <div class="meta">Encaminhado por ${esc(c.criadoPor||'')}${c.vendaProtocolo?` · venda <b class="mono">${esc(c.vendaProtocolo)}</b>${c.vendaNumero?' (nº '+esc(c.vendaNumero)+')':''}`:''}${c.atendimentoId?' · veio do chat do atendimento':''}</div>
+    ${c.descricao?`<div class="txt">${esc(c.descricao)}</div>`:''}
+    ${c.status==='RESOLVIDO'?`<div class="res"><b>Resolução</b> · ${esc(c.resolvidoPor||'')} em ${fmtDT(c.resolvidoEm)}${env?' · '+env:''}\n${esc(c.resolucao||'')}</div>`:''}
+    ${dono&&c.status!=='RESOLVIDO'?`<div class="acoes">${c.status==='ABERTO'?`<button class="btn sm" data-act="r5Analise" data-id="${esc(c.id)}">Marcar em análise</button>`:''}<button class="btn sm ${c.tipo==='RESET'?'gold':''}" data-act="r5Reset" data-id="${esc(c.id)}">Fazer o reset da senha</button></div>
+      <details ${c.tipo==='PROBLEMA'?'open':''}><summary class="small" style="cursor:pointer;margin-top:8px">Responder e resolver</summary><div class="r5-resp">
+        <textarea placeholder="Escreva a resolução para o usuário"></textarea>
+        <div class="chk"><label><input type="checkbox" class="r5-em" ${c.usuarioEmail?'checked':'disabled'}> Mandar por e-mail${c.usuarioEmail?` (${esc(c.usuarioEmail)})`:' (sem e-mail no cadastro)'}</label><label><input type="checkbox" class="r5-cx" checked> Mandar para a caixa do suporte técnico do usuário</label></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn sm gold" data-act="r5Resolver" data-id="${esc(c.id)}">Enviar a resolução</button></div></div></details>`:''}
+    ${dono&&c.status==='RESOLVIDO'?`<div class="acoes"><button class="btn sm" data-act="r5Apagar" data-id="${esc(c.id)}">Apagar</button></div>`:''}</div>`;
+}
+
+TABS.push({id:'suporteTec',label:'Suporte técnico',roles:['DONO','SUPORTE']},{id:'caixaSuporte',label:'Caixa do suporte técnico',roles:['VENDEDOR','GERENTE']});
+IC.suporteTec='<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>';
+IC.caixaSuporte='<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>';
+if(['dono','suporte'].includes(PORTAL)&&!P.tabs.includes('suporteTec')) P.tabs.splice(Math.min(P.tabs.length,PORTAL==='suporte'?2:P.tabs.length),0,'suporteTec');
+if(['vendedor','gerente'].includes(PORTAL)&&!P.tabs.includes('caixaSuporte')) P.tabs.push('caixaSuporte');
+{ const g=NAV_GRUPOS.find(x=>x[0]==='Atendimento'); if(g){ if(['dono','suporte'].includes(PORTAL)&&!g[1].includes('suporteTec')) g[1].push('suporteTec'); if(!g[1].includes('caixaSuporte')) g[1].push('caixaSuporte'); } }
+
+PAGES.suporteTec=async()=>{
+  const dono=can('DONO'), st=S.filtro.r5st||(dono?'abertos':'todos');
+  const l=(await DB.list('suporteTecnico').catch(()=>[])).sort((a,b)=>(b.criadoEm||0)-(a.criadoEm||0));
+  const ab=l.filter(c=>c.status!=='RESOLVIDO'), vis=st==='abertos'?ab:st==='resolvidos'?l.filter(c=>c.status==='RESOLVIDO'):l;
+  $('#topActions').innerHTML=can('DONO','SUPORTE')?'<button class="btn" data-act="r5ResetVendas">Reset de vendas recusadas e em análise</button>':'';
+  $('#view').innerHTML=`<div class="card mb"><h2 style="margin:0 0 4px">Suporte técnico</h2>
+      <p class="muted" style="margin:0">${dono?'O SOLUTION encaminha os problemas com a matrícula do usuário e o protocolo. Você resolve, faz o reset da senha quando for o caso e manda a resposta por e-mail e/ou para a Caixa do suporte técnico do portal do usuário. Não há conversa direta entre o usuário e o técnico.':'Peça a matrícula do usuário, gere o protocolo e encaminhe. O suporte técnico resolve e manda a resposta por e-mail e para a Caixa do suporte técnico do portal do usuário. O protocolo da venda ajuda a achar a venda.'}</p>
+      ${r5FormHtml({aberto:!dono})}</div>
+    <div class="row mb" style="gap:8px;justify-content:space-between;flex-wrap:wrap"><div class="tabs" style="margin:0">${[['abertos',`Em aberto (${ab.length})`],['resolvidos','Resolvidos'],['todos','Todos']].map(([k,t])=>`<button data-act="r5Filtro" data-v="${k}" class="${st===k?'on':''}">${t}</button>`).join('')}</div></div>
+    <div class="r5-lista">${vis.map(c=>r5ItemHtml(c,dono)).join('')||'<div class="card empty">Nenhum chamado aqui.</div>'}</div>`;
+};
+PAGES.caixaSuporte=async()=>{
+  const l=(await DB.list('suporteTecnico',[['usuarioUid','==',S.me.uid]]).catch(()=>[])).sort((a,b)=>(b.criadoEm||0)-(a.criadoEm||0));
+  $('#topActions').innerHTML='';
+  $('#view').innerHTML=`<div class="card mb"><h2 style="margin:0 0 4px">Caixa do suporte técnico</h2><p class="muted" style="margin:0">Aqui chegam as respostas do suporte técnico da NexumCell aos pedidos que o SOLUTION encaminhou para você. Esta caixa é só para leitura: para um problema novo, fale com o SOLUTION no Atendimento e informe a sua matrícula.</p></div>
+    <div class="r5-lista">${l.map(c=>`<div class="r5-it ${c.status==='RESOLVIDO'&&!c.lidoUsuario?'novo':''}"><div class="topo"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="prot">${esc(c.protocolo)}</span>${r5Badge(c.status)}${badge(R5_TIPO[c.tipo]||c.tipo,'gray')}${c.status==='RESOLVIDO'&&!c.lidoUsuario?badge('nova resposta','blue'):''}</div><span class="small muted">${fmtDT(c.criadoEm)}</span></div>
+      ${c.vendaProtocolo?`<div class="meta">Venda <b class="mono">${esc(c.vendaProtocolo)}</b></div>`:''}${c.descricao?`<div class="txt">${esc(c.descricao)}</div>`:''}
+      ${c.status==='RESOLVIDO'?(c.envio?.caixa===false?`<div class="res">A resposta foi enviada para o seu e-mail em ${fmtDT(c.resolvidoEm)}.</div>`:`<div class="res"><b>Resposta do suporte técnico</b> · ${fmtDT(c.resolvidoEm)}\n${esc(c.resolucao||'')}</div>`):'<div class="meta">O suporte técnico está cuidando do seu pedido. A resposta chega aqui e no seu e-mail.</div>'}</div>`).join('')||'<div class="card empty">Nenhuma resposta do suporte técnico ainda.</div>'}</div>`;
+  const novos=l.filter(c=>c.status==='RESOLVIDO'&&!c.lidoUsuario);
+  for(const c of novos) await DB.set('suporteTecnico',c.id,{lidoUsuario:true,lidoEm:Date.now()}).catch(()=>{});
+};
+
+/* ---------- 3. reset de vendas: apaga as vendas recusadas e as que estão em análise (dono e SOLUTION) ---------- */
+Object.assign(ACT,{ r5ResetVendas:async(d,b)=>{
+  if(!can('DONO','SUPORTE')) return; if(!fb) return toast('Disponível com o sistema conectado.','err');
+  const [rep,ana]=await Promise.all([DB.list('vendas',[['status','==','REPROVADA']]),DB.list('vendas',[['status','==','ANALISE']])]);
+  const tot=rep.length+ana.length; if(!tot) return toast('Não há vendas recusadas nem em análise.','ok');
+  if(!confirm(`Reset de vendas: apagar ${rep.length} venda(s) recusada(s) e ${ana.length} em análise?\n\nOs clientes poderão tentar de novo sem erro. Isto não dá para desfazer.`)) return;
+  if(b) b.disabled=true; let ok=0, falha=0;
+  for(const v of [...rep,...ana]){ try{ await fb.m.deleteDoc(fb.m.doc(fb.db,'vendas',v.id)); ok++; }catch(e){ falha++; console.warn('apagar venda',v.id,e); } }
+  await log('Reset de vendas (recusadas e em análise)',ok+' apagada(s)',[...rep,...ana].map(v=>'nº '+v.numero).join(', ').slice(0,1500));
+  toast(falha?`${ok} venda(s) apagada(s); ${falha} não foram apagadas.`:`${ok} venda(s) apagada(s).`,falha?'err':'ok'); if(b) b.disabled=false; render();
+} });
+if(PAGES.vendas){ const _pv5=PAGES.vendas; PAGES.vendas=async(...a)=>{ const r=await _pv5(...a);
+  try{ if(can('DONO','SUPORTE')&&$('#topActions')&&!$('#topActions [data-act="r5ResetVendas"]')) $('#topActions').insertAdjacentHTML('beforeend','<button class="btn" data-act="r5ResetVendas">Reset de vendas</button>'); }catch(e){}
+  return r; }; }
+
+/* ---------- 4. instalação da trava no passo 8: QR, USB ou os dois (o dono escolhe em Configurações) ---------- */
+if(PAGES.config){ const _pc5=PAGES.config; PAGES.config=async(...a)=>{ const r=await _pc5(...a); const vw=$('#view');
+  try{ if(vw&&can('DONO')&&!vw.querySelector('[data-cfg="travaInstalacao"]')){ const c=S.cfg||{}, m=c.travaInstalacao||'AMBOS';
+    const html=`<div class="card mt"><h2>Instalação da trava (passo 8 da venda)</h2><p class="small muted" style="margin-top:-6px">Escolha como as lojas instalam a trava em todos os aparelhos. Com os dois, o vendedor escolhe na hora.</p>
+      <div class="grid g2"><label>Forma de instalação<select data-cfg="travaInstalacao">${[['AMBOS','Os dois: QR code e cabo USB'],['QR','Só pelo QR code'],['USB','Só pelo cabo USB']].map(([v,t])=>`<option value="${v}" ${m===v?'selected':''}>${t}</option>`).join('')}</select></label></div>
+      <p class="small muted">O cabo USB não funciona em Xiaomi, Redmi e POCO. Nesses aparelhos o QR code continua disponível mesmo com “Só pelo cabo USB”.</p></div>`;
+    const ult=[...vw.querySelectorAll('[data-act="salvarConfig"]')].pop()?.closest('.row'); if(ult) ult.insertAdjacentHTML('beforebegin',html); else vw.insertAdjacentHTML('beforeend',html); } }catch(e){ console.warn('cfg trava',e); }
+  return r; }; }
+function r5ModoTrava(){
+  const modo=S.cfg?.travaInstalacao||'AMBOS'; if(modo==='AMBOS') return;
+  const box=document.querySelector('#wz [data-ts="escolha"]'); if(!box||box.dataset.r5) return; box.dataset.r5='1';
+  const bq=box.querySelector('[data-tsgo="prep"]'), bu=box.querySelector('[data-tsgo="usb"]'), sub=box.querySelector('.ts-sub'), semUsb=!bu||bu.disabled, at=S.w?.travaSub||'escolha';
+  if(modo==='QR'){ if(at==='usb') bq?.click(); bu?.remove(); if(sub) sub.textContent='A NexumCell definiu a instalação pelo QR code.'; }
+  if(modo==='USB'){ if(semUsb){ if(sub) sub.textContent='A instalação está definida pelo cabo USB, mas o cabo não funciona nesta marca. Instale pelo QR code.'; bu?.remove(); }
+    else { if(at==='prep'||at==='qr') bu.click(); bq?.remove(); if(sub) sub.textContent='A NexumCell definiu a instalação pelo cabo USB.'; } }
+  const sobra=[...box.querySelectorAll('.ts-op')].filter(x=>!x.disabled); if(sobra.length===1&&(S.w?.travaSub||'escolha')==='escolha') sobra[0].click();
+}
+if(typeof passoTrava==='function'){ const _pt5=passoTrava; passoTrava=async function(...a){ const r=await _pt5.apply(this,a); try{ r5ModoTrava(); }catch(e){ console.warn('modo trava',e); } return r; }; }
+
+/* ---------- 5. o dono não entra no portal das lojas parceiras e não vê o estoque cadastrado por elas ---------- */
+['vendedor','gerente'].forEach(k=>{ const p=PORTAIS[k]; if(p&&Array.isArray(p.roles)) p.roles=p.roles.filter(r=>r!=='DONO'); });
+if(PORTAL==='dono'&&PAGES.estoque){ const _pe5=PAGES.estoque; PAGES.estoque=async(...a)=>{
+  if(S.me?.role!=='DONO') return _pe5(...a);
+  S.filtro.estLoja=''; const _l=DB.list; DB.list=async function(c,...x){ const r=await _l.call(DB,c,...x); return c==='estoque'?r.filter(e=>!e.lojaId):r; };
+  try{ await _pe5(...a); } finally{ DB.list=_l; }
+  try{ $('#estLoja')?.remove(); if($('#view')&&!$('#r5EstAviso')) $('#view').insertAdjacentHTML('afterbegin','<div class="msg mb" id="r5EstAviso">O estoque das lojas parceiras é de cada loja e não aparece no Painel do Dono. Aqui ficam só os aparelhos da NexumCell, sem loja.</div>'); }catch(e){}
+}; }
+
+/* ---------- 6. SOLUTION: e-mail do SAC e da Ouvidoria, separado do chat das lojas (Sistema) e do WhatsApp ---------- */
+TABS.push({id:'emailSac',label:'E-mail (SAC e Ouvidoria)',roles:['DONO','SUPORTE']},{id:'crmSistema',label:'Sistema (chat das lojas)',roles:['DONO','SUPORTE']},{id:'crmWhats',label:'WhatsApp',roles:['DONO','SUPORTE']});
+IC.emailSac='<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>';
+IC.crmSistema='<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>';
+IC.crmWhats='<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>';
+if(['dono','suporte'].includes(PORTAL)){ ['crmWhats','crmSistema','emailSac'].forEach(t=>{ if(!P.tabs.includes(t)) P.tabs.splice(PORTAL==='suporte'?0:Math.min(P.tabs.length,3),0,t); });
+  const g=NAV_GRUPOS.find(x=>x[0]==='Atendimento'); if(g) ['emailSac','crmSistema','crmWhats'].forEach((t,i)=>{ if(!g[1].includes(t)) g[1].splice(i,0,t); }); }
+const r5CrmUrl=h=>{ const u=new URL(typeof urlCrm==='function'?urlCrm():new URL('../dono/crm/',location.href).href); u.searchParams.delete('embed'); u.hash=h||''; return u.href; };
+const R5_CRM={crmSistema:['canal=portal','Sistema: chat com vendedores e gerentes','O chat do sistema com os vendedores e gerentes das lojas fica no CRM, numa aba só dele.'],crmWhats:['canal=wa','WhatsApp','O atendimento do WhatsApp da NexumCell fica no CRM, numa aba só dele.']};
+function r5CrmTela(k){ const [h,t,x]=R5_CRM[k], url=r5CrmUrl(h);
+  $('#topActions').innerHTML=`<a class="btn gold" href="${esc(url)}" target="crm-nexumcell" rel="opener">Abrir no CRM</a>`;
+  $('#view').innerHTML=`<div class="card" style="max-width:720px;margin:20px auto;text-align:center;padding:30px 24px"><div style="width:60px;height:60px;border-radius:16px;background:#EAF0FF;color:#1D5BFF;display:flex;align-items:center;justify-content:center;margin:0 auto 12px">${svg(IC[k])}</div>
+    <h2 style="margin:0 0 6px">${esc(t)}</h2><p class="muted" style="margin:0 auto 16px;max-width:520px">${esc(x)} Entre com a mesma matrícula e senha. O e-mail do SAC e da Ouvidoria fica na aba E-mail, separado.</p>
+    <a class="btn gold" href="${esc(url)}" target="crm-nexumcell" rel="opener">Abrir ${esc(t)} no CRM</a></div>`; }
+PAGES.crmSistema=()=>r5CrmTela('crmSistema'); PAGES.crmWhats=()=>r5CrmTela('crmWhats');
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('#nav [data-tab="crmSistema"],#nav [data-tab="crmWhats"]'); if(!b) return;
+  const w=window.open(r5CrmUrl(R5_CRM[b.dataset.tab][0]),'crm-nexumcell'); if(w){ try{ w.focus(); }catch(x){} e.preventDefault(); e.stopImmediatePropagation(); } },true);
+
+const R5_EM_ST={ABERTO:['Aberto','amber'],RESPONDIDO:['Respondido','green'],ENCERRADO:['Encerrado','gray']};
+PAGES.emailSac=async()=>{
+  const f=S.filtro.r5em||'abertos', l=(await DB.list('emails').catch(()=>[])).sort((a,b)=>(b.atualizadoEm||0)-(a.atualizadoEm||0));
+  const vis=l.filter(c=>f==='todos'||(f==='abertos'?c.status!=='ENCERRADO':f==='sac'?c.tipo==='SAC':c.tipo==='OUVIDORIA'));
+  $('#topActions').innerHTML='';
+  $('#view').innerHTML=`<div class="card mb"><h2 style="margin:0 0 4px">E-mail do SAC e da Ouvidoria</h2><p class="muted" style="margin:0">Os e-mails que chegam na caixa da NexumCell aparecem aqui e no CRM, na aba E-mail. A resposta sai pelo e-mail da NexumCell e fica guardada na conversa. O chat das lojas fica em Sistema e o WhatsApp em WhatsApp.</p></div>
+    <div class="tabs mb" style="margin-top:0">${[['abertos',`Em aberto (${l.filter(c=>c.status!=='ENCERRADO').length})`],['sac','SAC'],['ouv','Ouvidoria'],['todos','Todos']].map(([k,t])=>`<button data-act="r5EmFiltro" data-v="${k}" class="${f===k?'on':''}">${t}</button>`).join('')}</div>
+    <div class="r5-lista">${vis.map(c=>{ const u=(c.msgs||[]).slice(-1)[0]||{}, st=R5_EM_ST[c.status]||[c.status,'gray'];
+      return `<div class="r5-it ${c.naoLido?'novo':''}"><div class="topo"><div class="row" style="gap:8px;flex-wrap:wrap">${badge(c.tipo==='OUVIDORIA'?'Ouvidoria':'SAC',c.tipo==='OUVIDORIA'?'amber':'blue')}${badge(st[0],st[1])}<b>${esc(c.assunto||'')}</b>${c.naoLido?badge('novo','blue'):''}</div><span class="small muted">${relT(c.atualizadoEm)}</span></div>
+        <div class="meta">${esc(c.nome||'')} · ${esc(c.de||'')} · protocolo <span class="mono">${esc(c.protocolo||c.id)}</span>${c.resp?.nome?' · com '+esc(c.resp.nome):''}</div>
+        <div class="txt">${esc(String(u.t||'').slice(0,220))}${String(u.t||'').length>220?'…':''}</div>
+        <div class="acoes"><button class="btn sm gold" data-act="r5EmAbrir" data-id="${esc(c.id)}">Abrir e responder</button></div></div>`; }).join('')||`<div class="card empty">Nenhum e-mail aqui.${can('DONO')&&!l.length?'<br><span class="small">Os e-mails aparecem depois que a caixa da NexumCell for ligada ao servidor (Brevo, recebimento de e-mails).</span>':''}</div>`}</div>`;
+};
+Object.assign(ACT,{
+  r5EmFiltro:d=>{ S.filtro.r5em=d.v; render(); },
+  r5EmAbrir:async d=>{ const c=await DB.get('emails',d.id); if(!c) return toast('Conversa não encontrada','err');
+    if(c.naoLido) DB.set('emails',d.id,{naoLido:false}).catch(()=>{});
+    openModal(`<h2 style="margin-bottom:2px">${esc(c.assunto||'')}</h2><p class="muted" style="margin:0">${c.tipo==='OUVIDORIA'?'Ouvidoria':'SAC'} · ${esc(c.nome||'')} &lt;${esc(c.de||'')}&gt; · protocolo <span class="mono">${esc(c.protocolo||c.id)}</span></p>
+      <div class="r5-ml">${(c.msgs||[]).map(m=>`<div class="m ${m.de==='cliente'?'cli':'eq'}"><small>${m.de==='cliente'?esc(c.nome||'Cliente'):'NexumCell · '+esc(m.por||'')} · ${fmtDT(m.em)}${m.anexos?.length?' · anexos: '+esc(m.anexos.join(', ')):''}</small>${esc(m.t||'')}</div>`).join('')}</div>
+      <label>Resposta por e-mail<textarea id="r5EmTxt" rows="5" placeholder="Escreva a resposta. Ela sai pelo e-mail da NexumCell com o protocolo."></textarea></label>
+      <div class="row mt" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><label style="display:flex;gap:8px;align-items:center">Depois de enviar<select id="r5EmSt"><option value="RESPONDIDO">Deixar como respondido</option><option value="ENCERRADO">Encerrar a conversa</option><option value="ABERTO">Deixar em aberto</option></select></label>
+        <div class="row" style="gap:6px">${c.status!=='ENCERRADO'?`<button class="btn" data-act="r5EmEncerrar" data-id="${esc(c.id)}">Encerrar sem responder</button>`:''}<button class="btn gold" data-act="r5EmResponder" data-id="${esc(c.id)}">Enviar a resposta</button></div></div>`,true);
+    const ml=$('#mbody .r5-ml'); if(ml) ml.scrollTop=ml.scrollHeight; },
+  r5EmResponder:async(d,b)=>{ const texto=($('#r5EmTxt')?.value||'').trim(), status=$('#r5EmSt')?.value||'RESPONDIDO';
+    if(texto.length<2) return toast('Escreva a resposta','err'); if(!servLigado()) return toast('Para responder é preciso o servidor ligado.','err');
+    b.disabled=true; try{ await apiServ('email-atendimento',{acao:'responder',id:d.id,texto,status}); toast('Resposta enviada por e-mail','ok'); closeModal(); render(); }
+    catch(e){ toast(e.message,'err'); b.disabled=false; } },
+  r5EmEncerrar:async d=>{ await DB.set('emails',d.id,{status:'ENCERRADO',naoLido:false,atualizadoEm:Date.now()}); toast('Conversa encerrada','ok'); closeModal(); render(); },
+});
+
+/* contadores do menu */
+{ const _cp5=contarPendencias; contarPendencias=async function(...a){ const r=await _cp5.apply(this,a);
+  try{ if(can('DONO')) r.suporteTec=(await DB.list('suporteTecnico',[['status','==','ABERTO']])).length;
+    if(['VENDEDOR','GERENTE'].includes(S.me?.role)) r.caixaSuporte=(await DB.list('suporteTecnico',[['usuarioUid','==',S.me.uid]])).filter(c=>c.status==='RESOLVIDO'&&!c.lidoUsuario).length;
+    if(can('DONO','SUPORTE')&&['dono','suporte'].includes(PORTAL)) r.emailSac=(await DB.list('emails',[['naoLido','==',true]])).length; }catch(e){}
+  return r; }; }
+
+{ const _rd5=render; render=async function(...a){ const r=await _rd5.apply(this,a); try{ r5MigrarMatriculas(); }catch(e){} return r; }; }
 
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>

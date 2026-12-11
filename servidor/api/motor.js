@@ -24,7 +24,7 @@ export const MOTOR_PADRAO = {
   entOuroPct: 20, entPrataPct: 20, entBronzePct: 35, entRiscoPct: 50, // entrada mínima sugerida por faixa de risco
   limiteAprovMin: 1700, limiteAprovMax: 4000, // faixa do limite pré-aprovado quando o sistema aprova
   // ---- padrão de mercado (CrediSmart/PayJoy) ----
-  diasNovaAnalise: 60,        // reprovado só pode pedir de novo depois de N dias (0 = sem espera)
+  diasNovaAnalise: 30,        // reprovado só pode pedir de novo depois de N dias (0 = sem espera)
   docMaxAnos: 10,             // documento com mais de N anos de emissão não é aceito (0 = sem limite)
   rgExigeCpf: true,           // RG precisa ter o CPF impresso
   exigirTelConfirmado: true,  // WhatsApp do cliente confirmado por código na venda

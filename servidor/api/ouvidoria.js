@@ -38,8 +38,14 @@ export default async function handler(req, res) {
       const eu = await exigirEquipe(req, ['DONO', 'FINANCEIRO', 'SUPORTE']);
       const ref = db.collection('ouvidoria').doc(txt(b.protocolo, 20)), p = (await ref.get()).data(); if (!p) throw erro('Protocolo não encontrado', 404);
       const status = ['EM_ANALISE', 'RESPONDIDO', 'ENCERRADO'].includes(b.status) ? b.status : 'RESPONDIDO', resposta = txt(b.resposta, 4000);
-      await ref.set({ status, ...(resposta ? { resposta, respondidoEm: Date.now(), respondidoPor: eu.nome } : {}), historico: [...(p.historico || []), { em: Date.now(), por: eu.nome, obs: status + (resposta ? ': ' + resposta.slice(0, 200) : '') }] }, { merge: true });
-      return res.json({ ok: true });
+      // dez/2026: a resposta também vai por e-mail para o cliente (quando ele deixou e-mail e o Brevo está ligado)
+      let porEmail = false;
+      if (resposta && b.email !== false && /@/.test(p.email || '') && brevoLigado()) {
+        try { await enviarEmail({ para: p.email, assunto: `Ouvidoria NexumCell · protocolo ${p.protocolo}`, titulo: 'Resposta da Ouvidoria', texto: `Olá, ${String(p.nome || '').split(' ')[0]}!\n\n${resposta}\n\nProtocolo: ${p.protocolo}\nSituação: ${status === 'ENCERRADO' ? 'encerrado' : status === 'EM_ANALISE' ? 'em análise' : 'respondido'}\n\nOuvidoria NexumCell`, responderPara: process.env.EMAIL_OUVIDORIA || undefined }); porEmail = true; }
+        catch (e) { console.error('ouvidoria e-mail', e.message); }
+      }
+      await ref.set({ status, ...(resposta ? { resposta, respondidoEm: Date.now(), respondidoPor: eu.nome, respostaPorEmail: porEmail } : {}), historico: [...(p.historico || []), { em: Date.now(), por: eu.nome, obs: status + (resposta ? ': ' + resposta.slice(0, 200) : '') + (porEmail ? ' (enviado por e-mail)' : '') }] }, { merge: true });
+      return res.json({ ok: true, porEmail });
     }
     throw erro('ação inválida');
   } catch (e) { return res.status(e.status || 500).json({ erro: e.message }); }

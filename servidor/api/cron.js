@@ -348,11 +348,25 @@ export async function statsIndicacao(cfg) {
   return n;
 }
 
+// dez/2026: vendas recusadas (e pré-análises recusadas) somem depois de 30 dias, para o cliente tentar de novo sem erro
+export async function recusadasRotina(dias = 30) {
+  const limite = Date.now() - dias * 86400e3; let vendas = 0, pre = 0;
+  for (const d of (await db.collection('vendas').where('status', '==', 'REPROVADA').get()).docs) {
+    const v = d.data(), quando = Number(v.reprovadoEm || v.atualizadoEm || v.criadoEm) || 0;
+    if (quando && quando < limite) { await d.ref.delete(); vendas++; }
+  }
+  for (const d of (await db.collection('preanalises').where('status', '==', 'RECUSADA').get()).docs) {
+    if ((Number(d.data().criadoEm) || 0) < limite) { await d.ref.delete(); pre++; }
+  }
+  if (vendas || pre) await db.collection('logs').add({ em: Date.now(), por: 'Sistema', acao: 'Limpeza automática de recusadas', alvo: 'vendas', det: `${vendas} venda(s) recusada(s) e ${pre} pré-análise(s) recusada(s) com mais de ${dias} dias foram apagadas` }).catch(() => {});
+  return { vendas, pre };
+}
+
 export async function rotinas(qual) {
   const cfg = await config();
   if (qual === 'hora') { const r = {}; try { r.saude = await saudeRotina('hora'); } catch (e) { console.error('saude', e.message); } try { Object.assign(r, await lembretePesquisa(), await avisoPrioridade(), await autoEncerrar(), await incidentesRotina()); } catch (e) { console.error('crm-rotinas', e.message); } try { r.equipe = await autoAprovarEquipe(); } catch (e) { console.error('equipe', e.message); } try { r.fila = await filaRotina(); } catch (e) { console.error('fila', e.message); } try { r.ia = await iaAutonomaRotina(); } catch (e) { console.error('ia', e.message); } try { r.emp = await emprestimoRotina(); } catch (e) { console.error('emprestimo', e.message); } try { r.crmIa = await crmIaAutomatica(); } catch (e) { console.error('crmIa', e.message); } try { r.agendadas = await agendadasRotina(); } catch (e) { console.error('agendadas', e.message); } if (new Date().getUTCMinutes() < 15) { try { Object.assign(r, await metasRotina()); } catch (e) { console.error('metas', e.message); } } return r; }
   let ios = {}; try { ios = await iosRotina(db); } catch (e) { console.error('ios', e.message); }
-  if (qual === 'noite') { const r = await resumoDoDia(cfg); try { Object.assign(r, await relatorioDiarioCrm(cfg)); } catch (e) { console.error('reldiario', e.message); } try { Object.assign(r, await alertasComportamento(cfg)); } catch (e) { console.error('comportamento', e.message); } try { r.saas = await saasRotina(); } catch (e) { console.error('saas', e.message); } try { r.preAprovados = await preAprovados(cfg); } catch (e) { console.error('pre', e.message); } try { r.scores = await scoreRotina(); } catch (e) { console.error('score', e.message); } try { r.repasses = await repasseRotina(cfg); } catch (e) { console.error('repasse', e.message); } try { r.backup = await backupRotina(cfg); } catch (e) { console.error('backup', e.message); } try { r.instalacoes = await instalacoesRotina(); } catch (e) { console.error('instalacoes', e.message); } try { r.negativacao = await negativacaoRotina(cfg); } catch (e) { console.error('negativacao', e.message); } try { r.cashback = await cashbackRotina(cfg); } catch (e) { console.error('cashback', e.message); } try { r.limites = await limitesDinamicos(); } catch (e) { console.error('limites', e.message); } try { r.indicacoes = await statsIndicacao(cfg); } catch (e) { console.error('indicacoes', e.message); } return { ...r, ...ios }; }
+  if (qual === 'noite') { const r = await resumoDoDia(cfg); try { Object.assign(r, await relatorioDiarioCrm(cfg)); } catch (e) { console.error('reldiario', e.message); } try { Object.assign(r, await alertasComportamento(cfg)); } catch (e) { console.error('comportamento', e.message); } try { r.saas = await saasRotina(); } catch (e) { console.error('saas', e.message); } try { r.preAprovados = await preAprovados(cfg); } catch (e) { console.error('pre', e.message); } try { r.scores = await scoreRotina(); } catch (e) { console.error('score', e.message); } try { r.repasses = await repasseRotina(cfg); } catch (e) { console.error('repasse', e.message); } try { r.backup = await backupRotina(cfg); } catch (e) { console.error('backup', e.message); } try { r.instalacoes = await instalacoesRotina(); } catch (e) { console.error('instalacoes', e.message); } try { r.negativacao = await negativacaoRotina(cfg); } catch (e) { console.error('negativacao', e.message); } try { r.cashback = await cashbackRotina(cfg); } catch (e) { console.error('cashback', e.message); } try { r.limites = await limitesDinamicos(); } catch (e) { console.error('limites', e.message); } try { r.indicacoes = await statsIndicacao(cfg); } catch (e) { console.error('indicacoes', e.message); } try { r.recusadas = await recusadasRotina(); } catch (e) { console.error('recusadas', e.message); } return { ...r, ...ios }; }
   const vendas = await vendasAtivas();
   try { await autoAprovarEquipe(); } catch (e) { console.error('equipe', e.message); }
   try { await filaRotina(vendas); } catch (e) { console.error('fila', e.message); }

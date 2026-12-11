@@ -33,7 +33,7 @@ export function moldura(titulo, corpoTexto, rodape = '') {
 }
 
 // para: "email" ou [{email,name}] · html: HTML pronto (ou use texto)
-export async function enviarEmail({ para, assunto, html, texto, titulo, anexos }) {
+export async function enviarEmail({ para, assunto, html, texto, titulo, anexos, responderPara }) {
   const to = (Array.isArray(para) ? para : [para]).filter(Boolean).map((x) => (typeof x === 'string' ? { email: x } : x));
   if (!to.length) throw new Error('sem destinatário');
   return brevo('/smtp/email', {
@@ -42,6 +42,7 @@ export async function enviarEmail({ para, assunto, html, texto, titulo, anexos }
     htmlContent: html || moldura(titulo || assunto, texto || ''),
     ...(texto ? { textContent: texto } : {}),
     ...(anexos?.length ? { attachment: anexos } : {}),   // [{name:'relatorio.csv', content:'<base64>'}]
+    ...(responderPara ? { replyTo: { email: responderPara } } : {}),   // resposta do cliente volta para a caixa ligada ao CRM
   });
 }
 

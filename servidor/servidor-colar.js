@@ -718,7 +718,7 @@ function moldura(titulo, corpoTexto, rodape = "") {
   <div style="background:#fff;border-radius:0 0 14px 14px;padding:22px;font-size:15px;line-height:1.5">${corpo}</div>
   <p style="font-size:12px;color:#7A86A3;text-align:center;margin-top:14px">${escHtml(rodape || "Mensagem autom\xE1tica do sistema NexumCell.")}</p></div></body></html>`;
 }
-async function enviarEmail({ para, assunto, html, texto, titulo, anexos }) {
+async function enviarEmail({ para, assunto, html, texto, titulo, anexos, responderPara }) {
   const to = (Array.isArray(para) ? para : [para]).filter(Boolean).map((x) => typeof x === "string" ? { email: x } : x);
   if (!to.length) throw new Error("sem destinat\xE1rio");
   return brevo("/smtp/email", {
@@ -727,8 +727,10 @@ async function enviarEmail({ para, assunto, html, texto, titulo, anexos }) {
     subject: String(assunto).slice(0, 200),
     htmlContent: html || moldura(titulo || assunto, texto || ""),
     ...texto ? { textContent: texto } : {},
-    ...anexos?.length ? { attachment: anexos } : {}
+    ...anexos?.length ? { attachment: anexos } : {},
     // [{name:'relatorio.csv', content:'<base64>'}]
+    ...responderPara ? { replyTo: { email: responderPara } } : {}
+    // resposta do cliente volta para a caixa ligada ao CRM
   });
 }
 async function enviarSms(tel, texto) {
@@ -910,8 +912,8 @@ async function chamarPay(corpo) {
   if (seg.length < 32) throw erro6("Integra\xE7\xE3o com o Nexum Pay n\xE3o configurada (NEXUM_PAY_SEGREDO).", 503);
   const lig = globalThis.__ligacoes?.NEXUMPAY, base2 = String(process.env.NEXUM_PAY_URL || "https://nexumpay.invalid").replace(/\/+$/, "");
   if (!lig && !process.env.NEXUM_PAY_URL) throw erro6('Ligue o Nexum Pay a este servidor: Service Binding "NEXUMPAY" ou vari\xE1vel NEXUM_PAY_URL.', 503);
-  const ts = String(Date.now()), txt7 = JSON.stringify({ origem: "NEXUMCELL", ...corpo });
-  const opts = { method: "POST", headers: { "content-type": "application/json", "X-NexumPay-Ts": ts, "X-NexumPay-Assinatura": await hmacHex(seg, `${ts}.${txt7}`) }, body: txt7 };
+  const ts = String(Date.now()), txt8 = JSON.stringify({ origem: "NEXUMCELL", ...corpo });
+  const opts = { method: "POST", headers: { "content-type": "application/json", "X-NexumPay-Ts": ts, "X-NexumPay-Assinatura": await hmacHex(seg, `${ts}.${txt8}`) }, body: txt8 };
   const r = lig && typeof lig.fetch === "function" ? await lig.fetch(base2 + "/integracao", opts) : await fetch(base2 + "/integracao", opts);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw erro6("Nexum Pay: " + (j.erro || "HTTP " + r.status), r.status);
@@ -1767,7 +1769,7 @@ Protocolo da venda: n\xBA ${v.numero}.`, q.nome);
   await log("Venda do comercial: transferida para instala\xE7\xE3o", b.vendaId, `entrega ${fmtD(e.data)} ${e.periodo || ""} \xB7 ${e.bairro} \xB7 ${inst?.nome || "instalador a definir"}`, q);
   return { ok: true };
 }
-var lista = (txt7, padrao) => String(txt7 || padrao).split(/[\n;,]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+var lista = (txt8, padrao) => String(txt8 || padrao).split(/[\n;,]/).map((x) => x.trim()).filter(Boolean).map((x) => {
   const [n, v] = x.split("=");
   return { nome: String(n || "").trim().slice(0, 60), preco: r22(String(v || "0").replace(",", ".")) };
 }).filter((x) => x.nome && x.preco >= 0);
@@ -2379,6 +2381,14 @@ async function decidir(p, vit, cfg) {
   return { status: "RECUSADA", resposta: "Com a renda informada n\xE3o conseguimos aprovar online agora. Se tiver uma entrada maior, passe na loja para conversar.", auto: { limite: limite2, parcelaMax } };
 }
 var erro4 = (msg, status = 400) => Object.assign(new Error(msg), { status });
+var DIAS_NOVA = 30;
+var dataBR = (ms) => new Date(ms - 3 * 36e5).toISOString().slice(0, 10).split("-").reverse().join("/");
+var resultadoDe = (st) => st === "PRE_APROVADO" ? "APROVADO" : st === "RECUSADA" ? "RECUSADO" : "EM_ANALISE";
+function avisoRecusa(criadoEm) {
+  const em = (criadoEm || Date.now()) + DIAS_NOVA * 864e5;
+  return { novaTentativaEm: em, texto: ` Voc\xEA pode tentar novamente em at\xE9 ${DIAS_NOVA} dias, a partir de ${dataBR(em)}.` };
+}
+var saida = (x) => ({ resultado: resultadoDe(x.status), titulo: x.status === "PRE_APROVADO" ? "Aprovado para compra" : x.status === "RECUSADA" ? "Recusado para compra" : "Em an\xE1lise", ...x.status === "RECUSADA" ? { novaTentativaEm: x.novaTentativaEm || avisoRecusa(x.criadoEm).novaTentativaEm, diasNovaTentativa: DIAS_NOVA } : {} });
 async function handler7(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
@@ -2397,6 +2407,11 @@ async function handler7(req, res) {
       const ini = (/* @__PURE__ */ new Date(hoje() + "T00:00:00-03:00")).getTime();
       const doDia = (await db.collection("preanalises").where("cpf", "==", cpf).get()).docs.filter((d) => (d.data().criadoEm || 0) >= ini).length;
       if (doDia >= 3) throw erro4("Voc\xEA j\xE1 enviou pr\xE9-an\xE1lises hoje. Aguarde o contato da loja.", 429);
+      const recusa = (await db.collection("preanalises").where("cpf", "==", cpf).get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.status === "RECUSADA" && (x.criadoEm || 0) > Date.now() - DIAS_NOVA * 864e5).sort((a, b2) => b2.criadoEm - a.criadoEm)[0];
+      if (recusa) {
+        const av = avisoRecusa(recusa.criadoEm);
+        return res.status(200).json({ id: recusa.id, status: "RECUSADA", ...saida(recusa), resposta: `Recusado para compra. Sua an\xE1lise de ${dataBR(recusa.criadoEm)} n\xE3o foi aprovada.${av.texto}`, lojaNome: recusa.lojaNome || "", lojaTelefone: "" });
+      }
       const vit = (await db.collection("publico").doc("vitrine").get()).data() || {};
       const loja = (vit.lojas || []).find((l) => l.id === b.lojaId) || {};
       const dados = {
@@ -2425,13 +2440,20 @@ async function handler7(req, res) {
       if (cfg.preAutomatica !== "nao") {
         try {
           const d = await decidir(dados, vit, cfg);
-          Object.assign(dados, { status: d.status, resposta: d.resposta, respondidoEm: Date.now(), respondidoPor: "An\xE1lise autom\xE1tica", auto: d.auto, limite: d.status === "PRE_APROVADO" ? d.auto?.limite || 0 : 0 });
+          let resposta = d.resposta;
+          if (d.status === "RECUSADA") {
+            const av = avisoRecusa(dados.criadoEm);
+            resposta = "Recusado para compra. " + resposta + av.texto;
+            dados.novaTentativaEm = av.novaTentativaEm;
+          }
+          if (d.status === "PRE_APROVADO") resposta = "Aprovado para compra. " + resposta;
+          Object.assign(dados, { status: d.status, resposta, respondidoEm: Date.now(), respondidoPor: "An\xE1lise autom\xE1tica", auto: d.auto, limite: d.status === "PRE_APROVADO" ? d.auto?.limite || 0 : 0 });
         } catch (e) {
           console.error("decidir", e);
         }
       }
       const ref = await db.collection("preanalises").add(dados);
-      return res.status(200).json({ id: ref.id, status: dados.status, resposta: dados.resposta || "", lojaNome: loja.nome || "", lojaTelefone: loja.telefone || "" });
+      return res.status(200).json({ id: ref.id, status: dados.status, ...saida(dados), resposta: dados.resposta || "", lojaNome: loja.nome || "", lojaTelefone: loja.telefone || "" });
     }
     if (b.acao === "ver" || b.acao === "agendar") {
       const id = String(b.id || "");
@@ -2445,7 +2467,7 @@ async function handler7(req, res) {
         x.agendamento = { data: b.data, hora: b.hora, em: Date.now() };
         await ref.set({ agendamento: x.agendamento }, { merge: true });
       }
-      return res.status(200).json({ id, nome: String(x.nome || "").split(" ")[0], aparelho: x.aparelho || "", lojaNome: x.lojaNome || "", status: x.status, resposta: x.resposta || "", criadoEm: x.criadoEm, agendamento: x.agendamento || null });
+      return res.status(200).json({ id, nome: String(x.nome || "").split(" ")[0], aparelho: x.aparelho || "", lojaNome: x.lojaNome || "", status: x.status, ...saida(x), resposta: x.resposta || "", criadoEm: x.criadoEm, agendamento: x.agendamento || null });
     }
     return res.status(400).json({ erro: "a\xE7\xE3o desconhecida" });
   } catch (e) {
@@ -3966,7 +3988,7 @@ var MOTOR_PADRAO = {
   limiteAprovMax: 4e3,
   // faixa do limite pré-aprovado quando o sistema aprova
   // ---- padrão de mercado (CrediSmart/PayJoy) ----
-  diasNovaAnalise: 60,
+  diasNovaAnalise: 30,
   // reprovado só pode pedir de novo depois de N dias (0 = sem espera)
   docMaxAnos: 10,
   // documento com mais de N anos de emissão não é aceito (0 = sem limite)
@@ -4597,7 +4619,7 @@ async function handler18(req, res) {
   if (cors(req, res)) return;
   try {
     const eu = await exigirEquipe(req, ["DONO", "SUPORTE", "FINANCEIRO", "COMERCIAL"]);
-    const b = req.body || {}, txt7 = String(b.texto || "").slice(0, 4e3);
+    const b = req.body || {}, txt8 = String(b.texto || "").slice(0, 4e3);
     const EXTRA = { transcrever, traduzir, qualidade, copiloto, alertaRisco, treinoCliente, treinoAvaliar };
     if (EXTRA[b.acao]) return res.json(await EXTRA[b.acao](b, eu));
     if (b.acao === "relatorioHoje") {
@@ -4617,17 +4639,17 @@ async function handler18(req, res) {
       }
     }
     if (b.acao === "reescrever") {
-      if (!txt7.trim()) throw Object.assign(new Error("Escreva a mensagem primeiro"), { status: 400 });
+      if (!txt8.trim()) throw Object.assign(new Error("Escreva a mensagem primeiro"), { status: 400 });
       return res.json({ texto: await groq([{ role: "system", content: REGRAS }, { role: "user", content: `${ESTILOS[b.estilo] || ESTILOS.corrigir} Devolva s\xF3 a mensagem pronta, sem aspas e sem coment\xE1rios.
 
 Mensagem:
-${txt7}` }], { temperatura: 0.3 }) });
+${txt8}` }], { temperatura: 0.3 }) });
     }
     if (b.acao === "traduzir") {
-      if (!txt7.trim()) throw Object.assign(new Error("Nada para traduzir"), { status: 400 });
+      if (!txt8.trim()) throw Object.assign(new Error("Nada para traduzir"), { status: 400 });
       return res.json({ texto: await groq([{ role: "system", content: "Voc\xEA \xE9 um tradutor. Devolva s\xF3 a tradu\xE7\xE3o, sem aspas e sem coment\xE1rios." }, { role: "user", content: `Traduza para ${IDIOMAS[b.idioma] || IDIOMAS.pt}:
 
-${txt7}` }], { temperatura: 0.1 }) });
+${txt8}` }], { temperatura: 0.1 }) });
     }
     if (b.acao === "modelo") {
       const p = String(b.pedido || "").slice(0, 600);
@@ -5242,7 +5264,7 @@ async function alertasComportamento(cfg = {}) {
 // api/cron.js
 var dias4 = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
 var brl7 = (n) => "R$ " + Number(n || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-var dataBR = (d) => String(d || "").split("-").reverse().join("/");
+var dataBR2 = (d) => String(d || "").split("-").reverse().join("/");
 var primeiroNome2 = (n) => String(n || "").trim().split(/\s+/)[0] || "";
 var urlCliente = () => process.env.PORTAL_CLIENTE_URL || (process.env.PORTAL_ORIGEM || "https://nexumrh.github.io") + "/cliente/";
 function dadosAviso(v, cfg, tipo) {
@@ -5251,8 +5273,8 @@ function dadosAviso(v, cfg, tipo) {
   const ap = { descontoPct: cfg.descontoAntecipadoPct, multaPct: cfg.multaPct, moraDiaPct: cfg.moraDiaPct };
   const valor = tipo === "atraso" ? r2(atrasadas.reduce((s, x) => s + encargos(x, ap), 0)) : p.valor ? encargos(p, ap) : 0;
   const nome = primeiroNome2(v.clienteNome), loja = cfg.empresa || "NexumCell", d = p.venc ? Math.max(0, dias4(p.venc, hoje())) : 0;
-  const texto = tipo === "atraso" ? `${loja}: ${nome}, sua parcela esta atrasada ha ${d} dia(s). Valor hoje ${brl7(valor)}. Pague pelo portal ${urlCliente()} e evite o bloqueio do aparelho.` : `${loja}: ${nome}, sua parcela de ${brl7(valor)} vence ${p.venc === hoje() ? "HOJE" : "em " + dataBR(p.venc)}. Pagando antes voce ganha desconto: ${urlCliente()}`;
-  return { tel: (v.cliente?.telefones || [])[0] || v.clienteTel1 || "", modelo: tipo, texto, params: { NOME: nome, VALOR: brl7(valor), VENCIMENTO: dataBR(p.venc), DIAS: String(d), LINK: urlCliente(), LOJA: loja } };
+  const texto = tipo === "atraso" ? `${loja}: ${nome}, sua parcela esta atrasada ha ${d} dia(s). Valor hoje ${brl7(valor)}. Pague pelo portal ${urlCliente()} e evite o bloqueio do aparelho.` : `${loja}: ${nome}, sua parcela de ${brl7(valor)} vence ${p.venc === hoje() ? "HOJE" : "em " + dataBR2(p.venc)}. Pagando antes voce ganha desconto: ${urlCliente()}`;
+  return { tel: (v.cliente?.telefones || [])[0] || v.clienteTel1 || "", modelo: tipo, texto, params: { NOME: nome, VALOR: brl7(valor), VENCIMENTO: dataBR2(p.venc), DIAS: String(d), LINK: urlCliente(), LOJA: loja } };
 }
 async function vendasAtivas() {
   return (await db.collection("vendas").where("status", "==", "ATIVA").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -5581,7 +5603,7 @@ async function resumoDoDia(cfg) {
     analise ? `Propostas esperando an\xE1lise: ${analise}` : "",
     semSinal.length ? `\u26A0\uFE0F Aparelhos sem sinal h\xE1 mais de ${semSinalDias} dias: ${semSinal.length} (${semSinal.slice(0, 5).map((a) => "n\xBA " + a.vendaNumero).join(", ")}${semSinal.length > 5 ? "\u2026" : ""})` : ""
   ].filter(Boolean);
-  const texto = linhas.join("\n"), titulo = `Resumo de ${dataBR(h)} \u2014 ${cfg.empresa || "NexumCell"}`;
+  const texto = linhas.join("\n"), titulo = `Resumo de ${dataBR2(h)} \u2014 ${cfg.empresa || "NexumCell"}`;
   const r = { texto, enviado: {} };
   await db.collection("notificacoes").doc("resumo-" + h).set({
     tipo: "RESUMO",
@@ -5664,6 +5686,26 @@ async function statsIndicacao(cfg) {
     n++;
   }
   return n;
+}
+async function recusadasRotina(dias6 = 30) {
+  const limite2 = Date.now() - dias6 * 864e5;
+  let vendas = 0, pre = 0;
+  for (const d of (await db.collection("vendas").where("status", "==", "REPROVADA").get()).docs) {
+    const v = d.data(), quando = Number(v.reprovadoEm || v.atualizadoEm || v.criadoEm) || 0;
+    if (quando && quando < limite2) {
+      await d.ref.delete();
+      vendas++;
+    }
+  }
+  for (const d of (await db.collection("preanalises").where("status", "==", "RECUSADA").get()).docs) {
+    if ((Number(d.data().criadoEm) || 0) < limite2) {
+      await d.ref.delete();
+      pre++;
+    }
+  }
+  if (vendas || pre) await db.collection("logs").add({ em: Date.now(), por: "Sistema", acao: "Limpeza autom\xE1tica de recusadas", alvo: "vendas", det: `${vendas} venda(s) recusada(s) e ${pre} pr\xE9-an\xE1lise(s) recusada(s) com mais de ${dias6} dias foram apagadas` }).catch(() => {
+  });
+  return { vendas, pre };
 }
 async function rotinas(qual) {
   const cfg = await config();
@@ -5785,6 +5827,11 @@ async function rotinas(qual) {
       r.indicacoes = await statsIndicacao(cfg);
     } catch (e) {
       console.error("indicacoes", e.message);
+    }
+    try {
+      r.recusadas = await recusadasRotina();
+    } catch (e) {
+      console.error("recusadas", e.message);
     }
     return { ...r, ...ios };
   }
@@ -6076,16 +6123,16 @@ async function zapsign(caminho, opts = {}) {
   if (!r.ok) throw new Error("ZapSign " + r.status + ": " + (j.detail || j.message || JSON.stringify(j)));
   return j;
 }
-async function sha2562(txt7) {
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt7));
+async function sha2562(txt8) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt8));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function htmlParaMarkdown(html) {
   return String(html || "").replace(/<h[1-3][^>]*>(.*?)<\/h[1-3]>/gis, "\n## $1\n").replace(/<h4[^>]*>(.*?)<\/h4>/gis, "\n### $1\n").replace(/<(b|strong)>(.*?)<\/\1>/gis, "**$2**").replace(/<li[^>]*>/gi, "\n- ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 var ipDo = (req) => String(req.headers["cf-connecting-ip"] || req.headers["x-real-ip"] || String(req.headers["x-forwarded-for"] || "").split(",")[0] || "").trim();
-var b64 = (txt7) => {
-  const u = new TextEncoder().encode(String(txt7));
+var b64 = (txt8) => {
+  const u = new TextEncoder().encode(String(txt8));
   let s = "";
   for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
   return btoa(s);
@@ -6737,7 +6784,7 @@ function historicoBot(v, h) {
   const maior = atr.length ? Math.round((Date.parse(h + "T12:00:00Z") - Date.parse(atr[0].venc + "T12:00:00Z")) / 864e5) : 0;
   return { pagas: pagas.length, emDia, pctEmDia: pagas.length ? emDia / pagas.length : null, atr, maior };
 }
-async function registrarBot(ap, v, txt7, em) {
+async function registrarBot(ap, v, txt8, em) {
   try {
     const cref = db.collection("cobrancas").doc(ap.vendaId), c = (await cref.get()).data() || {};
     await cref.set({
@@ -6746,9 +6793,9 @@ async function registrarBot(ap, v, txt7, em) {
       clienteNome: v.clienteNome,
       lojaId: v.lojaId,
       atualizadoEm: em,
-      contatos: [...c.contatos || [], { em, canal: "Assistente do app", resultado: "Pedido do cliente", obs: txt7, por: "Cliente" }]
+      contatos: [...c.contatos || [], { em, canal: "Assistente do app", resultado: "Pedido do cliente", obs: txt8, por: "Cliente" }]
     }, { merge: true });
-    await db.collection("logs").add({ em, acao: "Assistente do app", alvo: ap.vendaId, det: txt7, por: "Cliente" });
+    await db.collection("logs").add({ em, acao: "Assistente do app", alvo: ap.vendaId, det: txt8, por: "Cliente" });
   } catch (e) {
     console.warn("registrarBot", e.message);
   }
@@ -6991,13 +7038,13 @@ async function conferirLink(tok2) {
   const mac = await hmac(LINK(), "LINK|" + exp);
   return b64url2(mac) === b;
 }
-function pagina(cod, erro22) {
+function pagina(cod, erro23) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NexumCell \u2014 Remover a trava</title>
 <style>body{margin:0;font-family:system-ui,Arial,sans-serif;background:#0B1E35;color:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}
 .card{background:#071424;border:1px solid #1b3350;border-radius:14px;padding:24px;max-width:460px;width:100%}
 h1{font-size:18px;margin:0 0 6px}.cod{font-size:42px;letter-spacing:6px;font-weight:800;color:#C9A84C;text-align:center;margin:18px 0}
 ol{line-height:1.7;font-size:15px;padding-left:18px;margin:8px 0}.muted{color:#9FB0C3;font-size:13px}.err{color:#E07A5F}</style></head>
-<body><div class="card">${erro22 ? `<h1>Remover a trava</h1><p class="err">${erro22}</p>` : `<h1>NexumCell \u2014 Remover a trava</h1>
+<body><div class="card">${erro23 ? `<h1>Remover a trava</h1><p class="err">${erro23}</p>` : `<h1>NexumCell \u2014 Remover a trava</h1>
 <p class="muted">No aparelho, na tela do app NexumCell, toque em \u201CProblema? Inserir c\xF3digo de remo\xE7\xE3o da loja\u201D e digite o c\xF3digo:</p>
 <div class="cod">${cod}</div>
 <ol><li>Toque em <b>Remover</b> no aparelho.</li><li>A trava sai e o app se desinstala.</li><li>Depois, reinstale a trava (QR ou cabo USB) para refazer a venda.</li></ol>
@@ -7159,8 +7206,24 @@ Prazo de resposta: ${doc.prazo.split("-").reverse().join("/")}` });
       const ref = db.collection("ouvidoria").doc(txt5(b.protocolo, 20)), p = (await ref.get()).data();
       if (!p) throw erro16("Protocolo n\xE3o encontrado", 404);
       const status = ["EM_ANALISE", "RESPONDIDO", "ENCERRADO"].includes(b.status) ? b.status : "RESPONDIDO", resposta = txt5(b.resposta, 4e3);
-      await ref.set({ status, ...resposta ? { resposta, respondidoEm: Date.now(), respondidoPor: eu.nome } : {}, historico: [...p.historico || [], { em: Date.now(), por: eu.nome, obs: status + (resposta ? ": " + resposta.slice(0, 200) : "") }] }, { merge: true });
-      return res.json({ ok: true });
+      let porEmail = false;
+      if (resposta && b.email !== false && /@/.test(p.email || "") && brevoLigado()) {
+        try {
+          await enviarEmail({ para: p.email, assunto: `Ouvidoria NexumCell \xB7 protocolo ${p.protocolo}`, titulo: "Resposta da Ouvidoria", texto: `Ol\xE1, ${String(p.nome || "").split(" ")[0]}!
+
+${resposta}
+
+Protocolo: ${p.protocolo}
+Situa\xE7\xE3o: ${status === "ENCERRADO" ? "encerrado" : status === "EM_ANALISE" ? "em an\xE1lise" : "respondido"}
+
+Ouvidoria NexumCell`, responderPara: process.env.EMAIL_OUVIDORIA || void 0 });
+          porEmail = true;
+        } catch (e) {
+          console.error("ouvidoria e-mail", e.message);
+        }
+      }
+      await ref.set({ status, ...resposta ? { resposta, respondidoEm: Date.now(), respondidoPor: eu.nome, respostaPorEmail: porEmail } : {}, historico: [...p.historico || [], { em: Date.now(), por: eu.nome, obs: status + (resposta ? ": " + resposta.slice(0, 200) : "") + (porEmail ? " (enviado por e-mail)" : "") }] }, { merge: true });
+      return res.json({ ok: true, porEmail });
     }
     throw erro16("a\xE7\xE3o inv\xE1lida");
   } catch (e) {
@@ -7168,10 +7231,99 @@ Prazo de resposta: ${doc.prazo.split("-").reverse().join("/")}` });
   }
 }
 
+// api/email-atendimento.js
+init_base();
+init_brevo();
+var txt6 = (s, n) => String(s ?? "").replace(/\r/g, "").trim().slice(0, n);
+var erro17 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var baseAssunto = (a) => String(a || "").replace(/^\s*((re|res|fw|fwd|enc|rv)\s*:\s*)+/i, "").trim().toLowerCase().slice(0, 160);
+var MAX_MSGS = 120;
+function enderecos(x) {
+  return (Array.isArray(x) ? x : x ? [x] : []).map((e) => typeof e === "string" ? { Address: e } : e || {}).map((e) => ({ email: String(e.Address || e.address || e.email || "").trim().toLowerCase(), nome: txt6(e.Name || e.name, 100) })).filter((e) => /@/.test(e.email));
+}
+async function receber(it) {
+  const de = enderecos(it.From || it.from)[0];
+  if (!de) return null;
+  const para = enderecos(it.To || it.to).map((e) => e.email);
+  const assunto = txt6(it.Subject || it.subject || "(sem assunto)", 200);
+  const corpo = txt6(it.ExtractedMarkdownMessage || it.RawTextBody || it.text || String(it.RawHtmlBody || "").replace(/<[^>]+>/g, " "), 8e3);
+  const ouv = process.env.EMAIL_OUVIDORIA ? para.includes(String(process.env.EMAIL_OUVIDORIA).toLowerCase()) : para.some((e) => /ouvidoria/.test(e)) || /ouvidoria/i.test(assunto);
+  const agora = Date.now(), msg = { de: "cliente", t: corpo || "(e-mail sem texto)", em: agora, anexos: (it.Attachments || []).map((a) => txt6(a.Name || a.name, 120)).filter(Boolean).slice(0, 10), messageId: txt6(it.MessageId, 200) };
+  const abertos = (await db.collection("emails").where("de", "==", de.email).get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => c.assuntoBase === baseAssunto(assunto) && c.status !== "ENCERRADO").sort((a, b) => b.atualizadoEm - a.atualizadoEm);
+  if (abertos[0]) {
+    const c = abertos[0];
+    await db.collection("emails").doc(c.id).set({ msgs: [...c.msgs || [], msg].slice(-MAX_MSGS), status: "ABERTO", naoLido: true, atualizadoEm: agora }, { merge: true });
+    return c.id;
+  }
+  const protocolo = (ouv ? "OUV" : "SAC") + new Date(agora - 3 * 36e5).toISOString().slice(2, 10).replace(/-/g, "") + String(Math.floor(Math.random() * 1e5)).padStart(5, "0");
+  await db.collection("emails").doc(protocolo).set({
+    protocolo,
+    canal: "email",
+    tipo: ouv ? "OUVIDORIA" : "SAC",
+    de: de.email,
+    nome: de.nome || de.email.split("@")[0],
+    para,
+    assunto,
+    assuntoBase: baseAssunto(assunto),
+    status: "ABERTO",
+    naoLido: true,
+    criadoEm: agora,
+    atualizadoEm: agora,
+    msgs: [msg]
+  });
+  return protocolo;
+}
+async function handler32(req, res) {
+  if (cors(req, res)) return;
+  if (req.method !== "POST") return res.status(405).end();
+  try {
+    const b = req.body || {};
+    if (b.acao === "responder") {
+      const eu = await exigirEquipe(req, ["DONO", "SUPORTE", "FINANCEIRO"]);
+      if (!brevoLigado()) throw erro17("O envio de e-mail (Brevo) n\xE3o est\xE1 ligado no servidor.", 503);
+      const ref = db.collection("emails").doc(txt6(b.id, 40)), c = (await ref.get()).data();
+      if (!c) throw erro17("Conversa n\xE3o encontrada.", 404);
+      const texto = txt6(b.texto, 6e3);
+      if (texto.length < 2) throw erro17("Escreva a resposta.");
+      const status = ["ABERTO", "RESPONDIDO", "ENCERRADO"].includes(b.status) ? b.status : "RESPONDIDO";
+      const setor = c.tipo === "OUVIDORIA" ? "Ouvidoria NexumCell" : "Atendimento NexumCell (SAC)";
+      await enviarEmail({
+        para: c.de,
+        assunto: /^re:/i.test(c.assunto) ? c.assunto : "Re: " + c.assunto,
+        titulo: setor,
+        texto: `${texto}
+
+${setor}
+Protocolo: ${c.protocolo}`,
+        responderPara: (c.tipo === "OUVIDORIA" ? process.env.EMAIL_OUVIDORIA : process.env.EMAIL_SAC) || void 0
+      });
+      const agora = Date.now();
+      await ref.set({ msgs: [...c.msgs || [], { de: "equipe", por: eu.nome, t: texto, em: agora }].slice(-MAX_MSGS), status, naoLido: false, resp: { uid: eu.uid, nome: eu.nome }, atualizadoEm: agora, respondidoEm: agora }, { merge: true });
+      return res.json({ ok: true });
+    }
+    const tok2 = String(process.env.EMAIL_ENTRADA_TOKEN || "");
+    if (!tok2) throw erro17("Configure EMAIL_ENTRADA_TOKEN no servidor para receber os e-mails.", 503);
+    if (String(req.query?.t || "") !== tok2) throw erro17("n\xE3o autorizado", 401);
+    const itens = Array.isArray(b.items) ? b.items : [b];
+    const ids = [];
+    for (const it of itens.slice(0, 20)) {
+      const id = await receber(it).catch((e) => {
+        console.error("email-entrada", e.message);
+        return null;
+      });
+      if (id) ids.push(id);
+    }
+    return res.json({ ok: true, recebidos: ids.length });
+  } catch (e) {
+    console.error(e);
+    return res.status(e.status || 500).json({ erro: e.status ? e.message : "N\xE3o foi poss\xEDvel concluir agora." });
+  }
+}
+
 // api/avisar-dono.js
 init_base();
 init_brevo();
-async function handler32(req, res) {
+async function handler33(req, res) {
   if (cors(req, res)) return;
   try {
     const eu = await exigirEquipe(req, ["SUPORTE", "FINANCEIRO", "COMERCIAL"]);
@@ -7200,7 +7352,7 @@ var soD5 = (s) => String(s || "").replace(/\D/g, "");
 var limpa = (s, n = 60) => String(s || "").replace(/[^\w\s.\-À-ÿ·]/g, "").trim().slice(0, n);
 var idSeguro = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
 var n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-var erro17 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var erro18 = (m, s = 400) => Object.assign(new Error(m), { status: s });
 var escopoDatacon = (empresaCodigo, lojaCodigo) => `dc${idSeguro(empresaCodigo)}_${idSeguro(lojaCodigo)}`;
 async function hmacHex2(segredo, texto) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -7208,25 +7360,25 @@ async function hmacHex2(segredo, texto) {
 }
 async function conferirAssinatura(req) {
   const segredo = process.env.DATACON_SEGREDO || "";
-  if (segredo.length < 32) throw erro17("Integra\xE7\xE3o DATACON n\xE3o configurada neste servidor (vari\xE1vel DATACON_SEGREDO).", 503);
+  if (segredo.length < 32) throw erro18("Integra\xE7\xE3o DATACON n\xE3o configurada neste servidor (vari\xE1vel DATACON_SEGREDO).", 503);
   const ts = String(req.headers["x-datacon-ts"] || ""), ass = String(req.headers["x-datacon-assinatura"] || "");
-  if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 5 * 6e4) throw erro17("Assinatura vencida.", 401);
+  if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 5 * 6e4) throw erro18("Assinatura vencida.", 401);
   const esperado = await hmacHex2(segredo, `${ts}.${req.rawBody ?? JSON.stringify(req.body || {})}`);
   let dif = ass.length ^ esperado.length;
   for (let i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ ass.charCodeAt(i % (ass.length || 1));
-  if (dif) throw erro17("Assinatura inv\xE1lida.", 401);
+  if (dif) throw erro18("Assinatura inv\xE1lida.", 401);
 }
-async function handler33(req, res) {
+async function handler34(req, res) {
   res.setHeader("access-control-allow-origin", "*");
   if (req.method === "OPTIONS") return res.status(204).end();
   try {
-    if (req.method !== "POST") throw erro17("Use POST.", 405);
+    if (req.method !== "POST") throw erro18("Use POST.", 405);
     await conferirAssinatura(req);
     const b = req.body || {};
     if (b.acao === "ping") return res.json({ ok: true, servidor: "NexumCell \xB7 Minhas Metas" });
     const mes = String(b.mes || ""), cod = idSeguro(b.empresaCodigo), empresaNome = limpa(b.empresaNome, 80) || "Empresa DATACON";
-    if (!/^\d{4}-\d{2}$/.test(mes)) throw erro17("M\xEAs inv\xE1lido.");
-    if (!cod) throw erro17("C\xF3digo da empresa n\xE3o informado.");
+    if (!/^\d{4}-\d{2}$/.test(mes)) throw erro18("M\xEAs inv\xE1lido.");
+    if (!cod) throw erro18("C\xF3digo da empresa n\xE3o informado.");
     const lojas = (Array.isArray(b.lojas) ? b.lojas : []).slice(0, 200).map((l) => ({ id: String(l.id || ""), codigo: idSeguro(l.codigo || l.id), nome: limpa(l.nome, 60) || "Loja" })).filter((l) => l.id && l.codigo);
     if (!lojas.length) return res.json({ ok: true, gravados: 0, escopos: 0 });
     const porId = Object.fromEntries(lojas.map((l) => [l.id, l]));
@@ -7281,24 +7433,24 @@ init_nexum_pay();
 
 // api/datacon-suporte.js
 init_base();
-var erro18 = (m, s = 400) => Object.assign(new Error(m), { status: s });
-var txt6 = (s, n) => String(s ?? "").trim().slice(0, n);
+var erro19 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var txt7 = (s, n) => String(s ?? "").trim().slice(0, n);
 var idDc = (id) => {
   const s = String(id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
-  if (!s) throw erro18("Chamado sem id.");
+  if (!s) throw erro19("Chamado sem id.");
   return "dc_" + s;
 };
 var PAPEL = { ADMIN: "Administrador", GERENTE: "Gerente", VENDEDOR: "Vendedor", CAIXA: "Caixa", SUPORTE: "Suporte interno" };
 var daDatacon = (m, nome) => ({
   de: m.de === "user" ? "user" : m.de === "bot" ? "bot" : "atendente",
-  t: txt6(m.t, 4e3),
+  t: txt7(m.t, 4e3),
   em: Number(m.em) || Date.now(),
-  por: m.de === "user" ? m.por || nome : m.de === "bot" ? "Assistente DATACON" : `${txt6(m.por, 60) || "Equipe"} (DATACON)`,
+  por: m.de === "user" ? m.por || nome : m.de === "bot" ? "Assistente DATACON" : `${txt7(m.por, 60) || "Equipe"} (DATACON)`,
   dc: true
 });
 async function abrir(b) {
   const c = b.chamado || {}, ref = db.collection("atendimentos").doc(idDc(c.id)), agora = Date.now();
-  const nome = txt6(c.nome, 80) || "Usu\xE1rio DATACON";
+  const nome = txt7(c.nome, 80) || "Usu\xE1rio DATACON";
   const vindas = (Array.isArray(b.msgs) ? b.msgs : []).filter((m) => m && m.de !== "interno" && m.t).slice(-200).map((m) => daDatacon(m, nome));
   const dados = {
     origem: "DATACON",
@@ -7306,11 +7458,11 @@ async function abrir(b) {
     nome,
     abertoPorNome: nome,
     abertoPor: "datacon:" + String(c.id),
-    perfil: `DATACON \xB7 ${PAPEL[c.papel] || txt6(c.papel, 30) || "Usu\xE1rio"}`,
-    lojaNome: [txt6(c.empresa, 60), txt6(c.loja, 60)].filter(Boolean).join(" \xB7 "),
-    categoria: txt6(c.categoria, 60) || "Suporte DATACON",
-    assunto: txt6(c.assunto, 200),
-    protocolo: txt6(c.protocolo, 30),
+    perfil: `DATACON \xB7 ${PAPEL[c.papel] || txt7(c.papel, 30) || "Usu\xE1rio"}`,
+    lojaNome: [txt7(c.empresa, 60), txt7(c.loja, 60)].filter(Boolean).join(" \xB7 "),
+    categoria: txt7(c.categoria, 60) || "Suporte DATACON",
+    assunto: txt7(c.assunto, 200),
+    protocolo: txt7(c.protocolo, 30),
     status: "HUMANO",
     naoLidoSuporte: true,
     naoLidoUser: false,
@@ -7333,7 +7485,7 @@ async function acrescentar(b, msg, extra = {}) {
   const ref = db.collection("atendimentos").doc(idDc(b.id));
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
-    if (!s.exists) throw erro18("Chamado n\xE3o est\xE1 no CRM.", 404);
+    if (!s.exists) throw erro19("Chamado n\xE3o est\xE1 no CRM.", 404);
     const a = s.data();
     tx.set(ref, { ...msg ? { msgs: [...a.msgs || [], msg].slice(-300) } : {}, atualizadoEm: Date.now(), ...extra(a) }, { merge: true });
   });
@@ -7341,12 +7493,12 @@ async function acrescentar(b, msg, extra = {}) {
 }
 async function avaliar(b) {
   const id = idDc(b.id), ref = db.collection("atendimentos").doc(id), s = await ref.get();
-  if (!s.exists) throw erro18("Chamado n\xE3o est\xE1 no CRM.", 404);
+  if (!s.exists) throw erro19("Chamado n\xE3o est\xE1 no CRM.", 404);
   const a = s.data(), nota2 = Math.round(+b.nota);
-  if (!(nota2 >= 1 && nota2 <= 5)) throw erro18("Nota inv\xE1lida.");
+  if (!(nota2 >= 1 && nota2 <= 5)) throw erro19("Nota inv\xE1lida.");
   const atr = (await db.collection("crmAtrib").doc("portal_" + id).get()).data() || {};
   const nomeAt = atr.nome || [...a.msgs || []].reverse().find((m) => m.de === "atendente" && !m.auto && !m.dc && m.por)?.por || a.concluidoPor || "";
-  const pesquisa = { nota: nota2, resolvido: b.resolvido === null || b.resolvido === void 0 ? null : !!b.resolvido, comentario: txt6(b.comentario, 500), em: Date.now(), atendente: nomeAt, atendenteUid: atr.uid || "" };
+  const pesquisa = { nota: nota2, resolvido: b.resolvido === null || b.resolvido === void 0 ? null : !!b.resolvido, comentario: txt7(b.comentario, 500), em: Date.now(), atendente: nomeAt, atendenteUid: atr.uid || "" };
   await ref.set({ pesquisa, atualizadoEm: Date.now() }, { merge: true });
   await db.collection("crmAvaliacoes").doc("portal_" + id).set({ key: "portal:" + id, nota: nota2, resolvido: pesquisa.resolvido, comentario: pesquisa.comentario, uid: pesquisa.atendenteUid, nome: nomeAt, fila: atr.fila || "suporte", canal: "portal", origem: "DATACON", em: Date.now() }, { merge: true });
   return { ok: true };
@@ -7362,11 +7514,11 @@ async function novidades(b) {
     })
   };
 }
-async function handler34(req, res) {
+async function handler35(req, res) {
   res.setHeader("access-control-allow-origin", "*");
   if (req.method === "OPTIONS") return res.status(204).end();
   try {
-    if (req.method !== "POST") throw erro18("Use POST.", 405);
+    if (req.method !== "POST") throw erro19("Use POST.", 405);
     await conferirAssinatura(req);
     const b = req.body || {};
     switch (b.acao) {
@@ -7377,19 +7529,19 @@ async function handler34(req, res) {
       case "mensagem":
         return res.json(await acrescentar(
           b,
-          { de: "user", t: txt6(b.texto, 4e3), em: Number(b.em) || Date.now(), por: txt6(b.por, 80), dc: true },
+          { de: "user", t: txt7(b.texto, 4e3), em: Number(b.em) || Date.now(), por: txt7(b.por, 80), dc: true },
           (a) => ({ naoLidoSuporte: true, ...a.status === "CONCLUIDO" ? { status: "HUMANO", reabertoEm: Date.now(), encerradoAuto: false } : {} })
         ));
       case "equipe":
-        return res.json(await acrescentar(b, { de: "atendente", t: txt6(b.texto, 4e3), em: Date.now(), por: `${txt6(b.por, 60) || "Equipe"} (DATACON)`, dc: true }, () => ({})));
+        return res.json(await acrescentar(b, { de: "atendente", t: txt7(b.texto, 4e3), em: Date.now(), por: `${txt7(b.por, 60) || "Equipe"} (DATACON)`, dc: true }, () => ({})));
       case "concluir":
-        return res.json(await acrescentar(b, null, (a) => a.status === "CONCLUIDO" ? {} : { status: "CONCLUIDO", concluidoEm: Date.now(), concluidoPor: `${txt6(b.por, 60) || "DATACON"} (DATACON)` }));
+        return res.json(await acrescentar(b, null, (a) => a.status === "CONCLUIDO" ? {} : { status: "CONCLUIDO", concluidoEm: Date.now(), concluidoPor: `${txt7(b.por, 60) || "DATACON"} (DATACON)` }));
       case "avaliar":
         return res.json(await avaliar(b));
       case "novidades":
         return res.json(await novidades(b));
       default:
-        throw erro18("A\xE7\xE3o desconhecida.");
+        throw erro19("A\xE7\xE3o desconhecida.");
     }
   } catch (e) {
     return res.status(e.status || 500).json({ erro: e.message });
@@ -7402,7 +7554,7 @@ init_crm_rotinas();
 init_erros();
 var ONLINE_MS = 3 * 6e4;
 var TMA_PAD = 5;
-var erro19 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var erro20 = (m, s = 400) => Object.assign(new Error(m), { status: s });
 var DIAS2 = ["domingo", "segunda-feira", "ter\xE7a-feira", "quarta-feira", "quinta-feira", "sexta-feira", "s\xE1bado"];
 function horario(cfg, agora = Date.now()) {
   const ini = +(cfg.atendHoraIni ?? 8), fim = +(cfg.atendHoraFim ?? 20), dom = cfg.atendDomingo === "sim";
@@ -7427,9 +7579,9 @@ var esperando = (a) => a.status === "HUMANO" && !(a.msgs || []).some((m) => m.de
 async function meu(req, id) {
   const eu = await exigirEquipe(req, ["VENDEDOR", "GERENTE", "DONO"]);
   const ref = db.collection("atendimentos").doc(String(id || "")), s = await ref.get();
-  if (!s.exists) throw erro19("Atendimento n\xE3o encontrado", 404);
+  if (!s.exists) throw erro20("Atendimento n\xE3o encontrado", 404);
   const a = s.data();
-  if (a.abertoPor !== eu.uid && eu.role !== "DONO") throw erro19("Este atendimento n\xE3o \xE9 seu", 403);
+  if (a.abertoPor !== eu.uid && eu.role !== "DONO") throw erro20("Este atendimento n\xE3o \xE9 seu", 403);
   return { eu, ref, a };
 }
 async function fila(req, id) {
@@ -7453,9 +7605,9 @@ async function fila(req, id) {
 async function avaliar2(req, b) {
   const { eu, ref, a } = await meu(req, b.id);
   const nota2 = Math.round(+b.nota);
-  if (!(nota2 >= 1 && nota2 <= 5)) throw erro19("Escolha uma nota de 1 a 5");
-  if (a.status !== "CONCLUIDO") throw erro19("A avalia\xE7\xE3o abre quando o atendimento for conclu\xEDdo");
-  if (a.pesquisa) throw erro19("Este atendimento j\xE1 foi avaliado", 409);
+  if (!(nota2 >= 1 && nota2 <= 5)) throw erro20("Escolha uma nota de 1 a 5");
+  if (a.status !== "CONCLUIDO") throw erro20("A avalia\xE7\xE3o abre quando o atendimento for conclu\xEDdo");
+  if (a.pesquisa) throw erro20("Este atendimento j\xE1 foi avaliado", 409);
   const atr = (await db.collection("crmAtrib").doc("portal_" + b.id).get()).data() || {};
   let uid = atr.uid || "", nome = atr.nome || "";
   if (!uid) {
@@ -7489,7 +7641,7 @@ async function avaliar2(req, b) {
 async function limite(uid) {
   const h = (/* @__PURE__ */ new Date()).toISOString().slice(0, 13), ref = db.collection("atendIaUso").doc(uid), d = (await ref.get()).data() || {};
   const n = d.h === h ? (+d.n || 0) + 1 : 1;
-  if (n > 40) throw erro19("Muitas perguntas seguidas. Espere alguns minutos ou chame um atendente.", 429);
+  if (n > 40) throw erro20("Muitas perguntas seguidas. Espere alguns minutos ou chame um atendente.", 429);
   await ref.set({ h, n }, { merge: true });
 }
 var PROMPT = (a, eu, extra) => `Voc\xEA \xE9 a assistente virtual de suporte da NexumCell e conversa com um ${eu.role === "GERENTE" ? "gerente" : "vendedor"} de loja parceira (${a.lojaNome || "loja parceira"}), n\xE3o com o cliente final. A NexumCell vende celular parcelado com trava do aparelho, faz an\xE1lise de cr\xE9dito pr\xF3pria e oferece empr\xE9stimo.
@@ -7502,7 +7654,7 @@ ${extra.orientacoes ? "Orienta\xE7\xF5es do dono:\n" + extra.orientacoes + "\n" 
 Responda s\xF3 em JSON: {"resposta":"texto pronto para mostrar","atendente":true|false,"resumo":"uma linha descrevendo o problema para a equipe"}.`;
 async function ia(req, b) {
   const { eu, a } = await meu(req, b.id);
-  if (a.status === "CONCLUIDO") throw erro19("Atendimento conclu\xEDdo");
+  if (a.status === "CONCLUIDO") throw erro20("Atendimento conclu\xEDdo");
   await limite(eu.uid);
   const msgs = (a.msgs || []).filter((m) => (m.t || m.arquivo) && ["user", "bot", "atendente"].includes(m.de)).slice(-14);
   const ultM = [...msgs].reverse().find((m) => m.de === "user"), foto = await lerFotoTela(ultM);
@@ -7518,7 +7670,7 @@ async function ia(req, b) {
     j = JSON.parse(t);
   } catch (e) {
     if (cods.length) return { texto: cods.map(resolucaoTexto).join("\n\n"), atendente: false, codigos: cods, fonte: "catalogo" };
-    throw erro19(e.message || "A IA n\xE3o respondeu", e.status || 502);
+    throw erro20(e.message || "A IA n\xE3o respondeu", e.status || 502);
   }
   return { texto: String(j.resposta || "").trim(), atendente: !!j.atendente, resumo: String(j.resumo || "").slice(0, 200), codigos: cods, fonte: "ia", ...foto ? { foto: { tela: foto.tela, texto: String(foto.texto || "").slice(0, 300) } } : {} };
 }
@@ -7541,7 +7693,7 @@ async function lerFotoTela(m) {
     return null;
   }
 }
-async function handler35(req, res) {
+async function handler36(req, res) {
   if (cors(req, res)) return;
   try {
     const b = req.body || {};
@@ -7550,10 +7702,10 @@ async function handler35(req, res) {
     if (b.acao === "ia") return res.json(await ia(req, b));
     if (b.acao === "resolucao") {
       const c = String(b.codigo || "");
-      if (!ERROS[c]) throw erro19("C\xF3digo n\xE3o encontrado", 404);
+      if (!ERROS[c]) throw erro20("C\xF3digo n\xE3o encontrado", 404);
       return res.json({ texto: resolucaoTexto(c), ...ERROS[c] });
     }
-    throw erro19("A\xE7\xE3o inv\xE1lida");
+    throw erro20("A\xE7\xE3o inv\xE1lida");
   } catch (e) {
     return res.status(e.status || 500).json({ erro: e.message });
   }
@@ -7563,23 +7715,23 @@ async function handler35(req, res) {
 init_base();
 var dias5 = (a, b) => Math.round((/* @__PURE__ */ new Date(b + "T12:00:00Z") - /* @__PURE__ */ new Date(a + "T12:00:00Z")) / 864e5);
 var atrasoDe = (v, h = hoje()) => Math.max(0, ...(v.parcelas || []).filter((p) => !p.pago && p.venc && p.venc < h).map((p) => dias5(p.venc, h)));
-var erro20 = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var erro21 = (m, s = 400) => Object.assign(new Error(m), { status: s });
 async function pedir(b, eu) {
   const vendaId = String(b.vendaId || ""), motivo = b.motivo === "roubo" ? "roubo" : "atraso", obs = String(b.obs || "").trim().slice(0, 300);
-  if (!vendaId) throw erro20("Informe o contrato");
+  if (!vendaId) throw erro21("Informe o contrato");
   const vs = await db.collection("vendas").doc(vendaId).get();
-  if (!vs.exists) throw erro20("Contrato n\xE3o encontrado", 404);
+  if (!vs.exists) throw erro21("Contrato n\xE3o encontrado", 404);
   const v = vs.data(), tk = v.aparelhoToken;
-  if (v.status !== "ATIVA") throw erro20("S\xF3 \xE9 poss\xEDvel localizar aparelho de contrato em aberto");
-  if (!tk) throw erro20("Este contrato n\xE3o tem trava instalada");
-  if (v.aceiteLocalizacao !== true) throw erro20("Este contrato n\xE3o tem a autoriza\xE7\xE3o de localiza\xE7\xE3o assinada pelo cliente (contratos assinados antes da cl\xE1usula). N\xE3o \xE9 poss\xEDvel localizar.");
+  if (v.status !== "ATIVA") throw erro21("S\xF3 \xE9 poss\xEDvel localizar aparelho de contrato em aberto");
+  if (!tk) throw erro21("Este contrato n\xE3o tem trava instalada");
+  if (v.aceiteLocalizacao !== true) throw erro21("Este contrato n\xE3o tem a autoriza\xE7\xE3o de localiza\xE7\xE3o assinada pelo cliente (contratos assinados antes da cl\xE1usula). N\xE3o \xE9 poss\xEDvel localizar.");
   const as = await db.collection("aparelhos").doc(tk).get(), ap = as.exists ? as.data() : {};
   const cfg = await config(), min = +cfg.localizarDias || 30, at = atrasoDe(v);
-  if (motivo === "atraso" && at < min) throw erro20(`O atraso \xE9 de ${at} dia(s). S\xF3 pode localizar com ${min} dias ou mais de atraso.`);
-  if (motivo === "roubo" && !(ap.roubo && !ap.roubo.liberadoEm)) throw erro20("N\xE3o h\xE1 roubo, furto ou perda comunicado neste contrato");
-  if (obs.length < 5) throw erro20("Escreva o motivo do pedido (para o registro)");
+  if (motivo === "atraso" && at < min) throw erro21(`O atraso \xE9 de ${at} dia(s). S\xF3 pode localizar com ${min} dias ou mais de atraso.`);
+  if (motivo === "roubo" && !(ap.roubo && !ap.roubo.liberadoEm)) throw erro21("N\xE3o h\xE1 roubo, furto ou perda comunicado neste contrato");
+  if (obs.length < 5) throw erro21("Escreva o motivo do pedido (para o registro)");
   const recentes = await db.collection("localizacoes").where("vendaId", "==", vendaId).get();
-  if (recentes.docs.filter((d) => (d.data().em || 0) > Date.now() - 864e5).length >= 3) throw erro20("Limite de 3 pedidos por contrato em 24 horas");
+  if (recentes.docs.filter((d) => (d.data().em || 0) > Date.now() - 864e5).length >= 3) throw erro21("Limite de 3 pedidos por contrato em 24 horas");
   const ref = db.collection("localizacoes").doc(), em = Date.now();
   await ref.set({
     vendaId,
@@ -7603,7 +7755,7 @@ async function pedir(b, eu) {
 }
 async function resultado(b, eu) {
   const ref = db.collection("localizacoes").doc(String(b.id || "")), s = await ref.get();
-  if (!s.exists) throw erro20("Pedido n\xE3o encontrado", 404);
+  if (!s.exists) throw erro21("Pedido n\xE3o encontrado", 404);
   const p = s.data();
   if (p.status === "OK") return { status: "OK", local: p.local, recebidoEm: p.recebidoEm };
   const ap = (await db.collection("aparelhos").doc(p.token).get()).data() || {}, c = ap.checkin || {};
@@ -7622,7 +7774,7 @@ async function resultado(b, eu) {
   }
   return { status: "AGUARDANDO", ultimoContato: c.em || null };
 }
-async function handler36(req, res) {
+async function handler37(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -7642,7 +7794,7 @@ Responda em portugu\xEAs do Brasil, direto e curto (no m\xE1ximo 8 linhas ou uma
 Use SOMENTE os n\xFAmeros do JSON "dados". Valores em reais no formato R$ 1.234,56. Nunca invente n\xFAmero, loja, vendedor ou cliente.
 Se a resposta n\xE3o estiver nos dados, diga o que falta e em qual tela do sistema ver (Relat\xF3rios da carteira, Parcelas e cobran\xE7a, Fila de cobran\xE7a, Aparelhos e trava, Vendas).
 Quando fizer sentido, termine com uma sugest\xE3o pr\xE1tica de a\xE7\xE3o em uma frase. N\xE3o use emojis nem tabelas grandes.`;
-async function handler37(req, res) {
+async function handler38(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -7662,25 +7814,25 @@ async function handler37(req, res) {
 init_base();
 var EQUIPE = ["DONO", "FINANCEIRO", "SUPORTE"];
 var ANTES = ["ANALISE", "APROVADA", "AGUARDANDO_ENTRADA", "INSTALANDO"];
-var erro21 = (m, s = 400, extra = {}) => Object.assign(new Error(m), { status: s, ...extra });
+var erro22 = (m, s = 400, extra = {}) => Object.assign(new Error(m), { status: s, ...extra });
 var soD6 = (s) => String(s || "").replace(/\D/g, "");
 async function vendaDe(eu, vendaId, qualquerLoja = false) {
   const ref = db.collection("vendas").doc(String(vendaId || "")), s = await ref.get();
-  if (!s.exists) throw erro21("Venda n\xE3o encontrada", 404);
+  if (!s.exists) throw erro22("Venda n\xE3o encontrada", 404);
   const v = s.data();
   const dela = qualquerLoja || EQUIPE.includes(eu.role) || eu.role === "GERENTE" && v.lojaId === eu.lojaId || eu.role === "VENDEDOR" && v.vendedorUid === eu.uid;
-  if (!dela) throw erro21("Esta venda n\xE3o \xE9 da sua loja", 403);
+  if (!dela) throw erro22("Esta venda n\xE3o \xE9 da sua loja", 403);
   return { ref, v };
 }
 var log3 = (eu, acao, alvo, detalhe) => db.collection("logs").add({ em: Date.now(), uid: eu.uid, nome: eu.nome, role: eu.role, acao, alvo, detalhe }).catch(() => {
 });
 async function cancelar(b, eu) {
   const { ref, v } = await vendaDe(eu, b.vendaId), motivo = String(b.motivo || "").trim().slice(0, 300);
-  if (motivo.length < 3) throw erro21("Escreva o motivo do cancelamento");
-  if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw erro21(`A venda n\xBA ${v.numero} j\xE1 est\xE1 ${String(v.status).toLowerCase()}`);
+  if (motivo.length < 3) throw erro22("Escreva o motivo do cancelamento");
+  if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw erro22(`A venda n\xBA ${v.numero} j\xE1 est\xE1 ${String(v.status).toLowerCase()}`);
   const entrada = +(v.entradaPaga?.valor || 0);
   if (!EQUIPE.includes(eu.role) && (!ANTES.includes(v.status) || entrada > 0))
-    throw erro21(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
+    throw erro22(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
   const agora = Date.now(), batch = db.batch();
   batch.update(ref, { status: "CANCELADA", canceladoEm: agora, canceladoPor: eu.nome + (b.atendimentoId ? " (chat)" : ""), motivoCancelamento: motivo });
   if (v.aparelhoToken) batch.set(db.collection("aparelhos").doc(v.aparelhoToken), { status: "CANCELADO" }, { merge: true });
@@ -7715,19 +7867,19 @@ async function cancelar(b, eu) {
   return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada };
 }
 async function cadastro(b, eu) {
-  if (!EQUIPE.includes(eu.role)) throw erro21("S\xF3 o suporte, o financeiro ou o dono alteram o cadastro", 403);
+  if (!EQUIPE.includes(eu.role)) throw erro22("S\xF3 o suporte, o financeiro ou o dono alteram o cadastro", 403);
   const cpf = soD6(b.cpf);
-  if (cpf.length !== 11) throw erro21("CPF inv\xE1lido");
+  if (cpf.length !== 11) throw erro22("CPF inv\xE1lido");
   const c = b.campos || {}, tel = soD6(c.telefone), tel2 = soD6(c.telefone2);
-  if (tel && (tel.length < 10 || tel.length > 11)) throw erro21("Telefone inv\xE1lido: use DDD + n\xFAmero");
-  if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) throw erro21("E-mail inv\xE1lido");
+  if (tel && (tel.length < 10 || tel.length > 11)) throw erro22("Telefone inv\xE1lido: use DDD + n\xFAmero");
+  if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) throw erro22("E-mail inv\xE1lido");
   const end = {};
   ["cep", "endereco", "bairro", "cidade", "uf"].forEach((k) => {
     if (c[k] !== void 0 && String(c[k]).trim()) end[k] = k === "cep" ? soD6(c[k]) : k === "uf" ? String(c[k]).trim().toUpperCase().slice(0, 2) : String(c[k]).trim().slice(0, 160);
   });
   const telefones = [tel, tel2].filter(Boolean);
   const cli = { ...end, ...telefones.length ? { telefones } : {}, ...c.email ? { email: String(c.email).trim().toLowerCase() } : {}, atualizadoEm: Date.now(), atualizadoPor: eu.nome };
-  if (Object.keys(cli).length <= 2) throw erro21("Nada para alterar");
+  if (Object.keys(cli).length <= 2) throw erro22("Nada para alterar");
   const antes = (await db.collection("clientes").doc(cpf).get()).data() || {};
   await db.collection("clientes").doc(cpf).set(cli, { merge: true });
   const vs = await db.collection("vendas").where("clienteCpf", "==", cpf).get(), batch = db.batch();
@@ -7748,16 +7900,16 @@ async function cadastro(b, eu) {
 }
 async function liberar20(b, eu) {
   const { v } = await vendaDe(eu, b.vendaId, true);
-  if (!v.aparelhoToken) throw erro21("Este contrato n\xE3o tem trava instalada");
+  if (!v.aparelhoToken) throw erro22("Este contrato n\xE3o tem trava instalada");
   const ref = db.collection("aparelhos").doc(v.aparelhoToken), ap = (await ref.get()).data() || {}, agora = Date.now();
-  if (ap.status === "QUITADO" || ap.quitado) throw erro21("Contrato quitado: o aparelho j\xE1 est\xE1 livre");
-  if (ap.roubo && !ap.roubo.liberadoEm) throw erro21("Aparelho com roubo ou perda comunicado: s\xF3 o suporte libera", 409, { suporte: true });
-  if (ap.modo === "TRAVAR") throw erro21("Bloqueado manualmente pela equipe: s\xF3 o suporte libera", 409, { suporte: true });
+  if (ap.status === "QUITADO" || ap.quitado) throw erro22("Contrato quitado: o aparelho j\xE1 est\xE1 livre");
+  if (ap.roubo && !ap.roubo.liberadoEm) throw erro22("Aparelho com roubo ou perda comunicado: s\xF3 o suporte libera", 409, { suporte: true });
+  if (ap.modo === "TRAVAR") throw erro22("Bloqueado manualmente pela equipe: s\xF3 o suporte libera", 409, { suporte: true });
   const hj = new Date(agora - 3 * 36e5).toISOString().slice(0, 10), abertas = (ap.parcelas || v.parcelas || []).filter((p) => !p.pago).sort((x, y) => String(x.venc).localeCompare(String(y.venc)));
   const parc = abertas[0];
-  if (!parc) throw erro21("N\xE3o h\xE1 parcela em aberto: o aparelho n\xE3o deveria estar travado. Fale com o suporte.", 409, { suporte: true });
+  if (!parc) throw erro22("N\xE3o h\xE1 parcela em aberto: o aparelho n\xE3o deveria estar travado. Fale com o suporte.", 409, { suporte: true });
   const usos = { ...ap.lib20Parcelas || {} }, ja = +usos[parc.n] || 0;
-  if (ja >= 2) throw erro21(`A parcela ${parc.n} j\xE1 teve as 2 libera\xE7\xF5es de 20 minutos. Uma nova libera\xE7\xE3o \xE9 com o suporte.`, 409, { suporte: true });
+  if (ja >= 2) throw erro22(`A parcela ${parc.n} j\xE1 teve as 2 libera\xE7\xF5es de 20 minutos. Uma nova libera\xE7\xE3o \xE9 com o suporte.`, 409, { suporte: true });
   usos[parc.n] = ja + 1;
   const ate = Math.max(+ap.liberadoAte || 0, agora + 20 * 6e4);
   await ref.set({ liberadoAte: ate, lib20Em: agora, lib20Parcelas: usos, modoPor: eu.nome + " (chat, 20 min para pagar)", modoMotivo: `Libera\xE7\xE3o de 20 minutos para pagar a parcela ${parc.n} (${usos[parc.n]}\xAA de 2)` }, { merge: true });
@@ -7766,7 +7918,7 @@ async function liberar20(b, eu) {
 }
 async function estoque(b, eu) {
   const termos = String(b.q || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).filter((x) => x.length >= 2).slice(0, 4);
-  if (!termos.length) throw erro21("Diga o modelo, por exemplo: A16, Moto G15, Redmi 14C");
+  if (!termos.length) throw erro22("Diga o modelo, por exemplo: A16, Moto G15, Redmi 14C");
   const docs = (await db.collection("estoque").where("status", "==", "DISPONIVEL").get()).docs.map((d) => d.data());
   const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const achou = docs.filter((x) => {
@@ -7790,7 +7942,7 @@ async function estoque(b, eu) {
 }
 async function buscar(b, eu) {
   const q = soD6(b.q);
-  if (q.length !== 11 && !(q.length >= 1 && q.length <= 9)) throw erro21("Mande o CPF (11 d\xEDgitos) ou o n\xFAmero do contrato");
+  if (q.length !== 11 && !(q.length >= 1 && q.length <= 9)) throw erro22("Mande o CPF (11 d\xEDgitos) ou o n\xFAmero do contrato");
   const snap2 = q.length === 11 ? await db.collection("vendas").where("clienteCpf", "==", q).limit(15).get() : await db.collection("vendas").where("numero", "==", +q).limit(5).get();
   const lojas = {}, nomeLoja = async (id) => {
     if (!id) return "";
@@ -7832,7 +7984,7 @@ async function buscar(b, eu) {
   if (vendas.length) await log3(eu, "Busca de cliente no chat", q.length === 11 ? q.slice(0, 3) + ".***.***-" + q.slice(9) : "n\xBA " + q, `${vendas.length} contrato(s)${vendas.some((v) => !v.propria) ? " \xB7 inclui outra loja" : ""}`);
   return { vendas };
 }
-async function handler38(req, res) {
+async function handler39(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -7856,7 +8008,7 @@ var iguais = (a, b) => {
   return d === 0;
 };
 var ativo = (a) => a && !a.quitado && !a.removerRemoto && !["CANCELADO", "QUITADO", "FINALIZADO"].includes(String(a.status || "").toUpperCase());
-async function handler39(req, res) {
+async function handler40(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).json({ erro: "Use POST." });
   const seg = String(process.env.KME_SEGREDO || "");
@@ -7934,7 +8086,7 @@ async function conferir2(id, cfg) {
   await db.collection("logs").add({ em: agora, acao: "Notebook aprovado automaticamente (dentro da loja)", alvo: d.nb || id, det: `${d.nome || ""} \xB7 ${d.apelido || ""} \xB7 ${loja.nome || ""} \xB7 ${dist} m`, por: "Sistema" });
   return { id, aprovado: true, dist, raio };
 }
-async function handler40(req, res) {
+async function handler41(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
   try {
@@ -7959,7 +8111,7 @@ async function handler40(req, res) {
 // api/conciliar.js
 init_base();
 var TIPO = (ref) => /^estorno:/.test(ref) ? "Estorno de loja" : /^lic:/.test(ref) ? "Licen\xE7as" : /^emp:/.test(ref) ? "Empr\xE9stimo" : /^cartao:/.test(ref) ? "Venda no cart\xE3o" : /^saas:/.test(ref) ? "Mensalidade" : "Parcela";
-async function handler41(req, res) {
+async function handler42(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).json({ erro: "Use POST." });
   try {
@@ -8009,7 +8161,7 @@ async function guiaFeedback(req, res) {
 }
 
 // worker/index.js
-var ROTAS = { religar: handler39, "notebook-auto": handler40, "contato-codigo": handler2, "comercial-cliente": comercialCliente, mfa: handler3, conciliar: handler41, "guia-feedback": guiaFeedback, "nexum-pay": handler11, "datacon-metas": handler33, "datacon-suporte": handler34, comercial: handler4, "assistente-dono": handler37, "venda-acoes": handler38, metas: handler19, atendimento: handler35, localizar: handler36, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler32, equipe: handler17, ia: handler8, emprestimo: handler9, "crm-ia": handler18, ouvidoria: handler31, ios: handler28, codigo, acordo, instalacao: handler15, "cliente-app": handler27, pix: handler, loja: handler5, "pix-automatico": handler6, "asaas-webhook": handler13, assistente: handler14, avisos: handler20, nf: handler21, assinatura: handler22, "zapsign-webhook": handler23, preanalise: handler7, credenciamento: handler24, push: handler25, saas: handler12, motor: handler16, repasse: handler10, remota: handler26, "remover-codigo": handler29, lead: handler30 };
+var ROTAS = { "email-atendimento": handler32, religar: handler40, "notebook-auto": handler41, "contato-codigo": handler2, "comercial-cliente": comercialCliente, mfa: handler3, conciliar: handler42, "guia-feedback": guiaFeedback, "nexum-pay": handler11, "datacon-metas": handler34, "datacon-suporte": handler35, comercial: handler4, "assistente-dono": handler38, "venda-acoes": handler39, metas: handler19, atendimento: handler36, localizar: handler37, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler33, equipe: handler17, ia: handler8, emprestimo: handler9, "crm-ia": handler18, ouvidoria: handler31, ios: handler28, codigo, acordo, instalacao: handler15, "cliente-app": handler27, pix: handler, loja: handler5, "pix-automatico": handler6, "asaas-webhook": handler13, assistente: handler14, avisos: handler20, nf: handler21, assinatura: handler22, "zapsign-webhook": handler23, preanalise: handler7, credenciamento: handler24, push: handler25, saas: handler12, motor: handler16, repasse: handler10, remota: handler26, "remover-codigo": handler29, lead: handler30 };
 function carregarEnv(env2) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};
@@ -8036,7 +8188,7 @@ async function atender(request) {
     }
   }
   const req = { method: request.method, headers, body, rawBody, query: Object.fromEntries(url.searchParams), url: url.pathname + url.search };
-  let status = 200, saida = null, feito = false;
+  let status = 200, saida2 = null, feito = false;
   const h = new Headers();
   const res = {
     setHeader: (k, v) => {
@@ -8049,24 +8201,24 @@ async function atender(request) {
     },
     json: (o) => {
       h.set("content-type", "application/json; charset=utf-8");
-      saida = JSON.stringify(o);
+      saida2 = JSON.stringify(o);
       feito = true;
       return res;
     },
     send: (t) => {
-      saida = t;
+      saida2 = t;
       feito = true;
       return res;
     },
     end: (t) => {
-      if (t !== void 0) saida = t;
+      if (t !== void 0) saida2 = t;
       feito = true;
       return res;
     }
   };
   await fn(req, res);
   if (!feito) status = status || 204;
-  return new Response(status === 204 ? null : saida, { status, headers: h });
+  return new Response(status === 204 ? null : saida2, { status, headers: h });
 }
 var index_default = {
   async fetch(request, env2) {
