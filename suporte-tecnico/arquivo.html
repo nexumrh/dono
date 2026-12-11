@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Anexo do chamado técnico · NexumCell</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="../nexumcell-config.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:'Onest',system-ui,sans-serif;background:#F3F5FA;color:#0A1733;min-height:100vh;display:flex;flex-direction:column}
+header{background:#0A1733;color:#F3D98B;padding:14px 20px;display:flex;align-items:center;gap:10px;font-weight:700}
+header svg{width:22px;height:22px;stroke:#F3D98B;fill:none;stroke-width:1.8}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:14px}
+.box{background:#fff;border:1px solid #E1E6F0;border-radius:14px;padding:16px;max-width:1100px;width:100%;text-align:center}
+img,video{max-width:100%;max-height:78vh;border-radius:10px}iframe{width:100%;height:80vh;border:0;border-radius:10px}
+.nome{font-weight:600;word-break:break-all}.mut{color:#66708A;font-size:14px}
+a.btn{display:inline-flex;align-items:center;gap:8px;background:#1A5CFF;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:600}
+a.btn svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2}
+.bar{height:6px;background:#E1E6F0;border-radius:6px;overflow:hidden;width:260px}.bar i{display:block;height:100%;background:#1A5CFF;width:0;transition:width .2s}
+</style>
+</head>
+<body>
+<header><svg viewBox="0 0 24 24"><path d="M21.4 11.1 12.2 20.3a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>Anexo do chamado técnico</header>
+<main id="m"><div class="mut" id="st">Carregando o anexo…</div><div class="bar"><i id="pg"></i></div></main>
+<script>
+(async () => {
+  const m = document.getElementById('m'), st = document.getElementById('st'), pg = document.getElementById('pg');
+  const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const falha = t => { m.innerHTML = `<div class="box"><p>${esc(t)}</p><p class="mut">Se o problema continuar, responda o chamado pelo portal.</p></div>`; };
+  try {
+    const id = new URLSearchParams(location.search).get('id') || '';
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return falha('Link de anexo inválido.');
+    const cfg = window.NEXUMCELL_FIREBASE || {};
+    if (!cfg.projectId || !cfg.apiKey) return falha('Configuração do sistema não encontrada.');
+    const base = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/suporteArquivos/${id}`;
+    const ler = async u => { const r = await fetch(u + '?key=' + encodeURIComponent(cfg.apiKey)); if (r.status === 404) throw new Error('Este anexo não existe mais.'); if (!r.ok) throw new Error('Não consegui abrir o anexo agora (' + r.status + ').'); return (await r.json()).fields || {}; };
+    const d = await ler(base), partes = Number(d.partes?.integerValue || 0), nome = d.nome?.stringValue || 'anexo', tipo = d.tipo?.stringValue || 'application/octet-stream';
+    document.title = nome + ' · NexumCell';
+    let data = d.data?.stringValue || '';
+    for (let i = 0; i < partes; i++) { st.textContent = `Carregando o anexo… parte ${i + 1} de ${partes}`; pg.style.width = Math.round((i + 1) / partes * 100) + '%'; data += (await ler(`${base}/partes/${i}`)).data?.stringValue || ''; }
+    if (!/^data:/.test(data)) return falha('O anexo está incompleto.');
+    const blob = await (await fetch(data)).blob(), url = URL.createObjectURL(blob);
+    let vis = '';
+    if (/^image\//.test(tipo)) vis = `<img src="${url}" alt="${esc(nome)}">`;
+    else if (/^video\//.test(tipo)) vis = `<video src="${url}" controls playsinline></video>`;
+    else if (tipo === 'application/pdf') vis = `<iframe src="${url}" title="${esc(nome)}"></iframe>`;
+    else vis = '<p class="mut">Este tipo de arquivo não abre no navegador. Baixe para ver.</p>';
+    m.innerHTML = `<div class="box">${vis}<p class="nome">${esc(nome)}</p><p class="mut">${(blob.size / 1048576).toFixed(2)} MB${d.em?.integerValue ? ' · enviado em ' + new Date(Number(d.em.integerValue)).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''}</p><a class="btn" href="${url}" download="${esc(nome)}"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>Baixar</a></div>`;
+  } catch (e) { falha(e.message || 'Não consegui abrir o anexo.'); }
+})();
+</script>
+</body>
+</html>
