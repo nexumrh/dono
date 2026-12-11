@@ -14421,6 +14421,280 @@ Object.assign(ACT,{
 
 { const _rd5=render; render=async function(...a){ const r=await _rd5.apply(this,a); try{ r5MigrarMatriculas(); }catch(e){} return r; }; }
 
+/* ======================= SUPORTE TÉCNICO AVANÇADO (dez/2026) =======================
+   O SOLUTION abre o chamado técnico (categoria, matrícula, venda, CPF do cliente, descrição, prints, vídeos e PDF) e o
+   servidor gera o protocolo, o prazo (SLA, até 72 h), a prioridade, o nível (N1, N2, N3) e o técnico responsável.
+   O técnico responde pela Central de Suporte Técnico; a resposta chega por e-mail e no sininho do portal de quem pediu,
+   com as imagens e os vídeos da solução. Vendedores e gerentes não abrem chamado: leem a resposta e avaliam o atendimento.
+   Avisos da equipe técnica aparecem no topo e no sininho de todos os portais. O dono pode mandar todos os portais
+   limparem o cache e recarregarem (reset geral). */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.stx-f{display:grid;gap:8px;margin-top:10px;background:#fff;border:1px solid var(--line,#E4E8F0);border-radius:12px;padding:12px}
+.stx-f .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stx-f .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}@media(max-width:700px){.stx-f .g2,.stx-f .g3{grid-template-columns:1fr}}
+.stx-f label{display:grid;gap:4px;font-size:13px}.stx-f textarea{min-height:90px}
+.stx-anx{display:flex;gap:6px;flex-wrap:wrap}.stx-chip{display:inline-flex;gap:6px;align-items:center;background:#F1F5F9;border-radius:999px;padding:4px 10px;font-size:12.5px}
+.stx-chip button{border:0;background:none;cursor:pointer;color:#64748B;font-size:15px;line-height:1}
+.stx-it{background:#fff;border:1px solid var(--line,#E4E8F0);border-radius:14px;padding:14px 16px}
+.stx-it.novo{border-color:#1D4ED8;box-shadow:0 0 0 2px rgba(29,78,216,.08)}
+.stx-it .topo{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.stx-it .prot{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:15px;color:#0A1733}
+.stx-it .meta{font-size:12.5px;color:var(--mut,#64748B);margin-top:4px}.stx-it .txt{white-space:pre-wrap;font-size:14px;margin-top:8px}
+.stx-sla{height:6px;border-radius:6px;background:#E8ECF4;overflow:hidden;margin-top:8px}.stx-sla i{display:block;height:100%}
+.stx-ml{display:grid;gap:8px;margin-top:10px}
+.stx-m{border-radius:12px;padding:10px 12px;font-size:14px;white-space:pre-wrap}.stx-m small{display:block;font-size:11.5px;color:var(--mut,#64748B);margin-bottom:4px}
+.stx-m.tec{background:#EAF0FF;border-left:4px solid #1D5BFF}.stx-m.sol{background:#F1F5F9}.stx-m.sis{background:#FFF8E6}.stx-m.res{background:#F3FBF7;border-left:4px solid #0E9F6E}
+.stx-th{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.stx-th a{display:block;width:120px;height:90px;border-radius:10px;overflow:hidden;background:#E8ECF4;position:relative;text-decoration:none}
+.stx-th a img,.stx-th a video{width:100%;height:100%;object-fit:cover}.stx-th a span{position:absolute;inset:auto 0 0 0;background:rgba(10,23,51,.72);color:#fff;font-size:11px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stx-av{display:grid;gap:8px;margin-top:12px;border-top:1px dashed var(--line,#E4E8F0);padding-top:12px}
+.stx-notas{display:flex;gap:6px}.stx-notas button{width:42px;height:42px;border-radius:10px;border:1px solid var(--line,#E4E8F0);background:#fff;font-weight:700;cursor:pointer}.stx-notas button.on{background:#1D5BFF;color:#fff;border-color:#1D5BFF}
+#stxAvisos{display:grid;gap:8px;margin-bottom:12px}
+.stx-aviso{display:flex;gap:10px;align-items:flex-start;border-radius:12px;padding:10px 14px;font-size:14px;border:1px solid}
+.stx-aviso svg{width:20px;height:20px;flex:0 0 auto;margin-top:1px}.stx-aviso .x{margin-left:auto;border:0;background:none;cursor:pointer;color:inherit;opacity:.7;font-size:18px;line-height:1}
+.stx-aviso.info{background:#EEF4FF;border-color:#BFD2FF;color:#163A8A}.stx-aviso.aviso{background:#FFF7E6;border-color:#F3D08A;color:#7A4B00}
+.stx-aviso.critico{background:#FFF0EE;border-color:#F2B4AA;color:#8A1F12}.stx-aviso.resolvido{background:#EEFAF4;border-color:#9AD8BC;color:#0B5D3B}
+.stx-central{display:flex;gap:14px;align-items:center;background:#0A1733;color:#fff;border-radius:14px;padding:16px 18px;margin-bottom:14px;flex-wrap:wrap}
+.stx-central b{color:#F3D98B}.stx-central .sp{flex:1}
+</style>`);
+
+const STX_ST={ABERTO:['Aberto','amber'],EM_ATENDIMENTO:['Em atendimento','blue'],EM_ANALISE:['Em atendimento','blue'],AGUARDANDO_SOLICITANTE:['Aguardando informação','amber'],PAUSADO:['Aguardando','gray'],REABERTO:['Reaberto','amber'],RESOLVIDO:['Resolvido','green'],FECHADO:['Fechado','gray']};
+const STX_PRI={CRITICA:['Crítica','red'],ALTA:['Alta','amber'],MEDIA:['Média','blue'],BAIXA:['Baixa','gray']};
+const STX_CATS={'Acesso e login':['Senha','Matrícula','Verificação em duas etapas','Acesso bloqueado','Treinamento obrigatório'],'Vendas e contratos':['Proposta','Contrato','Assinatura','Entrada','Protocolo da venda','Reset de vendas'],'Análise de crédito':['Motor Nexum','Pré-análise','Documentos','Análise on-line'],'Trava do aparelho':['Instalação por QR','Instalação por USB','Trava não confirmou','Liberação','IMEI'],'Pagamentos e cobrança':['Pix','Boleto e carnê','Baixa de parcela','Asaas','Repasse'],'Integrações':['E-mail (Brevo)','WhatsApp','Asaas','DATACON','Inteligência artificial'],'Notebook e localização':['Cadastro do notebook','Localização da loja','Revisão mensal'],'Loja e cadastros':['Cadastro da loja','Vendedores','Licenças','Bloqueio da loja'],'Erro do sistema':['Erro com código','Tela travada ou branca','Lentidão','Dados incorretos'],'Banco de dados e servidor':['Permissão (erro 316)','Servidor fora do ar','Rotinas automáticas','API'],'Melhoria ou solicitação':['Sugestão','Novo recurso','Dúvida de uso']};
+const STX_IC={info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',aviso:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',critico:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',resolvido:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'};
+const stxCentralUrl=()=>{ try{ return new URL('../dono/suporte-tecnico/',location.href).href; }catch(e){ return 'https://nexumrh.github.io/dono/suporte-tecnico/'; } };
+const stxApi=(acao,dados={})=>apiServ('suporte-tecnico',{acao,...dados});
+const stxV2=c=>c.v2===true;
+const stxAberto=c=>stxV2(c)?c.aberto===true:!['RESOLVIDO','FECHADO'].includes(c.status);
+const stxBadgeSt=s=>{ const b=STX_ST[s]||[s,'gray']; return badge(b[0],b[1]); };
+const stxNaoLidoUsuario=c=>stxV2(c)?c.naoLidoUsuario===true:(c.status==='RESOLVIDO'&&!c.lidoUsuario);
+const stxMin=m=>{ m=Math.max(0,Math.round(m)); return m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d '+Math.floor(m%1440/60)+' h'; };
+function stxSla(c){ const s=c.sla||{}; if(!stxV2(c)||!s.resolucaoAte) return '';
+  if(!stxAberto(c)){ const ok=c.slaCumprido!==false&&!(s.violacoes||[]).length; return `<div class="meta">Prazo: ${ok?'cumprido':'resolvido fora do prazo'}</div>`; }
+  const ref=s.pausadoEm||Date.now(), rest=s.resolucaoAte-ref, pct=Math.min(100,Math.max(0,(ref-(c.criadoEm||ref))/Math.max(1,s.resolucaoAte-(c.criadoEm||0))*100));
+  const cor=rest<0?'#DC2626':pct>=80?'#D97706':'#0E9F6E';
+  return `<div class="stx-sla"><i style="width:${pct}%;background:${cor}"></i></div><div class="meta">${s.pausadoEm?'Prazo pausado (aguardando informação) · ':''}${rest<0?'Prazo vencido há '+stxMin(-rest/6e4):'Resolver até '+fmtDT(s.resolucaoAte)+' (resta '+stxMin(rest/6e4)+')'}</div>`; }
+
+/* ---------- anexos: imagens (comprimidas), vídeos, PDF e prints, gravados no banco em partes ---------- */
+const STX_PARTE=900000, STX_MAX=15*1048576;
+const stxLer=f=>new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(new Error('Não consegui ler o arquivo.')); r.readAsDataURL(f); });
+const stxId=()=>{ const a=new Uint8Array(15); crypto.getRandomValues(a); return [...a].map(x=>'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x%56]).join(''); };
+async function stxComprimir(f){ if(!/^image\/(png|jpe?g|webp|bmp)$/i.test(f.type)) return null; const url=await stxLer(f), img=new Image();
+  await new Promise((r,j)=>{ img.onload=r; img.onerror=j; img.src=url; }); const k=Math.min(1,1600/Math.max(img.width,img.height)), cv=document.createElement('canvas');
+  cv.width=Math.round(img.width*k); cv.height=Math.round(img.height*k); cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height); return cv.toDataURL('image/jpeg',.82); }
+async function stxSubir(file){
+  if(!fb) throw new Error('Anexos só com o sistema conectado.');
+  if(file.size>STX_MAX) throw new Error(`"${file.name}" passa de 15 MB. Grave um vídeo mais curto.`);
+  let data=await stxComprimir(file).catch(()=>null), tipo=file.type||'application/octet-stream'; if(data) tipo='image/jpeg'; else data=await stxLer(file);
+  const id=stxId(), uid=fb.auth.currentUser.uid, base={uid,nome:String(file.name||'arquivo').slice(0,120),tipo,tam:Math.round(data.length*.75),em:Date.now()};
+  if(data.length<=STX_PARTE){ await fb.m.setDoc(fb.m.doc(fb.db,'suporteArquivos',id),{...base,data,partes:0}); return {id,nome:base.nome,tipo,tam:base.tam,partes:0}; }
+  const n=Math.ceil(data.length/STX_PARTE); await fb.m.setDoc(fb.m.doc(fb.db,'suporteArquivos',id),{...base,data:'',partes:n});
+  for(let i=0;i<n;i++) await fb.m.setDoc(fb.m.doc(fb.db,'suporteArquivos',id,'partes',String(i)),{uid,data:data.slice(i*STX_PARTE,(i+1)*STX_PARTE)});
+  return {id,nome:base.nome,tipo,tam:base.tam,partes:n};
+}
+const _stxCache=new Map();
+async function stxUrl(a){ if(_stxCache.has(a.id)) return _stxCache.get(a.id);
+  const d=await DB.get('suporteArquivos',a.id); if(!d) throw new Error('Anexo não encontrado.'); let data=d.data||'';
+  for(let i=0;i<(d.partes||0);i++) data+=(await DB.get(`suporteArquivos/${a.id}/partes`,String(i)))?.data||'';
+  const u=URL.createObjectURL(await (await fetch(data)).blob()); _stxCache.set(a.id,u); return u; }
+const stxLinkAnexo=a=>new URL('../dono/suporte-tecnico/arquivo.html?id='+encodeURIComponent(a.id),location.href).href;
+function stxAnexos(l){ if(!l?.length) return ''; return `<div class="stx-th">${l.map(a=>`<a href="${esc(stxLinkAnexo(a))}" target="_blank" rel="noopener" data-stxa="${esc(a.id)}" data-tipo="${esc(a.tipo||'')}" title="${esc(a.nome||'anexo')}">${/^image\//.test(a.tipo||'')||/^video\//.test(a.tipo||'')?'':`<div style="display:grid;place-items:center;height:100%;color:#1D5BFF">${svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>')}</div>`}<span>${esc(a.nome||'anexo')}</span></a>`).join('')}</div>`; }
+async function stxMiniaturas(el){ for(const a of el.querySelectorAll('[data-stxa]')){ const t=a.dataset.tipo; if(!/^(image|video)\//.test(t)||a.dataset.ok) continue; a.dataset.ok='1';
+  try{ const u=await stxUrl({id:a.dataset.stxa}); a.insertAdjacentHTML('afterbegin',/^image\//.test(t)?`<img src="${u}" alt="">`:`<video src="${u}" muted playsinline preload="metadata"></video>`); }catch(e){} } }
+async function stxCapturarTela(){ if(!navigator.mediaDevices?.getDisplayMedia) throw new Error('Este navegador não captura a tela. Use a tecla Print Screen e cole aqui (Ctrl+V).');
+  const s=await navigator.mediaDevices.getDisplayMedia({video:true}); try{ const v=document.createElement('video'); v.srcObject=s; v.muted=true; await v.play(); await new Promise(r=>setTimeout(r,350));
+    const cv=document.createElement('canvas'); cv.width=v.videoWidth; cv.height=v.videoHeight; cv.getContext('2d').drawImage(v,0,0); const b=await new Promise(r=>cv.toBlob(r,'image/png'));
+    return new File([b],'print-'+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')+'.png',{type:'image/png'}); } finally{ s.getTracks().forEach(t=>t.stop()); } }
+
+/* ---------- formulário do SOLUTION: abrir o chamado técnico ---------- */
+const STX_PEND=new Map(); // anexos esperando o envio, por formulário
+function stxCats(){ const c=S._stxCfg?.categorias; return c&&Object.keys(c).length?Object.fromEntries(Object.entries(c).map(([k,v])=>[k,v.sub||[]])):STX_CATS; }
+async function stxCarregarCfg(){ if(S._stxCfgEm&&Date.now()-S._stxCfgEm<300000) return; S._stxCfgEm=Date.now(); try{ S._stxCfg=await DB.get('config','suporteTecnico'); }catch(e){ S._stxCfg=null; } }
+function stxFormHtml(pre={}){
+  const fid='f'+stxId().slice(0,8), cats=stxCats();
+  return `<details class="r5-enc" ${pre.aberto?'open':''}><summary class="btn sm ${pre.aberto?'':'gold'}">Abrir chamado técnico</summary>
+    <div class="stx-f" data-stxf="${fid}" data-at="${esc(pre.at||'')}">
+      <div class="small muted">Confirme a matrícula de quem chamou e descreva o problema com as palavras da pessoa. O servidor gera o protocolo, o prazo (até 72 h) e escolhe o técnico. A resposta vai por e-mail e para o sininho e a Caixa do suporte técnico do portal da pessoa. Ela não conversa direto com o técnico.</div>
+      <div class="g3"><label>O que precisa<select class="stx-tipo"><option value="PROBLEMA">Problema no sistema</option><option value="RESET" ${pre.tipo==='RESET'?'selected':''}>Reset de senha</option><option value="ACESSO">Acesso bloqueado ou liberação</option><option value="SOLICITACAO">Solicitação ou dúvida</option></select></label>
+        <label>Matrícula do usuário<input class="stx-mat" placeholder="M1234567" value="${esc(pre.matricula||'')}" maxlength="10" autocomplete="off"></label>
+        <label>Prioridade<select class="stx-pri"><option value="">Automática</option><option value="CRITICA">Crítica (sistema parado)</option><option value="ALTA">Alta</option><option value="MEDIA">Média</option><option value="BAIXA">Baixa</option></select></label></div>
+      <div class="g2"><label>Categoria<select class="stx-cat"><option value="">Automática (o sistema escolhe)</option>${Object.keys(cats).map(k=>`<option>${esc(k)}</option>`).join('')}</select></label>
+        <label>Subcategoria<select class="stx-sub"><option value="">—</option></select></label></div>
+      <div class="g2"><label>Protocolo da venda (se for numa venda)<input class="stx-vp" placeholder="Ex.: V261211-1234" autocomplete="off"></label>
+        <label>CPF do cliente (se envolver um cliente)<input class="stx-cpf" inputmode="numeric" placeholder="Só números" autocomplete="off"></label></div>
+      <label>O que aconteceu<textarea class="stx-desc" placeholder="O que a pessoa estava fazendo, a mensagem de erro que apareceu e desde quando acontece."></textarea></label>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn sm" style="display:inline-flex;cursor:pointer">Anexar print, vídeo ou PDF<input type="file" class="stx-file" accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt" multiple hidden></label><button class="btn sm" data-act="stxPrint">Capturar a tela</button><span class="small muted">Também dá para colar um print com Ctrl+V na descrição.</span></div>
+      <div class="stx-anx"></div>
+      <div class="row" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">${pre.at?`<button class="btn sm" data-act="r4PedirId" data-id="${esc(pre.at)}">Pedir a matrícula no chat</button>`:''}<button class="btn sm gold" data-act="stxAbrir">Gerar protocolo e encaminhar</button></div>
+      <div class="stx-out"></div></div></details>`;
+}
+function stxPendDesenhar(f){ const l=STX_PEND.get(f.dataset.stxf)||[], box=f.querySelector('.stx-anx'); if(!box) return;
+  box.innerHTML=l.map((x,i)=>`<span class="stx-chip">${esc(x.file.name)} <small class="muted">${(x.file.size/1048576).toFixed(1)} MB</small><button data-act="stxTirar" data-i="${i}" aria-label="Remover">×</button></span>`).join(''); }
+function stxPendAdd(f,files){ const l=STX_PEND.get(f.dataset.stxf)||[]; for(const file of files){ if(file.size>STX_MAX){ toast(`"${file.name}" passa de 15 MB`,'err'); continue; } l.push({file}); } STX_PEND.set(f.dataset.stxf,l); stxPendDesenhar(f); }
+document.addEventListener('change',e=>{ const f=e.target.closest?.('[data-stxf]'); if(!f) return;
+  if(e.target.classList.contains('stx-file')){ stxPendAdd(f,[...e.target.files]); e.target.value=''; }
+  if(e.target.classList.contains('stx-cat')){ const sub=stxCats()[e.target.value]||[]; f.querySelector('.stx-sub').innerHTML='<option value="">—</option>'+sub.map(s=>`<option>${esc(s)}</option>`).join(''); } });
+document.addEventListener('paste',e=>{ const f=e.target.closest?.('[data-stxf],[data-stxc]'); if(!f) return; const fs=[...(e.clipboardData?.files||[])]; if(!fs.length) return; e.preventDefault();
+  if(f.dataset.stxf) stxPendAdd(f,fs.map((x,i)=>x.name&&x.name!=='image.png'?x:new File([x],`print-colado-${Date.now()}-${i}.png`,{type:x.type})));
+  else { const k='c'+f.dataset.stxc; STX_PEND.set(k,[...(STX_PEND.get(k)||[]),...fs.map(x=>({file:x}))]); stxCompDesenhar(f); } });
+
+Object.assign(ACT,{
+  stxPrint:async(d,b)=>{ const f=b.closest('[data-stxf]'); try{ stxPendAdd(f,[await stxCapturarTela()]); toast('Print anexado','ok'); }catch(e){ if(e.name!=='NotAllowedError') toast(e.message,'err'); } },
+  stxTirar:(d,b)=>{ const f=b.closest('[data-stxf]'), l=STX_PEND.get(f.dataset.stxf)||[]; l.splice(+d.i,1); stxPendDesenhar(f); },
+  stxAbrir:async(d,b)=>{
+    const f=b.closest('[data-stxf]'), out=f.querySelector('.stx-out'), v=s=>f.querySelector(s)?.value.trim()||'';
+    const tipo=v('.stx-tipo'), mat=r5Mat(v('.stx-mat')), desc=v('.stx-desc').slice(0,4000), cpf=v('.stx-cpf').replace(/\D/g,'');
+    if(!mat) return toast('Peça e digite a matrícula do usuário','err');
+    if(tipo!=='RESET'&&desc.length<5) return toast('Descreva o problema para o técnico','err');
+    if(cpf&&cpf.length!==11) return toast('O CPF do cliente precisa ter 11 números','err');
+    if(!fb||!servLigado()){ // sem servidor: o encaminhamento simples da rodada anterior continua funcionando
+      if(tipo!=='RESET'&&tipo!=='PROBLEMA') return toast('Sem o servidor ligado, só dá para encaminhar reset de senha ou problema no sistema.','err');
+      return stxAbrirSimples(f,b,{tipo,mat,desc,vp:v('.stx-vp').toUpperCase()}); }
+    b.disabled=true; const t0=b.textContent;
+    try{
+      const pend=STX_PEND.get(f.dataset.stxf)||[], anexos=[];
+      for(let i=0;i<pend.length;i++){ b.textContent=`Enviando anexo ${i+1} de ${pend.length}…`; anexos.push(await stxSubir(pend[i].file)); }
+      b.textContent='Gerando o protocolo…';
+      const r=await stxApi('abrir',{tipo,matricula:mat,descricao:desc,categoria:v('.stx-cat'),subcategoria:v('.stx-sub'),prioridade:v('.stx-pri'),vendaProtocolo:v('.stx-vp').toUpperCase(),clienteCpf:cpf,atendimentoId:f.dataset.at||'',anexos,
+        contexto:{url:location.href.split('#')[0].slice(0,300),tela:String(S.tab||''),navegador:navigator.userAgent.slice(0,200)}});
+      STX_PEND.delete(f.dataset.stxf); stxPendDesenhar(f);
+      out.innerHTML=`<div class="r5-ok mt">Protocolo gerado: <b class="mono">${esc(r.protocolo)}</b><div class="small muted">${esc(STX_PRI[r.prioridade]?.[0]||r.prioridade||'')} · ${esc(r.categoria||'')} · nível ${esc(r.nivel||'')} · prazo de até ${r.prazoHoras} h${r.tecnico?' · técnico '+esc(r.tecnico):' · na fila da equipe técnica'}${f.dataset.at?' · enviado no chat':''}.${r.possiveisDuplicados?.length?` Atenção: há ${r.possiveisDuplicados.length} chamado(s) aberto(s) parecido(s) (${esc(r.possiveisDuplicados.join(', '))}).`:''} Informe o protocolo ao usuário.</div></div>`;
+      ['.stx-mat','.stx-vp','.stx-desc','.stx-cpf'].forEach(s=>{ const el=f.querySelector(s); if(el) el.value=''; });
+      toast('Chamado técnico aberto','ok');
+    }catch(e){
+      if(/^Erro 404$|Not Found|desconhecida/i.test(e.message)&&(tipo==='RESET'||tipo==='PROBLEMA')){ toast('O servidor ainda não tem o suporte técnico novo. Encaminhei do jeito simples.','err'); b.disabled=false; b.textContent=t0; return stxAbrirSimples(f,b,{tipo,mat,desc,vp:v('.stx-vp').toUpperCase()}); }
+      toast(e.message,'err');
+    }finally{ b.disabled=false; b.textContent=t0; }
+  },
+});
+// encaminhamento simples (sem servidor): mesmo caminho da rodada anterior, gravado direto no banco
+async function stxAbrirSimples(f,b,{tipo,mat,desc,vp}){
+  const tmp=document.createElement('div'); tmp.innerHTML=r5FormHtmlAntigo({matricula:mat,tipo,aberto:true}); const g=tmp.querySelector('.r5-form');
+  g.querySelector('.r5-tipo').value=tipo; g.querySelector('.r5-mat').value=mat; g.querySelector('.r5-vp').value=vp; g.querySelector('.r5-desc').value=desc;
+  g.querySelector('.r5-out').remove(); const out=f.querySelector('.stx-out'); out.classList.add('r5-out'); g.appendChild(out);
+  try{ await ACT.r5Encaminhar({at:f.dataset.at||''},g.querySelector('[data-act="r5Encaminhar"]')); }finally{ out.classList.remove('r5-out'); f.appendChild(out); }
+}
+const r5FormHtmlAntigo=r5FormHtml;
+r5FormHtml=function(pre={}){ return stxFormHtml(pre); };
+
+/* ---------- conversa do chamado (SOLUTION, vendedor e gerente veem só as mensagens públicas) ---------- */
+async function stxMensagens(c){ if(!stxV2(c)||!fb) return []; try{ return (await DB.list(`suporteTecnico/${c.id}/mensagens`)).filter(m=>m.publica!==false).sort((a,b)=>(a.em||0)-(b.em||0)); }catch(e){ return []; } }
+function stxMsgHtml(m,c,paraUsuario){
+  const quem=m.de==='TECNICO'?(paraUsuario?'Suporte técnico NexumCell':'Técnico · '+(m.porNome||'')):m.de==='SOLUTION'?(paraUsuario?'SOLUTION':'SOLUTION · '+(m.porNome||'')):m.de==='SISTEMA'||m.de==='IA'?'Sistema NexumCell':(m.porNome||'');
+  const cls=m.tipo==='resolucao'?'res':m.de==='TECNICO'?'tec':m.de==='SOLUTION'?'sol':'sis';
+  return `<div class="stx-m ${cls}"><small>${esc(quem)} · ${fmtDT(m.em)}${m.tipo==='resolucao'?' · solução':m.tipo==='complemento'?' · complemento':m.tipo==='abertura'?' · abertura':''}</small>${esc(m.texto||'')}${stxAnexos(m.anexos)}</div>`; }
+function stxItemV2(c,ms,modo){
+  const quem=`${esc(c.usuarioNome||'')}${c.matricula?` · matrícula <b class="mono">${esc(c.matricula)}</b>`:''} · ${esc(ROLES[c.role]||c.role||'')}${c.lojaNome?' · '+esc(c.lojaNome):''}`;
+  const novo=modo==='usuario'?stxNaoLidoUsuario(c):modo==='solution'?c.naoLidoSolution===true:false, pri=STX_PRI[c.prioridade];
+  const podeAvaliar=modo==='usuario'&&['RESOLVIDO','FECHADO'].includes(c.status)&&!c.avaliacao?.em;
+  return `<div class="stx-it ${novo?'novo':''}" data-stxc="${esc(c.id)}"><div class="topo"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="prot">${esc(c.protocolo)}</span>${stxBadgeSt(c.status)}${pri&&modo!=='usuario'?badge(pri[0],pri[1]):''}${c.nivel&&modo!=='usuario'?badge(c.nivel,'gray'):''}${novo?badge('nova resposta','blue'):''}</div><span class="small muted">${fmtDT(c.criadoEm)}</span></div>
+    ${modo!=='usuario'?`<div class="meta">${quem}</div>`:''}<div class="meta">${esc(c.categoria||'')}${c.subcategoria?' · '+esc(c.subcategoria):''}${c.tecnicoNome?' · técnico '+esc(c.tecnicoNome):' · na fila da equipe técnica'}${c.vendaProtocolo?` · venda <b class="mono">${esc(c.vendaProtocolo)}</b>`:''}${c.cliente?.cpfMasc?' · cliente '+esc(c.cliente.cpfMasc):''}</div>
+    ${stxSla(c)}
+    <div class="stx-ml">${(ms.length?ms:[{de:'SOLUTION',texto:c.descricao,em:c.criadoEm,anexos:c.anexos,tipo:'abertura',porNome:c.criadoPor}]).map(m=>stxMsgHtml(m,c,modo==='usuario')).join('')}</div>
+    ${c.avaliacao?.em?`<div class="meta" style="margin-top:8px">Avaliação: <b>${c.avaliacao.nota}/5</b>${c.avaliacao.resolvido===false?' · disse que não resolveu':''}${c.avaliacao.comentario&&modo!=='usuario'?' · '+esc(c.avaliacao.comentario):''}</div>`:''}
+    ${podeAvaliar?`<div class="stx-av"><b>Como foi o atendimento?</b><div class="stx-notas">${[1,2,3,4,5].map(n=>`<button data-act="stxNota" data-n="${n}" aria-label="Nota ${n}">${n}</button>`).join('')}</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" class="stx-naor"> O problema não foi resolvido</label><textarea class="stx-com" placeholder="Comentário (opcional)" style="min-height:60px"></textarea>
+      <div class="row" style="justify-content:flex-end"><button class="btn sm gold" data-act="stxAvaliar" data-id="${esc(c.id)}">Enviar avaliação</button></div></div>`:''}
+    ${modo==='solution'?`<div class="acoes" style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><details style="width:100%"><summary class="btn sm" style="display:inline-flex;cursor:pointer;list-style:none">${stxAberto(c)?'Complementar o chamado':'Reabrir com nova informação'}</summary>
+      <div class="stx-f"><textarea class="stx-ctx" placeholder="Nova informação para o técnico (o usuário respondeu, mandou outro print…)"></textarea><div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn sm" style="display:inline-flex;cursor:pointer">Anexar<input type="file" class="stx-cfile" accept="image/*,video/*,application/pdf" multiple hidden></label><span class="small muted">Ou cole um print com Ctrl+V.</span></div><div class="stx-anx stx-canx"></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn sm gold" data-act="stxComplementar" data-id="${esc(c.id)}" data-reabrir="${stxAberto(c)?0:1}">Enviar ao técnico</button></div></div></details></div>`:''}
+    ${modo==='dono'?`<div class="acoes" style="display:flex;justify-content:flex-end;margin-top:10px"><a class="btn sm gold" href="${esc(stxCentralUrl())}#c/${esc(c.id)}" target="suporte-tecnico">Abrir na Central de Suporte Técnico</a></div>`:''}</div>`;
+}
+function stxCompDesenhar(it){ const l=STX_PEND.get('c'+it.dataset.stxc)||[], box=it.querySelector('.stx-canx'); if(box) box.innerHTML=l.map((x,i)=>`<span class="stx-chip">${esc(x.file.name)}<button data-act="stxCTirar" data-i="${i}" aria-label="Remover">×</button></span>`).join(''); }
+document.addEventListener('change',e=>{ if(!e.target.classList?.contains('stx-cfile')) return; const it=e.target.closest('[data-stxc]'), k='c'+it.dataset.stxc;
+  STX_PEND.set(k,[...(STX_PEND.get(k)||[]),...[...e.target.files].map(file=>({file}))]); e.target.value=''; stxCompDesenhar(it); });
+Object.assign(ACT,{
+  stxCTirar:(d,b)=>{ const it=b.closest('[data-stxc]'), l=STX_PEND.get('c'+it.dataset.stxc)||[]; l.splice(+d.i,1); stxCompDesenhar(it); },
+  stxComplementar:async(d,b)=>{ const it=b.closest('[data-stxc]'), texto=(it.querySelector('.stx-ctx')?.value||'').trim(); if(texto.length<3) return toast('Escreva a informação para o técnico','err');
+    if(!servLigado()) return toast('Para complementar é preciso o servidor ligado.','err');
+    b.disabled=true; try{ const pend=STX_PEND.get('c'+d.id)||[], anexos=[]; for(const p of pend) anexos.push(await stxSubir(p.file));
+      await stxApi('complementar',{id:d.id,texto,anexos,reabrir:d.reabrir==='1'}); STX_PEND.delete('c'+d.id); toast(d.reabrir==='1'?'Chamado reaberto e enviado ao técnico':'Complemento enviado ao técnico','ok'); render(); }
+    catch(e){ toast(e.message,'err'); b.disabled=false; } },
+  stxNota:(d,b)=>{ const box=b.closest('.stx-av'); box.querySelectorAll('.stx-notas button').forEach(x=>x.classList.toggle('on',x===b)); box.dataset.nota=d.n; },
+  stxAvaliar:async(d,b)=>{ const box=b.closest('.stx-av'), nota=+box.dataset.nota; if(!nota) return toast('Escolha uma nota de 1 a 5','err');
+    if(!servLigado()) return toast('A avaliação precisa do servidor ligado.','err');
+    b.disabled=true; try{ await stxApi('avaliar',{id:d.id,nota,resolvido:!box.querySelector('.stx-naor').checked,comentario:(box.querySelector('.stx-com').value||'').trim()});
+      toast(box.querySelector('.stx-naor').checked?'Obrigado. O chamado voltou para o técnico.':'Obrigado pela avaliação','ok'); render(); }catch(e){ toast(e.message,'err'); b.disabled=false; } },
+});
+
+/* ---------- telas: Suporte técnico (SOLUTION e dono) e Caixa do suporte técnico (vendedor e gerente) ---------- */
+{ const _ps=PAGES.suporteTec; PAGES.suporteTec=async(...a)=>{
+  await stxCarregarCfg();
+  const dono=can('DONO'), st=S.filtro.stxSt||'abertos';
+  let l=[]; try{ l=(await DB.list('suporteTecnico')).sort((x,y)=>(y.atualizadoEm||y.criadoEm||0)-(x.atualizadoEm||x.criadoEm||0)); }catch(e){ return _ps(...a); }
+  const ab=l.filter(stxAberto), vis=st==='abertos'?ab:st==='resolvidos'?l.filter(c=>!stxAberto(c)):st==='respostas'?l.filter(c=>c.naoLidoSolution):l;
+  const lim=vis.slice(0,60), ms=await Promise.all(lim.map(c=>stxMensagens(c)));
+  $('#topActions').innerHTML=can('DONO','SUPORTE')?'<button class="btn" data-act="r5ResetVendas">Reset de vendas recusadas e em análise</button>':'';
+  $('#view').innerHTML=`${dono?`<div class="stx-central">${svg(IC.suporteTec)}<div><b>Central de Suporte Técnico</b><div class="small" style="opacity:.85">Painéis, filas N1/N2/N3, SLA, IA, base de conhecimento, monitoramento, ações técnicas, relatórios e auditoria.</div></div><span class="sp"></span><a class="btn gold" href="${esc(stxCentralUrl())}" target="suporte-tecnico">Abrir a Central</a></div>`:''}
+    <div class="card mb"><h2 style="margin:0 0 4px">Suporte técnico</h2><p class="muted" style="margin:0">${dono?'O SOLUTION abre os chamados com a matrícula do usuário. A equipe técnica responde pela Central e a resposta vai por e-mail e para o sininho do portal da pessoa.':'Abra o chamado técnico com a matrícula de quem chamou. A equipe técnica responde em até 72 h; você recebe a resposta aqui e no sininho, e o usuário recebe por e-mail e na Caixa do suporte técnico do portal.'}</p>
+      ${stxFormHtml({aberto:!dono})}</div>
+    <div class="row mb" style="gap:8px;justify-content:space-between;flex-wrap:wrap"><div class="tabs" style="margin:0">${[['abertos',`Em aberto (${ab.length})`],['respostas',`Respostas novas (${l.filter(c=>c.naoLidoSolution).length})`],['resolvidos','Resolvidos'],['todos','Todos']].map(([k,t])=>`<button data-act="stxFiltro" data-v="${k}" class="${st===k?'on':''}">${t}</button>`).join('')}</div></div>
+    <div class="r5-lista">${lim.map((c,i)=>stxV2(c)?stxItemV2(c,ms[i],dono?'dono':'solution'):r5ItemHtml(c,dono)).join('')||'<div class="card empty">Nenhum chamado aqui.</div>'}${vis.length>60?`<div class="small muted">Mostrando 60 de ${vis.length}.</div>`:''}</div>`;
+  stxMiniaturas($('#view'));
+  if(can('SUPORTE')) for(const c of lim.filter(c=>c.naoLidoSolution)) DB.set('suporteTecnico',c.id,{naoLidoSolution:false}).catch(()=>{});
+}; }
+Object.assign(ACT,{ stxFiltro:d=>{ S.filtro.stxSt=d.v; render(); } });
+{ const _pc=PAGES.caixaSuporte; PAGES.caixaSuporte=async(...a)=>{
+  let l=[]; try{ l=(await DB.list('suporteTecnico',[['usuarioUid','==',S.me.uid]])).sort((x,y)=>(y.atualizadoEm||y.criadoEm||0)-(x.atualizadoEm||x.criadoEm||0)); }catch(e){ return _pc(...a); }
+  const ms=await Promise.all(l.map(c=>stxMensagens(c)));
+  $('#topActions').innerHTML='';
+  $('#view').innerHTML=`<div class="card mb"><h2 style="margin:0 0 4px">Caixa do suporte técnico</h2><p class="muted" style="margin:0">Aqui chegam as respostas da equipe técnica da NexumCell, com os prints e vídeos da solução. Para um problema novo, fale com o SOLUTION no Atendimento e informe a sua matrícula: só o SOLUTION abre chamado técnico. Depois da solução, avalie o atendimento.</p></div>
+    <div class="r5-lista">${l.map((c,i)=>{ if(stxV2(c)) return stxItemV2(c,ms[i],'usuario');
+      return `<div class="stx-it ${stxNaoLidoUsuario(c)?'novo':''}"><div class="topo"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="prot">${esc(c.protocolo)}</span>${stxBadgeSt(c.status)}</div><span class="small muted">${fmtDT(c.criadoEm)}</span></div>${c.descricao?`<div class="txt">${esc(c.descricao)}</div>`:''}
+        ${c.status==='RESOLVIDO'?(c.envio?.caixa===false?`<div class="stx-m res" style="margin-top:8px">A resposta foi enviada para o seu e-mail em ${fmtDT(c.resolvidoEm)}.</div>`:`<div class="stx-m res" style="margin-top:8px"><small>Suporte técnico NexumCell · ${fmtDT(c.resolvidoEm)}</small>${esc(c.resolucao||'')}</div>`):'<div class="meta">A equipe técnica está cuidando do seu pedido.</div>'}</div>`; }).join('')||'<div class="card empty">Nenhum pedido ao suporte técnico ainda.</div>'}</div>`;
+  stxMiniaturas($('#view'));
+  for(const c of l.filter(stxNaoLidoUsuario)) DB.set('suporteTecnico',c.id,stxV2(c)?{naoLidoUsuario:false,lidoUsuario:true,lidoEm:Date.now()}:{lidoUsuario:true,lidoEm:Date.now()}).catch(()=>{});
+  setTimeout(()=>atualizarSino(true).catch(()=>{}),1500);
+}; }
+if(PORTAL==='dono'&&!TABS.find(t=>t.id==='stxCentral')){ TABS.push({id:'stxCentral',label:'Central de suporte técnico',roles:['DONO']}); IC.stxCentral='<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 9l2 2-2 2M12 13h4"/>';
+  if(!P.tabs.includes('stxCentral')) P.tabs.push('stxCentral'); const g=NAV_GRUPOS.find(x=>x[0]==='Atendimento'); if(g&&!g[1].includes('stxCentral')) g[1].push('stxCentral');
+  PAGES.stxCentral=()=>{ $('#topActions').innerHTML=''; $('#view').innerHTML=`<div class="card" style="max-width:720px;margin:20px auto;text-align:center;padding:30px 24px"><div style="width:60px;height:60px;border-radius:16px;background:#EAF0FF;color:#1D5BFF;display:flex;align-items:center;justify-content:center;margin:0 auto 12px">${svg(IC.stxCentral)}</div><h2 style="margin:0 0 6px">Central de Suporte Técnico</h2><p class="muted" style="margin:0 auto 16px;max-width:520px">Sistema próprio da equipe técnica, ligado a este. Entre com o seu e-mail e senha e o código do Google Authenticator.</p><a class="btn gold" href="${esc(stxCentralUrl())}" target="suporte-tecnico">Abrir a Central</a></div>`; };
+  document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('#nav [data-tab="stxCentral"]'); if(!b) return; const w=window.open(stxCentralUrl(),'suporte-tecnico'); if(w){ try{ w.focus(); }catch(x){} e.preventDefault(); e.stopImmediatePropagation(); } },true); }
+
+/* ---------- avisos da equipe técnica: topo da tela e sininho de todos os portais ---------- */
+let stxAvisosEm=0, stxAvVistos={}; try{ stxAvVistos=JSON.parse(localStorage.getItem('nx_stxav')||'{}'); }catch(e){}
+async function stxAvisos(forcar){
+  if(!S.me||!fb||S.me.role==='TECNICO') return S._stxAv||[]; if(!forcar&&Date.now()-stxAvisosEm<60000) return S._stxAv||[]; stxAvisosEm=Date.now();
+  try{ const agora=Date.now(); S._stxAv=(await DB.list('suporteAvisos',[['ativo','==',true]])).filter(a=>(a.ate||0)>agora&&(a.sistemas||[]).includes(PORTAL)).sort((a,b)=>({critico:0,aviso:1,info:2,resolvido:3}[a.nivel]??2)-({critico:0,aviso:1,info:2,resolvido:3}[b.nivel]??2)||b.em-a.em); }catch(e){ S._stxAv=S._stxAv||[]; }
+  for(const a of S._stxAv) if(!stxAvVistos[a.id]){ stxAvVistos[a.id]=Date.now(); avisarSistema('Aviso da NexumCell: '+a.titulo,String(a.texto||'').slice(0,140)); if(!S._stxAvPrimeira) toast('Aviso: '+a.titulo); }
+  S._stxAvPrimeira=false; try{ localStorage.setItem('nx_stxav',JSON.stringify(stxAvVistos)); }catch(e){}
+  return S._stxAv;
+}
+S._stxAvPrimeira=true;
+function stxDesenharAvisos(){ const v=$('#view'); if(!v) return; let box=$('#stxAvisos'); const fech=JSON.parse(sessionStorage.getItem('nx_stxavx')||'[]');
+  const l=(S._stxAv||[]).filter(a=>!fech.includes(a.id)); if(!l.length){ box?.remove(); return; }
+  if(!box||box.parentElement!==v){ box?.remove(); v.insertAdjacentHTML('afterbegin','<div id="stxAvisos"></div>'); box=$('#stxAvisos'); }
+  box.innerHTML=l.map(a=>`<div class="stx-aviso ${esc(a.nivel||'info')}">${svg(STX_IC[a.nivel]||STX_IC.info)}<div><b>${esc(a.titulo)}</b><div style="white-space:pre-wrap">${esc(a.texto||'')}</div>${stxAnexos(a.anexos)}<div class="small" style="opacity:.75;margin-top:4px">Equipe técnica NexumCell · ${fmtDT(a.em)}</div></div><button class="x" data-act="stxAvFechar" data-id="${esc(a.id)}" aria-label="Fechar o aviso">×</button></div>`).join('');
+  stxMiniaturas(box); }
+Object.assign(ACT,{ stxAvFechar:d=>{ const f=JSON.parse(sessionStorage.getItem('nx_stxavx')||'[]'); f.push(d.id); sessionStorage.setItem('nx_stxavx',JSON.stringify(f)); stxDesenharAvisos(); } });
+
+/* ---------- sininho e contadores ---------- */
+{ const _cp=contarPendencias; contarPendencias=async function(...a){ const r=await _cp.apply(this,a);
+  try{ if(can('DONO')) r.suporteTec=(await DB.list('suporteTecnico',[['aberto','==',true]])).filter(c=>!c.tecnicoUid).length+(await DB.list('suporteTecnico',[['status','==','ABERTO']])).filter(c=>!c.v2).length;
+    else if(can('SUPORTE')) r.suporteTec=(await DB.list('suporteTecnico',[['naoLidoSolution','==',true]])).length;
+    if(['VENDEDOR','GERENTE'].includes(S.me?.role)) r.caixaSuporte=(await DB.list('suporteTecnico',[['usuarioUid','==',S.me.uid]])).filter(stxNaoLidoUsuario).length; }catch(e){}
+  return r; }; }
+{ const _nt=notificacoes; notificacoes=async function(){ const n=await _nt(), r=S._stxPend||{};
+    try{ if(['VENDEDOR','GERENTE'].includes(S.me?.role)&&r.caixa) n.unshift({q:r.caixa,t:'Resposta do suporte técnico',d:'a equipe técnica respondeu o seu chamado',tab:'caixaSuporte',k:'stxCaixa'});
+      if(can('SUPORTE')&&!can('DONO')&&r.solution) n.unshift({q:r.solution,t:'Respostas do suporte técnico',d:'chamados que o técnico respondeu ou resolveu',tab:'suporteTec',k:'stxSol'});
+      (await stxAvisos()).forEach(a=>n.unshift({q:1,sempre:true,t:'Aviso: '+a.titulo,d:String(a.texto||'').replace(/\s+/g,' ').slice(0,80),tab:'stxaviso:'+a.id,k:'stxaviso:'+a.id})); }catch(e){}
+    return n; };
+  const _si=ACT.sinoIr; ACT.sinoIr=(d,b)=>{ const t=String(d.tab||''); if(!t.startsWith('stxaviso:')) return _si(d,b); const p=$('#sinoP'); if(p) p.hidden=true;
+    const a=(S._stxAv||[]).find(x=>x.id===t.slice(9)); if(!a) return; openModal(`<h2 style="margin-bottom:4px">${esc(a.titulo)}</h2><p class="muted" style="margin:0 0 10px">Equipe técnica NexumCell · ${fmtDT(a.em)}</p><div style="white-space:pre-wrap">${esc(a.texto||'')}</div>${stxAnexos(a.anexos)}<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Fechar</button></div>`); setTimeout(()=>stxMiniaturas($('#mbody')||document.body),50); };
+}
+// verificação periódica: respostas novas, avisos e o reset geral (limpar o cache de todos os portais)
+async function stxChecar(){
+  if(!S.me||!fb||!FB_ON) return;
+  try{ const sis=await DB.get('config','sistema'), f=+sis?.forcarAtualizacaoEm||0, vis=+localStorage.getItem('nx_forcar')||0;
+    if(f&&!vis){ localStorage.setItem('nx_forcar',String(f)); } else if(f>vis&&f<Date.now()+60000){ localStorage.setItem('nx_forcar',String(f)); if(typeof telaReiniciando==='function') telaReiniciando('A equipe técnica atualizou o sistema. Recarregando…'); setTimeout(()=>reiniciarAqui(),1200); return; } }catch(e){}
+  const ant=S._stxPend||{}, r={};
+  try{ if(['VENDEDOR','GERENTE'].includes(S.me.role)){ const l=(await DB.list('suporteTecnico',[['usuarioUid','==',S.me.uid]])).filter(stxNaoLidoUsuario); r.caixa=l.length;
+      if(r.caixa>(ant.caixa||0)&&S.tab!=='caixaSuporte'){ toast('O suporte técnico respondeu o seu chamado. Veja na Caixa do suporte técnico.'); avisarSistema('Resposta do suporte técnico',`Protocolo ${l[0]?.protocolo||''}: a equipe técnica respondeu.`); } }
+    if(can('SUPORTE')&&!can('DONO')){ const l=await DB.list('suporteTecnico',[['naoLidoSolution','==',true]]); r.solution=l.length;
+      if(r.solution>(ant.solution||0)&&S.tab!=='suporteTec'){ toast('O suporte técnico respondeu um chamado. Veja em Suporte técnico.'); avisarSistema('Resposta do suporte técnico',`Protocolo ${l[0]?.protocolo||''}`); } } }catch(e){}
+  S._stxPend=r; const avAnt=(S._stxAv||[]).map(a=>a.id).join(); await stxAvisos(true); stxDesenharAvisos();
+  if(JSON.stringify(ant)!==JSON.stringify(r)||avAnt!==(S._stxAv||[]).map(a=>a.id).join()) atualizarSino(true).catch(()=>{});
+}
+setInterval(stxChecar,30000); setTimeout(stxChecar,6000);
+{ const _rd=render; render=async function(...a){ const r=await _rd.apply(this,a); try{ stxDesenharAvisos(); }catch(e){} return r; }; }
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>
