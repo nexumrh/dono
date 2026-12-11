@@ -3628,6 +3628,51 @@ ofertaVCom = propostaVCom;
      antes pela integração (origem DATACON) ficam fora das listas do CRM (casaCanal). */
   setInterval(() => { if (C.me) { desenharNav(); } }, 60e3);
 })();
+
+/* ======================= RODADA DEZ/2026 (4): ID NexumCell no chat do portal e guia da venda ======================= */
+{
+  const r4Cod = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const r4N = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const PEDIR = 'Para seguir com o atendimento, me informe o seu ID NexumCell. Ele fica no menu do portal, embaixo do nome do portal (ex.: VND-1234).';
+  const caixa = (a, u) => { const iv = a.idValidacao, cod = u?.codigo || a.codigoUser || '';
+    if (iv?.ok) return `<div class="pf-sec" id="r4Id"><h4>ID NexumCell</h4><div class="kv"><span>Conferido</span><b>${esc(iv.codigoUser || cod)}</b><span>Loja</span><b>${esc(iv.lojaCodigo || a.lojaCodigo || '—')}</b><span>Por</span><b>${esc(iv.por || '')} · ${new Date(iv.em).toLocaleString('pt-BR')}</b></div></div>`;
+    return `<div class="pf-sec" id="r4Id"><h4>ID NexumCell de quem chamou</h4>${iv && !iv.ok ? `<p class="hint" style="color:#B42318">A última conferência não bateu: informado “${esc(iv.informado || '')}”.</p>` : ''}
+      <p class="hint">Peça o ID no chat e confira aqui antes de atender. A conferência fica registrada no atendimento.</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sec sm" id="r4Pedir">Pedir o ID</button><input class="inp" id="r4Inf" placeholder="ID informado (ex.: VND-1234)" style="flex:1;min-width:140px" autocomplete="off"><button class="btn sm" id="r4Conf">Conferir</button></div></div>`; };
+  const montar = async i => {
+    const pf = $('#pf'); if (!pf || C.sel !== i.key || i.canal !== 'portal') return;
+    const a = await DB.get('atendimentos', i.id).catch(() => null); if (!a || C.sel !== i.key) return;
+    const u = a.abertoPor ? await DB.get('users', a.abertoPor).catch(() => null) : null;
+    $('#r4Id', pf)?.remove(); ($('.pf-top', pf) || pf.firstElementChild)?.insertAdjacentHTML('afterend', caixa(a, u));
+    $('#r4Pedir', pf) && ($('#r4Pedir', pf).onclick = async () => { try { const x = await DB.get('atendimentos', i.id), agora = Date.now();
+      await DB.set('atendimentos', i.id, { msgs: [...(x.msgs || []), { de: 'atendente', t: PEDIR, em: agora, por: C.me.nome }], naoLidoUser: true, naoLidoSuporte: false, atendente: x.atendente || C.me.nome, atualizadoEm: agora });
+      toast('Pedido do ID enviado no chat'); } catch (e) { toast(e.message, true); } });
+    $('#r4Conf', pf) && ($('#r4Conf', pf).onclick = async () => { const inf = ($('#r4Inf', pf)?.value || '').trim(); if (!inf) return toast('Digite o ID que a pessoa informou', true);
+      try { const x = await DB.get('atendimentos', i.id), uu = x.abertoPor ? await DB.get('users', x.abertoPor).catch(() => null) : null, cod = uu?.codigo || '', ok = !!cod && r4Cod(inf) === r4Cod(cod), agora = Date.now();
+        const iv = { informado: inf.slice(0, 40), ok, codigoUser: cod, lojaCodigo: x.lojaCodigo || '', por: C.me.nome, porUid: C.me.uid, em: agora };
+        await DB.set('atendimentos', i.id, { idValidacao: iv, idValidacoes: [...(x.idValidacoes || []), iv].slice(-10) });
+        await DB.add('logs', { em: agora, uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: ok ? 'ID do usuário conferido no atendimento (CRM)' : 'ID do usuário NÃO conferiu no atendimento (CRM)', alvo: i.id, detalhe: `protocolo ${x.protocolo || ''} · informado ${iv.informado} · cadastro ${cod || 'sem ID'}` }).catch(() => {});
+        toast(ok ? 'ID conferido e registrado' : `O ID não confere com o cadastro (${cod || 'sem ID'}). Não siga sem confirmar quem é.`, !ok); montar(i);
+      } catch (e) { toast(e.message, true); } });
+  };
+  const _fi4 = ficha; ficha = async function (i) { const r = await _fi4(i); try { if (i.canal === 'portal') await montar(i); } catch (e) { console.warn('ID no CRM', e); } return r; };
+
+  const GUIA = { REMOTA: ['Aguardando o cliente', 'O cliente precisa mandar documento e selfie pelo link. Reenvie o link pelo WhatsApp se ele não recebeu.'],
+    ANALISE: ['Em análise de crédito', 'O motor e a IA conferem documento (código 444) e biometria (código 1090). Se ficar para análise manual, o financeiro aprova depois da conferência da IA.'],
+    APROVADA: ['Crédito aprovado', 'O vendedor escolhe o aparelho e a entrada e manda o contrato para o cliente assinar.'],
+    AGUARDANDO_ENTRADA: ['Contrato assinado', 'Receber a entrada e instalar a trava. A cópia do contrato vai sozinha para o e-mail do cliente.'],
+    INSTALANDO: ['Instalando a trava', 'Acompanhar a instalação (QR ou USB). Se travar em alguma etapa, use o guia da trava ou o código de erro da tela.'],
+    ATIVA: ['Venda concluída', 'Parcelas em andamento. Dúvida de pagamento vai para o financeiro; liberação do aparelho, para o SOLUTION.'],
+    QUITADA: ['Contrato quitado', 'O aparelho já pode ser liberado da trava.'], REPROVADA: ['Crédito reprovado', 'A venda não segue. Só o dono pode rever a reprovação.'],
+    CANCELADA: ['Venda cancelada', 'Confira se houve estorno da entrada e se o aparelho voltou para o estoque.'] };
+  const _lv4 = locVenda; locVenda = async function (el, v) { const r = await _lv4(el, v); try {
+    const x = await DB.get('vendas', v.id).catch(() => v) || v, [t, d] = GUIA[x.status] || [String(x.status || ''), 'Confira os registros abaixo.'], pend = [];
+    const vf = x.verificacao || {}, mp = r4N(vf.face?.mesma_pessoa);
+    if (['ANALISE', 'REMOTA'].includes(x.status)) { if (!vf.iaLeitura || (x.cliente?.docDuvidas || []).length) pend.push('Código 444: conferir os dados do cliente com o documento.'); if (mp === 'nao') pend.push('Código 1090: biometria recusada.'); else if (mp !== 'sim') pend.push('Código 1090: biometria ainda não confirmada pela IA.'); }
+    if (x.assinadoEm && !x.contratoEnviado && ['AGUARDANDO_ENTRADA', 'INSTALANDO', 'ATIVA'].includes(x.status)) pend.push(x.cliente?.email ? 'O contrato ainda não foi enviado ao e-mail do cliente.' : 'O cliente não tem e-mail cadastrado para receber o contrato.');
+    const box = $('.loc-box', el); if (box && !$('#r4Guia', el)) box.insertAdjacentHTML('afterbegin', `<div class="pf-sec" id="r4Guia"><h4>Onde está a venda: ${esc(t)}</h4><p class="hint" style="margin:0">${esc(d)}</p>${x.protocolo ? `<p class="hint" style="margin:4px 0 0">ID da venda: <b>${esc(x.protocolo)}</b></p>` : ''}${pend.length ? `<ul style="margin:6px 0 0;padding-left:18px">${pend.map(p => `<li class="hint">${esc(p)}</li>`).join('')}</ul>` : ''}</div>`);
+  } catch (e) { console.warn('guia da venda', e); } return r; };
+}
 </script>
 </body>
 </html>

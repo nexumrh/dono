@@ -13752,6 +13752,381 @@ async function aparelhosAceitosIds(){ const m=new Set(S.cfg.aparelhosAceitos||[]
   document.querySelectorAll('[data-aceito]').forEach(i=>i.onchange=async()=>{ const l=[...document.querySelectorAll('[data-aceito]:checked')].map(x=>x.dataset.aceito); await DB.set('config','sistema',{aparelhosAceitos:l}); S.cfg.aparelhosAceitos=l; toast('Lista salva','ok'); });
 }; }
 
+
+/* ======================= RODADA DEZ/2026 (4) =======================
+   Treinamentos liberados pelo dono · ID de cada usuário e loja (conferido pelo SOLUTION no chat) · ID da venda com guia
+   IA dos documentos (código 444) e biometria (código 1090) conferidas antes da aprovação · renda por faixa e regime
+   notebook aprovado sozinho quando está dentro da loja · IMEI conferido na devolução e na busca · links de venda
+   sessão do QR guardada no notebook (não pede de novo ao sair e entrar) · contrato assinado vai para o e-mail do cliente */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.vr-prog{display:none!important}
+.r4-id{margin:4px 0 0;font-size:12px;color:rgba(255,255,255,.72);letter-spacing:.02em}.r4-id b{font-family:ui-monospace,Menlo,Consolas,monospace;color:#F3D98B;font-weight:700}
+.r4-vid{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#0A1733;color:#fff;border-radius:14px;padding:12px 16px;margin:0 0 14px}
+.r4-vid small{display:block;opacity:.7;font-size:11px;letter-spacing:.08em;text-transform:uppercase}.r4-vid b{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;color:#F3D98B}.r4-vid span{font-size:13px;opacity:.85;max-width:520px}
+.r4-tl{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;margin-top:10px}
+.r4-tl label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line,#E4E8F0);border-radius:12px;padding:10px 12px;background:#fff;cursor:pointer}
+.r4-tl label small{display:block;color:var(--mut,#64748B);font-size:12px;margin-top:2px}.r4-tl input{margin-top:3px}
+.r4-guia{border-left:4px solid #1D4ED8}.r4-guia ol{margin:6px 0 0;padding-left:20px}.r4-guia li{margin:3px 0}
+.r4-idbox{border:1px solid var(--line,#E4E8F0);border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#F8FAFC}
+.r4-idbox.ok{border-color:#9AD8BC;background:#EEFAF4}.r4-idbox.bad{border-color:#F3C9C4;background:#FDF1F0}
+.r4-lk{display:grid;gap:8px}.r4-lk .it{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;border:1px solid var(--line,#E4E8F0);border-radius:12px;padding:10px 12px;background:#fff}
+.r4-lk .it b{display:block}.r4-lk .it small{color:var(--mut,#64748B);font-size:12px}.r4-lk .it input{width:100%;font-size:12px;margin-top:6px}
+.r4-lk .bt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.r4-imei{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em}
+</style>`);
+
+const R4_TREINO_OCULTOS_PADRAO=['cred-produtos'];
+const r4Norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+const r4Cod=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const r4LojaCod=id=>(S.lojas||[]).find(l=>l.id===id)?.codigo||'';
+
+/* ---------- 1. treinamentos: "Crédito responsável" retirado e o dono escolhe o que a equipe assiste ---------- */
+try{ for(let i=CURSOS.length-1;i>=0;i--) if(CURSOS[i].id==='cred-fund') CURSOS.splice(i,1); }catch(e){}
+function r4TreinoOcultos(){ const o=S.cfg?.treinoOcultos; return Array.isArray(o)?o:R4_TREINO_OCULTOS_PADRAO; }
+function r4AplicarTreino(){ try{ const oc=r4TreinoOcultos(); CURSOS.forEach(c=>{ if(!c._r0) c._r0=[...(c.roles||[])]; c.roles=oc.includes(c.id)?c._r0.filter(r=>r==='DONO'):[...c._r0]; }); }catch(e){} }
+if(typeof PAGES!=='undefined'&&PAGES.treinamento){ const _tr4=PAGES.treinamento; PAGES.treinamento=async(...a)=>{ r4AplicarTreino(); const r=await _tr4(...a);
+  try{ if(S.me?.role==='DONO'&&$('#view')&&!$('#r4Treino')){ const oc=r4TreinoOcultos();
+    $('#view').insertAdjacentHTML('afterbegin',`<div class="card mb" id="r4Treino"><h2 style="margin:0">Liberação dos treinamentos</h2>
+      <p class="small muted" style="margin:4px 0 0">Marque as aulas que a equipe pode assistir. As desmarcadas saem da trilha dos vendedores e gerentes e deixam de ser obrigatórias. Você continua vendo todas.</p>
+      <div class="r4-tl">${CURSOS.map(c=>`<label><input type="checkbox" data-r4treino="${esc(c.id)}" ${oc.includes(c.id)?'':'checked'}><span><b>${esc(c.titulo)}</b><small>${esc((c._r0||c.roles).filter(x=>x!=='DONO').map(x=>ROLES[x]||x).join(', ')||'Somente o dono')} · ${+c.min||0} min${c.obrig?' · obrigatória':''}</small></span></label>`).join('')}</div>
+      <div class="row mt" style="justify-content:flex-end"><button class="btn gold" data-act="r4TreinoSalvar">Salvar a liberação</button></div></div>`); } }catch(e){ console.warn('treino',e); }
+  return r; }; }
+
+/* ---------- 2. IDs: usuário e loja (o SOLUTION pede e confere no chat) ---------- */
+let r4IdsFeitos=false;
+async function r4GerarIds(){
+  if(r4IdsFeitos||S.me?.role!=='DONO'||!fb) return; r4IdsFeitos=true;
+  try{
+    const sem=(S.lojas||[]).filter(l=>!l.codigo).sort((a,b)=>(a.criadoEm||0)-(b.criadoEm||0));
+    if(sem.length){ const usados=new Set((S.lojas||[]).map(l=>l.codigo).filter(Boolean)); let n=Math.max(0,...[...usados].map(c=>+String(c).replace(/\D/g,'')||0));
+      for(const l of sem){ let c; do{ n++; c='NXL-'+String(n).padStart(4,'0'); }while(usados.has(c)); usados.add(c); l.codigo=c; await DB.set('lojas',l.id,{codigo:c}).catch(()=>{}); }
+      await log('IDs das lojas criados',sem.map(l=>l.codigo).join(', '),''); }
+    const us=await DB.list('users').catch(()=>[]), faltam=us.filter(u=>!u.codigo&&u.role&&u.email);
+    const pre={DONO:'DON',GERENTE:'GER',VENDEDOR:'VND',FINANCEIRO:'FIN',SUPORTE:'SUP',COMERCIAL:'COM'};
+    for(const u of faltam){ let c; do{ c=(pre[u.role]||'USR')+'-'+String(Math.floor(1000+Math.random()*9000)); }while(us.some(x=>x.codigo===c));
+      u.codigo=c; await DB.batch([{c:'users',id:u.id,data:{codigo:c}},{c:'logins',id:c,data:{email:String(u.email).toLowerCase(),uid:u.id}}]).catch(()=>{}); }
+    if(faltam.length) await log('IDs de usuários criados',faltam.map(u=>u.codigo).join(', '),'');
+  }catch(e){ console.warn('ids',e); }
+}
+function r4MostrarId(){
+  try{ const alvo=$('#empresaNome'); if(!alvo||!S.me) return;
+    const txt=`Seu ID <b>${esc(S.me.codigo||'—')}</b>${S.me.lojaId&&r4LojaCod(S.me.lojaId)?` · Loja <b>${esc(r4LojaCod(S.me.lojaId))}</b>`:''}`;
+    let el=$('#r4Id'); if(!el){ alvo.insertAdjacentHTML('afterend',`<div class="r4-id" id="r4Id"></div>`); el=$('#r4Id'); }
+    if(el.innerHTML!==txt) el.innerHTML=txt; }catch(e){}
+}
+/* o chat do portal já nasce com o ID de quem chamou */
+{ const _add4=DB.add; DB.add=async function(c,data,...x){
+  try{ if(c==='atendimentos'&&data&&S.me&&data.abertoPor===S.me.uid){ data={...data,codigoUser:S.me.codigo||'',lojaCodigo:r4LojaCod(S.me.lojaId)||''};
+    if(Array.isArray(data.msgs)&&typeof atMsg==='function') data.msgs=[...data.msgs,atMsg('bot',`Seu ID NexumCell é ${S.me.codigo||'(sem ID: fale com o gerente)'}${data.lojaCodigo?` e o da sua loja é ${data.lojaCodigo}`:''}. Quando um atendente do SOLUTION entrar, ele vai pedir o seu ID para confirmar quem está falando. O ID fica embaixo do nome do portal, no menu.`)]; } }catch(e){}
+  return _add4.call(this,c,data,...x); }; }
+
+/* SOLUTION (portal): caixa de conferência do ID dentro do atendimento */
+const R4_PEDIR_ID='Para seguir com o atendimento, me informe o seu ID NexumCell. Ele fica no menu do portal, embaixo do nome do portal (ex.: VND-1234).';
+function r4IdBoxHtml(a,u){ const iv=a.idValidacao, cod=u?.codigo||a.codigoUser||'';
+  if(iv?.ok) return `<div class="r4-idbox ok" id="r4IdBox"><b>ID conferido: ${esc(iv.codigoUser||cod)}</b><div class="small muted">Informado “${esc(iv.informado||'')}” · conferido por ${esc(iv.por||'')} em ${fmtDT(iv.em)}${iv.lojaCodigo?' · loja '+esc(iv.lojaCodigo):''}</div></div>`;
+  return `<div class="r4-idbox ${iv&&!iv.ok?'bad':''}" id="r4IdBox"><b>ID NexumCell de quem chamou</b>${iv&&!iv.ok?`<div class="small" style="color:#B42318">Última conferência não bateu: informado “${esc(iv.informado||'')}” (${fmtDT(iv.em)}).</div>`:''}
+    <div class="small muted">Peça o ID no chat e confira aqui antes de atender. A conferência fica registrada no atendimento.</div>
+    <div class="row mt" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="r4PedirId" data-id="${esc(a.id)}">Pedir o ID</button><input id="r4IdInf" placeholder="ID informado (ex.: VND-1234)" style="flex:1;min-width:160px" autocomplete="off"><button class="btn sm gold" data-act="r4ValidarId" data-id="${esc(a.id)}">Conferir</button></div></div>`; }
+async function r4ValidarIdDoc(atId,informado,porNome,porUid){
+  const a=await DB.get('atendimentos',atId); if(!a) throw new Error('Atendimento não encontrado');
+  const u=a.abertoPor?await DB.get('users',a.abertoPor).catch(()=>null):null, cod=u?.codigo||'';
+  const ok=!!cod&&r4Cod(informado)===r4Cod(cod), agora=Date.now();
+  const iv={informado:String(informado||'').trim().slice(0,40),ok,codigoUser:cod,lojaCodigo:a.lojaCodigo||(u?.lojaId?r4LojaCod(u.lojaId):''),por:porNome,porUid,em:agora};
+  await DB.set('atendimentos',atId,{idValidacao:iv,idValidacoes:[...(a.idValidacoes||[]),iv].slice(-10)});
+  await log(ok?'ID do usuário conferido no atendimento':'ID do usuário NÃO conferiu no atendimento',atId,`protocolo ${a.protocolo||''} · informado ${iv.informado} · cadastro ${cod||'sem ID'}`);
+  return {ok,cod,a,u};
+}
+let r4AtObs=null;
+function r4ObservarAtendimento(){
+  if(r4AtObs||!['DONO','SUPORTE','FINANCEIRO'].includes(S.me?.role)) return;
+  let fila=false;
+  r4AtObs=new MutationObserver(()=>{ if(fila) return; fila=true; requestAnimationFrame(async()=>{ fila=false;
+    const mb=$('#mbody'), id=mb?.dataset?.at; if(!id||$('#r4IdBox')||mb.dataset.r4lendo===id) return; const conv=$('#atConv'); if(!conv) return;
+    mb.dataset.r4lendo=id;
+    try{ const a=await DB.get('atendimentos',id); if(!a||$('#mbody')?.dataset.at!==id||$('#r4IdBox')) return;
+      const u=a.abertoPor?await DB.get('users',a.abertoPor).catch(()=>null):null; $('#atConv')?.insertAdjacentHTML('beforebegin',r4IdBoxHtml({...a,id},u)); }catch(e){} finally{ if($('#mbody')) $('#mbody').dataset.r4lendo=''; } }); });
+  r4AtObs.observe(document.body,{childList:true,subtree:true});
+}
+
+/* ---------- 3. ID da venda (protocolo) e guia de onde está a venda ---------- */
+const r4Protocolo=(numero,em)=>{ const d=new Date((+em||Date.now())-3*3600e3).toISOString(); return 'V'+d.slice(2,4)+d.slice(5,7)+d.slice(8,10)+'-'+numero; };
+function r4GuiaVenda(v){
+  const G={
+    RASCUNHO:['Cadastro começado','A venda ainda não foi enviada. O vendedor termina o cadastro e envia para a análise.'],
+    REMOTA:['Aguardando o cliente','O cliente precisa mandar documento e selfie pelo link. Reenvie o link pelo WhatsApp se ele não recebeu.'],
+    ANALISE:['Em análise de crédito','O motor e a IA conferem documento (código 444) e biometria (código 1090). Se ficar para análise manual, o financeiro aprova em Análise de crédito depois da conferência da IA.'],
+    APROVADA:['Crédito aprovado','O vendedor escolhe o aparelho e a entrada e manda o contrato para o cliente assinar.'],
+    AGUARDANDO_ENTRADA:['Contrato assinado','Receber a entrada e instalar a trava. A cópia do contrato vai sozinha para o e-mail do cliente.'],
+    INSTALANDO:['Instalando a trava','Acompanhar a instalação (QR ou USB). Se travar em alguma etapa, use o guia da trava ou o código de erro da tela.'],
+    ATIVA:['Venda concluída','Parcelas em andamento. Dúvida de pagamento vai para o financeiro; liberação do aparelho, para o SOLUTION.'],
+    QUITADA:['Contrato quitado','O aparelho já pode ser liberado da trava.'],
+    REPROVADA:['Crédito reprovado','A venda não segue. Só o dono pode rever a reprovação.'],
+    CANCELADA:['Venda cancelada','Confira se houve estorno da entrada e se o aparelho voltou para o estoque.'] };
+  const [t,x]=G[v.status]||[String(v.status||'').toLowerCase(),'Confira os registros abaixo.'], pend=[];
+  const vf=v.verificacao||{}, f=vf.face||{}, mp=r4Norm(f.mesma_pessoa);
+  if(['ANALISE','REMOTA'].includes(v.status)){
+    if(!vf.iaLeitura||(v.cliente?.docDuvidas||[]).length) pend.push('Código 444: conferir os dados do cliente com o documento ('+((v.cliente?.docDuvidas||[]).join(', ')||'lidos sem a IA')+').');
+    if(mp==='nao') pend.push('Código 1090: biometria recusada. O rosto não confere com o documento.');
+    else if(mp!=='sim') pend.push('Código 1090: biometria ainda não confirmada pela IA.'); }
+  if(['AGUARDANDO_ENTRADA','INSTALANDO','ATIVA'].includes(v.status)&&v.assinadoEm&&!v.contratoEnviado) pend.push(v.cliente?.email?'O contrato ainda não foi enviado ao e-mail do cliente.':'O cliente não tem e-mail cadastrado para receber o contrato.');
+  return `<div class="card mt r4-guia"><h3 style="margin:0">Onde está a venda: ${esc(t)}</h3><p class="small" style="margin:4px 0 0">${esc(x)}</p>${pend.length?`<ol class="small">${pend.map(p=>`<li>${esc(p)}</li>`).join('')}</ol>`:''}</div>`;
+}
+if(typeof protDetalhe==='function'){ const _pd4=protDetalhe; protDetalhe=async function(r){ const h=await _pd4(r); try{ if(r.k==='venda'&&r.o) return h.replace('<h3 class="mt">Tudo o que foi feito',r4GuiaVenda(r.o)+'<h3 class="mt">Tudo o que foi feito'); }catch(e){} return h; }; }
+/* mostra o ID da venda para o vendedor assim que ela é criada */
+const r4VendaCache={};
+async function r4FaixaVenda(){
+  const wz=$('#wz'), id=S.w?.vendaId; if(!wz||!id||$('#r4Vid')) return;
+  let v=r4VendaCache[id]; if(!v){ v=await DB.get('vendas',id).catch(()=>null); if(v) r4VendaCache[id]=v; }
+  const num=v?.numero||(String(id).match(/^v(\d+)_/)||[])[1]; if(!num||$('#r4Vid')) return;
+  const prot=v?.protocolo||(typeof protocoloVenda==='function'&&v?protocoloVenda(v):r4Protocolo(num,v?.criadoEm));
+  wz.insertAdjacentHTML('afterbegin',`<div class="r4-vid" id="r4Vid"><div><small>ID da venda</small><b>${esc(prot)}</b></div><span>Com este ID o SOLUTION vê onde a venda está e o que falta. Informe no chat quando precisar de ajuda.</span><button class="btn sm" data-act="copiarTexto" data-t="${esc(prot)}">Copiar</button></div>`);
+}
+
+/* ---------- 4. códigos de erro 444 (IA nos dados do cliente) e 1090 (biometria recusada) ---------- */
+try{ Object.assign(GX_ERROS,{
+  444:{t:'Erro da IA nos dados do cliente',g:'venda',x:'A IA leu CPF, RG, filiação, naturalidade, número da CNH ou nascimento com dúvida, ou não conseguiu conferir o documento.',chat:'Peça para conferir com o documento original os campos em amarelo e corrigir. Se a IA não leu o documento, a análise fica manual.'},
+  1090:{t:'Biometria recusada',g:'venda',x:'A selfie não confere com a foto do documento, parece foto de tela ou papel, ou a IA não confirmou o rosto.',chat:'Peça uma selfie nova do próprio cliente, presente, com boa luz e sem óculos escuros. Se continuar recusando, a venda não pode ser aprovada.'} }); }catch(e){}
+try{ Object.assign(ERROS_NX,{
+  "444":{t:'Erro da IA nos dados do cliente',g:'venda',x:'A leitura automática do documento ficou com dúvida em algum dado do cliente (CPF, RG, pai, mãe, naturalidade, número da CNH ou nascimento).',v:['Confira cada campo em amarelo com o documento original e corrija o que estiver errado.','Na CNH, o RG é o primeiro número do campo DOC. IDENTIDADE e o número da CNH é o Nº REGISTRO (11 dígitos).','A CNH não tem naturalidade: pergunte ao cliente a cidade onde nasceu.','Se a foto estiver com reflexo ou cortada, fotografe de novo.'],chat:'Confirme que o vendedor conferiu os campos em amarelo com o documento original. Venda com código 444 só é aprovada depois da conferência da IA na análise.'},
+  "1090":{t:'Biometria recusada',g:'venda',x:'O rosto da selfie não confere com o documento, ou a foto parece de tela ou papel.',v:['Tire a selfie do próprio cliente, presente na loja, de frente, com boa luz.','Tire de novo a foto do documento se ela estiver escura ou com reflexo.','Se recusar de novo, não insista: a venda não pode ser aprovada.'],chat:'Biometria recusada é bloqueio de segurança. Não libere a venda sem a selfie do próprio cliente conferida pela IA.'} }); }catch(e){}
+try{ if(typeof COD_RX!=='undefined'){ COD_RX.unshift([/biometria|rosto n[ãa]o confere|selfie/i,1090],[/IA (ficou em d[úu]vida|n[ãa]o conferiu)|dados do cliente/i,444]); } }catch(e){}
+
+/* ---------- 5. IA dos documentos: regras extras, segunda leitura e conferência ---------- */
+const PROMPT_DOC_REFORCO=`
+REGRAS EXTRAS DE CONFERÊNCIA (erros que já aconteceram, siga com atenção):
+A. "cpf": 11 dígitos do campo CPF. Nunca use o número do RG, o Nº REGISTRO da CNH, o número do espelho (impresso na lateral ou em vermelho) nem o RENACH.
+B. "rg": no RG antigo é o REGISTRO GERAL. Na CNH é SOMENTE o primeiro número do campo "DOC. IDENTIDADE / ÓRG. EMISSOR / UF" (sem órgão e sem UF; órgão e UF vão em "orgao_emissor" e "uf_emissor"). Nunca repita o CPF no RG.
+C. Filiação: copie os nomes exatamente. No RG e na CNH costuma vir primeiro o PAI e depois a MÃE. Se houver só um nome, ele é a mãe ("nome_mae") e "nome_pai" fica "". "nome_pai" nunca é igual a "nome_mae" nem ao nome do titular.
+D. "naturalidade": cidade e UF onde a pessoa nasceu (RG antigo e CIN). A CNH não tem naturalidade: o campo LOCAL da CNH é o local de emissão. Em CNH deixe "naturalidade" vazio.
+E. "numero_cnh": é o Nº REGISTRO, com 11 dígitos. Não confunda com o número do espelho, o RENACH ou o CPF.
+F. "data_nascimento" é a do titular. Não use emissão, validade nem 1ª habilitação.
+G. Campo cortado, com reflexo ou ilegível: deixe "" e dê confiança abaixo de 60. Inclua em "confianca" também "nome_pai", "naturalidade" e "numero_cnh".`;
+const PROMPT_DOC_CONF=`Confira SOMENTE estes dados neste documento brasileiro de identidade (frente e verso do mesmo documento). Copie exatamente como impresso, sem corrigir nem completar. Campo que não existe no documento ou está ilegível: "".
+- cpf: 11 dígitos do campo CPF (nunca RG, Nº REGISTRO da CNH, espelho ou RENACH).
+- rg: RG antigo = REGISTRO GERAL; CNH = só o primeiro número do campo DOC. IDENTIDADE.
+- nome_pai e nome_mae: da FILIAÇÃO (em RG e CNH normalmente o pai vem primeiro). Um só nome = mãe.
+- naturalidade: cidade/UF de nascimento (a CNH não tem; o LOCAL da CNH é o local de emissão: deixe "").
+- numero_cnh: Nº REGISTRO da CNH (11 dígitos), "" se não for CNH.
+- data_nascimento: DD/MM/AAAA do titular.
+Responda SOMENTE com JSON: {"cpf":"","rg":"","nome_pai":"","nome_mae":"","naturalidade":"","numero_cnh":"","data_nascimento":""}`;
+if(typeof iaVisao==='function'){ const _iv4=iaVisao; iaVisao=function(prompt,imagens,maxTok){ try{ if(typeof PROMPT_DOC==='string'&&String(prompt).startsWith(PROMPT_DOC)&&!String(prompt).includes('REGRAS EXTRAS DE CONFERÊNCIA')) prompt=prompt+PROMPT_DOC_REFORCO; }catch(e){} return _iv4(prompt,imagens,maxTok); }; }
+function r4CnhOk(n){ n=onlyDig(n); if(n.length!==11||/^(\d)\1{10}$/.test(n)) return false;
+  let s=0; for(let i=0,j=9;i<9;i++,j--) s+=+n[i]*j; let d1=s%11, inc=0; if(d1>=10){ d1=0; inc=2; }
+  s=0; for(let i=0,j=1;i<9;i++,j++) s+=+n[i]*j; let d2=s%11; d2=d2>=10?0:d2; d2=(d2-inc+11)%11; if(d2>=10) d2=0;
+  return +n[9]===d1&&+n[10]===d2; }
+const R4_ROT={cpf:'CPF',rg:'RG',pai:'nome do pai',mae:'nome da mãe',naturalidade:'naturalidade',cnh:'número da CNH',nasc:'data de nascimento',nome:'nome',orgao:'órgão emissor',validadeDoc:'validade'};
+if(typeof normalizarDoc==='function'){ const _nd4=normalizarDoc; normalizarDoc=async function(r,...x){ const out=await _nd4.call(this,r,...x);
+  try{ const d=out.d, duv=new Set(out.duv||[]), conf=r?.confianca||{}, cnh=(S.w?.docTipo==='CNH')||String(r?.tipo||'').toUpperCase()==='CNH';
+    Object.entries({nome_pai:'pai',naturalidade:'naturalidade',numero_cnh:'cnh',orgao_emissor:'orgao'}).forEach(([k,c])=>{ if(conf[k]!=null&&+conf[k]<80&&d[c]) duv.add(c); });
+    if(d.pai&&(r4Norm(d.pai)===r4Norm(d.mae)||r4Norm(d.pai)===r4Norm(d.nome))){ d.pai=''; duv.add('pai'); }
+    if(d.mae&&r4Norm(d.mae)===r4Norm(d.nome)) duv.add('mae');
+    if(onlyDig(d.rg)&&onlyDig(d.rg)===d.cpf){ d.rg=''; duv.add('rg'); }
+    if(cnh){ const m=String(d.rg||'').trim().match(/^[0-9Xx.\-\/]+/); if(m&&m[0]!==String(d.rg).trim()) d.rg=m[0].replace(/[.\/-]+$/,'');
+      d.naturalidade=''; if(!d.cnh||!r4CnhOk(d.cnh)) duv.add('cnh'); if(d.cnh&&d.cnh===d.cpf){ d.cnh=''; duv.add('cnh'); } }
+    else if(d.cnh&&!r4CnhOk(d.cnh)) duv.add('cnh');
+    /* segunda leitura só dos campos que mais erram: o que não bater fica em amarelo para o vendedor conferir */
+    const fotos=S.w?.fotos; if(iaChave()&&fotos?.frente?.ia){ try{
+      const k=await iaVisao(PROMPT_DOC_CONF,[fotos.frente.ia,...(fotos.verso?[fotos.verso.ia]:[])],300);
+      const cmp=[['cpf',onlyDig(k.cpf),d.cpf,'d'],['rg',k.rg,d.rg,'a'],['pai',k.nome_pai,d.pai,'n'],['mae',k.nome_mae,d.mae,'n'],['nasc',isoDeBR(k.data_nascimento),d.nasc,'x']];
+      if(!cnh) cmp.push(['naturalidade',k.naturalidade,d.naturalidade,'n']); else cmp.push(['cnh',onlyDig(k.numero_cnh),d.cnh,'d']);
+      for(const [c,b,a,t] of cmp){ const A=t==='d'?onlyDig(a):t==='a'?r4Cod(a):t==='n'?r4Norm(a):String(a||''), B=t==='d'?onlyDig(b):t==='a'?r4Cod(b):t==='n'?r4Norm(b):String(b||'');
+        if((A||B)&&A!==B){ duv.add(c); if(!A&&B&&c!=='cpf') d[c]=t==='n'?nomeProprio(b):t==='d'?onlyDig(b):String(b).trim(); } }
+      if(cpfOk(onlyDig(k.cpf))&&!cpfOk(d.cpf)) d.cpf=onlyDig(k.cpf);
+    }catch(e){ console.warn('2ª leitura',e); } }
+    out.duv=[...duv];
+  }catch(e){ console.warn('conferência do documento',e); }
+  return out; }; }
+if(typeof lerDoc==='function'){ const _ld4=lerDoc; lerDoc=async function(...a){ const r=await _ld4.apply(this,a);
+  try{ const dv=(S.w?.duvidas||[]).filter(k=>R4_ROT[k]); if(S.w?.ia&&!S.w.ia.manual&&dv.length) toast(`A IA ficou em dúvida em: ${dv.map(k=>R4_ROT[k]).join(', ')}. Confira com o documento original os campos em amarelo antes de seguir. Código 444`,'err'); }catch(e){}
+  return r; }; }
+if(typeof docOk==='function'){ const _do4=docOk; docOk=async function(...a){
+  try{ const w=S.w, dv=(w?.duvidas||[]).filter(k=>R4_ROT[k]);
+    if(dv.length&&w._r4conf!==dv.join()){ if(!confirm(`A IA marcou com dúvida: ${dv.map(k=>R4_ROT[k]).join(', ')}.\n\nVocê conferiu esses dados com o documento ORIGINAL do cliente?`)) return; w._r4conf=dv.join(); } }catch(e){}
+  return _do4.apply(this,a); }; }
+if(typeof validarSelfie==='function'){ const _vs4=validarSelfie; validarSelfie=async function(...a){ const r=await _vs4.apply(this,a);
+  try{ const f=S.w?.face; if(f&&f.aprovado===false&&f.motivo&&!/Validando/.test(f.motivo)) toast(`Biometria recusada: ${f.motivo} Código 1090`,'err'); }catch(e){}
+  return r; }; }
+
+/* ---------- 6. aprovação: só com score e com a IA conferindo documento e biometria ---------- */
+async function r4ConferenciaIA(v,{forcar=false}={}){
+  if(!forcar&&v.conferenciaIA?.ok) return v.conferenciaIA;
+  const out={em:Date.now(),por:S.me.nome,ok:false,doc:null,face:null,motivos:[]};
+  if(!iaChave()) throw Object.assign(new Error('A IA não está configurada (Configurações → IA). Sem ela não dá para conferir documento e biometria.'),{semIA:true});
+  const dc=await DB.get('docs',v.id).catch(()=>null);
+  if(!dc?.frente){ out.motivos.push('sem a foto do documento para a IA conferir (código 444)'); return out; }
+  const c=v.cliente||{};
+  try{ const r=await iaVisao(PROMPT_DOC+(dc.docDigital?PROMPT_DOC_DIGITAL:''),[dc.frente,...(dc.verso?[dc.verso]:[])],700);
+    const cpf=onlyDig(r.cpf), nasc=isoDeBR(r.data_nascimento), okCpf=!cpf||cpf===onlyDig(v.clienteCpf||c.cpf), okNome=!r.nome||nomesBatem(r.nome,c.nome||v.clienteNome), okNasc=!nasc||!c.nasc||nasc===c.nasc;
+    out.doc={legivel:r.legivel!==false,original:r.documento_original!==false,cpf:okCpf,nome:okNome,nasc:okNasc};
+    if(r.legivel===false) out.motivos.push('a IA não conseguiu ler o documento (código 444)');
+    if(!okCpf) out.motivos.push(`o CPF do documento (${cpf}) não bate com o do cadastro (código 444)`);
+    if(!okNome) out.motivos.push('o nome do documento não bate com o do cadastro (código 444)');
+    if(!okNasc) out.motivos.push('a data de nascimento do documento não bate com a do cadastro (código 444)');
+    if(r.documento_original===false&&!dc.docDigital) out.motivos.push('a IA não reconheceu o documento como original (código 444)');
+  }catch(e){ if(e.semIA) throw e; throw Object.assign(new Error('A IA não respondeu na conferência do documento: '+(e.message||e)),{semIA:true}); }
+  const f=v.verificacao?.face||{}, mp=r4Norm(f.mesma_pessoa);
+  if(mp==='nao') out.motivos.push('biometria recusada na venda: o rosto não confere com o documento (código 1090)');
+  else if(mp==='sim'&&f.aprovado!==false&&!f.falhaIA&&!f.simulado) out.face={mesma_pessoa:'sim',confianca:f.confianca??null,fonte:'venda'};
+  else if(!dc.selfie) out.motivos.push('sem a selfie para a IA conferir (código 1090)');
+  else { try{ const r=await iaVisao(PROMPT_FACE,[dc.selfie,dc.frente],400), m=r4Norm(r.mesma_pessoa);
+      out.face={mesma_pessoa:m,confianca:r.confianca??null,tela:!!r.foto_de_tela_ou_papel,fonte:'analise'};
+      if(m!=='sim'||r.foto_de_tela_ou_papel||(r.confianca!=null&&+r.confianca<70)) out.motivos.push(`biometria recusada: ${r.foto_de_tela_ou_papel?'a selfie parece foto de tela ou papel':m==='nao'?'o rosto não confere com o documento':'a IA não confirmou que é a mesma pessoa'} (código 1090)`);
+    }catch(e){ throw Object.assign(new Error('A IA não respondeu na conferência da biometria: '+(e.message||e)),{semIA:true}); } }
+  out.ok=!out.motivos.length;
+  await DB.set('vendas',v.id,{conferenciaIA:out}).catch(()=>{});
+  await log(out.ok?'IA conferiu documento e biometria':'IA barrou a aprovação',v.id,out.ok?'documento e rosto conferem':out.motivos.join('; '));
+  return out;
+}
+async function r4PodeAprovar(id,{exigeScore=true,sc=null}={}){
+  const v=await DB.get('vendas',id); if(!v) return false;
+  if(exigeScore){ const s=sc??(+$('#aScore')?.value||0), min=+S.cfg?.scoreMinAprovar||0;
+    if(!(s>0)) { toast('Para aprovar, informe o score do cliente.','err'); return false; }
+    if(min&&s<min){ toast(`Score ${s} abaixo do mínimo para aprovar (${min}).`,'err'); return false; } }
+  toast('A IA está conferindo o documento e a biometria…');
+  try{ const r=await r4ConferenciaIA(v); if(r.ok) return true;
+    toast('Aprovação bloqueada: '+r.motivos.join('; ')+'. Código '+(r.motivos.some(m=>/1090/.test(m))?1090:444),'err'); return false; }
+  catch(e){ if(e.semIA&&can('DONO')&&confirm(e.message+'\n\nSó o dono pode aprovar sem a conferência da IA. Você conferiu pessoalmente o documento original e o rosto do cliente?')){
+      await DB.set('vendas',id,{conferenciaIA:{em:Date.now(),por:S.me.nome,ok:true,manualDono:true,motivos:[e.message]}}).catch(()=>{}); await log('Aprovação sem a IA (dono conferiu pessoalmente)',id,e.message); return true; }
+    toast(e.message+' Código 444','err'); return false; }
+}
+if(typeof decidir==='function'){ const _dc4=decidir; decidir=async function(id,r,...x){ if(r!=='REPROVADA'){ if(['cpf','bio','doc'].some(k=>$('#ck_'+k)&&!$('#ck_'+k).checked)) return _dc4.call(this,id,r,...x); if(!(await r4PodeAprovar(id))) return; } return _dc4.call(this,id,r,...x); }; }
+if(typeof aprovarReprovada==='function'){ const _ar4=aprovarReprovada; aprovarReprovada=async function(id,...x){ if(!(await r4PodeAprovar(id,{exigeScore:false}))) return; return _ar4.call(this,id,...x); }; }
+Object.assign(ACT,{ r4Conferir:async d=>{ const v=await DB.get('vendas',d.id); if(!v) return; try{ const r=await r4ConferenciaIA(v,{forcar:true}); toast(r.ok?'A IA conferiu: documento e rosto conferem.':'A IA barrou: '+r.motivos.join('; '),r.ok?'ok':'err'); }catch(e){ toast(e.message,'err'); } } });
+
+/* ---------- 7. renda por faixa e regime de trabalho ---------- */
+const R4_FAIXAS=[['1500','Até R$ 1.500'],['2000','R$ 1.500 a R$ 2.500'],['3000','R$ 2.500 a R$ 3.500'],['4000','R$ 3.500 a R$ 4.500'],['5000','Acima de R$ 4.500']];
+const R4_REGIMES=['CLT','PJ','Autônomo','MEI','Servidor público','Aposentado ou pensionista','Outros'];
+const r4FaixaDe=n=>{ n=+n||0; if(!n) return ''; return n<=1500?'1500':n<=2500?'2000':n<=3500?'3000':n<=4500?'4000':'5000'; };
+function r4CamposRenda(){
+  const inp=$('#cRenda'); if(!inp||inp.tagName==='SELECT') return;
+  const w=S.w||{}, val=R4_FAIXAS.some(f=>f[0]===String(inp.value))?String(inp.value):r4FaixaDe(inp.value), lab=inp.closest('label');
+  const sel=document.createElement('select'); sel.id='cRenda'; sel.innerHTML=`<option value="">Selecione…</option>${R4_FAIXAS.map(([v,t])=>`<option value="${v}" ${v===val?'selected':''}>${t}</option>`).join('')}`;
+  inp.replaceWith(sel); if(lab&&lab.firstChild&&lab.firstChild.nodeType===3) lab.firstChild.textContent='Renda mensal *';
+  const reg=w.contato?.regime||w._r4regime||'';
+  lab?.insertAdjacentHTML('afterend',`<label>Regime de trabalho *<select id="cRegime"><option value="">Selecione…</option>${R4_REGIMES.map(r=>`<option ${r===reg?'selected':''}>${r}</option>`).join('')}</select></label>`);
+  $('#cRegime').onchange=e=>{ S.w._r4regime=e.target.value; };
+}
+if(typeof passoContato==='function'){ const _pc4=passoContato; passoContato=async function(...a){ const r=await _pc4.apply(this,a); try{ r4CamposRenda(); }catch(e){ console.warn('renda',e); } return r; }; }
+if(typeof enviarAnalise==='function'){ const _ea4=enviarAnalise; enviarAnalise=async function(btn,...x){
+  const reg=$('#cRegime')?.value||'', rf=$('#cRenda')?.value||'';
+  if($('#cRegime')&&!reg){ const e=$('#telErro'); if(e) e.textContent='Informe o regime de trabalho do cliente (CLT, PJ, autônomo, MEI, servidor público…).'; return; }
+  if($('#cRenda')?.tagName==='SELECT'&&!rf){ const e=$('#telErro'); if(e) e.textContent='Escolha a faixa de renda mensal do cliente.'; return; }
+  S.w._r4regime=reg; S.w._r4inj={regime:reg,rendaFaixa:(R4_FAIXAS.find(f=>f[0]===rf)||[])[1]||''};
+  try{ return await _ea4.call(this,btn,...x); } finally{ if(S.w){ S.w._r4inj=null; if(S.w.contato) S.w.contato.regime=reg; } } }; }
+{ const _bt4=DB.batch; DB.batch=async function(ops,...x){
+  try{ if(Array.isArray(ops)) for(const o of ops){
+    if(o?.c==='vendas'&&o.data&&o.data.status==='ANALISE'&&o.data.numero&&o.data.cliente){
+      if(!o.data.protocolo) o.data={...o.data,protocolo:r4Protocolo(o.data.numero,o.data.criadoEm)};
+      if(S.w?._r4inj) o.data={...o.data,cliente:{...o.data.cliente,...S.w._r4inj}}; }
+    if(o?.c==='clientes'&&o.data&&S.w?._r4inj) o.data={...o.data,...S.w._r4inj}; } }catch(e){}
+  return _bt4.call(this,ops,...x); }; }
+
+/* ---------- 8. contrato assinado vai para o e-mail do cliente ---------- */
+if(typeof registrarAssinatura==='function'){ const _ra4=registrarAssinatura; registrarAssinatura=async function(id,o,...x){ const r=await _ra4.call(this,id,o,...x);
+  try{ if(fb&&servLigado()) apiServ('assinatura',{acao:'enviarContrato',vendaId:id}).then(j=>{ if(j?.enviado&&!j.ja) toast('Cópia do contrato enviada para o e-mail do cliente ('+j.para+').','ok'); else if(j&&!j.enviado) toast('Contrato assinado. Não foi para o e-mail: '+j.motivo+'.'); }).catch(e=>console.warn('contrato por e-mail',e.message)); }catch(e){}
+  return r; }; }
+Object.assign(ACT,{ r4ReenviarContrato:async d=>{ try{ const j=await apiServ('assinatura',{acao:'enviarContrato',vendaId:d.id,reenviar:true}); toast(j.enviado?'Contrato enviado para '+j.para:'Não enviado: '+j.motivo,j.enviado?'ok':'err'); }catch(e){ toast(e.message,'err'); } } });
+
+/* ---------- 9. notebook aprovado sozinho quando está dentro da loja ---------- */
+if(typeof nbCadastrar==='function'){ const _nc4=nbCadastrar; nbCadastrar=async function(btn,...x){ const r=await _nc4.call(this,btn,...x);
+  try{ if(fb&&!DEMO&&servLigado()&&['VENDEDOR','GERENTE'].includes(S.me?.role)){ const d=await DB.get('dispositivos',nbDocId()).catch(()=>null);
+    if(d?.status==='PENDENTE'){ const j=await apiServ('notebook-auto',{nb:nbId()});
+      if(j.aprovado){ try{ _nbCache=null; }catch(e){} toast('Notebook aprovado automaticamente: ele está dentro da loja.','ok'); render(); }
+      else if(j.motivo) toast('O notebook ficou para o suporte aprovar: '+j.motivo+'.'); } } }catch(e){ console.warn('notebook automático',e.message); }
+  return r; }; }
+if(typeof PAGES!=='undefined'&&PAGES.notebooks){ const _pn4=PAGES.notebooks; PAGES.notebooks=async(...a)=>{ const r=await _pn4(...a);
+  try{ if(can('DONO','SUPORTE')&&$('#topActions')&&!$('#r4NbAuto')) $('#topActions').insertAdjacentHTML('afterbegin','<button class="btn gold" id="r4NbAuto" data-act="r4NbAuto">Aprovar os que estão na loja</button>'); }catch(e){}
+  return r; }; }
+Object.assign(ACT,{ r4NbAuto:async(d,b)=>{ if(b) b.disabled=true; try{ const j=await apiServ('notebook-auto',{todos:true}); toast(`${j.aprovados} de ${j.conferidos} notebook(s) aprovado(s) pela localização da loja.`,'ok'); render(); }catch(e){ toast(e.message,'err'); if(b) b.disabled=false; } } });
+
+/* ---------- 10. IMEI conferido na devolução e na busca do aparelho ---------- */
+async function r4ImeiBloqueios(imei){
+  const q=[['imei','==',imei]], q2=[['imei2','==',imei]]; if(S.me?.role==='GERENTE'){ q.push(['lojaId','==',S.me.lojaId||'']); q2.push(['lojaId','==',S.me.lojaId||'']); }
+  const [a,b]=await Promise.all([DB.list('aparelhos',q).catch(()=>[]),DB.list('aparelhos',q2).catch(()=>[])]);
+  const m={}; [...a,...b].forEach(x=>m[x.id]=x); return Object.values(m).filter(x=>x.roubo&&!x.roubo.liberadoEm);
+}
+function r4ImeiVerificar(v,titulo){ return new Promise(res=>{
+  const esperados=[v?.aparelho?.imei,v?.aparelho?.imei2].map(onlyDig).filter(Boolean);
+  openModal(`<h2>${esc(titulo||'Conferir o IMEI do aparelho')}</h2>
+    <p class="muted" style="margin-top:0">Disque <b>*#06#</b> no aparelho que está na sua mão e digite o IMEI que aparece. O sistema confere se é o aparelho da venda nº ${esc(String(v?.numero||''))} e se o cliente não pediu bloqueio (roubo, furto ou perda) neste IMEI.</p>
+    <label>IMEI do aparelho<input id="r4Imei" class="r4-imei" inputmode="numeric" maxlength="17" autocomplete="off" placeholder="15 dígitos"></label><div id="r4ImeiR" class="small mt"></div>
+    <div class="row mt" style="justify-content:flex-end"><button class="btn" id="r4ImeiN">Cancelar</button><button class="btn gold" id="r4ImeiOk">Conferir</button></div>`);
+  let fim=false; const sair=x=>{ if(fim) return; fim=true; closeModal(); res(x); };
+  $('#r4ImeiN').onclick=()=>sair(null);
+  $('#r4ImeiOk').onclick=async()=>{ const im=onlyDig($('#r4Imei').value), box=$('#r4ImeiR');
+    if(!imeiOk(im)){ box.innerHTML='<span style="color:#B42318">IMEI inválido. Confira os 15 dígitos na tela do *#06#.</span>'; return; }
+    if(esperados.length&&!esperados.includes(im)){ box.innerHTML=`<span style="color:#B42318"><b>Este não é o aparelho da venda.</b> O IMEI da venda termina em ${esc(esperados.map(x=>x.slice(-4)).join(' / '))}.</span>`; await log('IMEI diferente na devolução/busca',v.id,'informado '+im); return; }
+    $('#r4ImeiOk').disabled=true; box.textContent='Consultando bloqueios do IMEI…';
+    const bl=await r4ImeiBloqueios(im); $('#r4ImeiOk').disabled=false;
+    if(bl.length){ const rb=bl[0].roubo||{}; box.innerHTML=`<span style="color:#B42318"><b>Bloqueio pedido pelo cliente neste IMEI:</b> ${esc(rb.tipo||'roubo/perda')}${rb.data?' em '+esc(fmtD(rb.data)):''}${rb.bo?' · B.O. '+esc(rb.bo):''}. Não receba o aparelho: chame o SOLUTION.</span>`;
+      await log('IMEI com bloqueio pedido pelo cliente',v.id,im+' · '+(rb.tipo||'')); return; }
+    const reg={imei:im,em:Date.now(),por:S.me.nome,porUid:S.me.uid,bloqueio:false}; await log('IMEI conferido sem bloqueio',v.id,im); sair(reg); };
+  setTimeout(()=>$('#r4Imei')?.focus(),60); }); }
+if(typeof recStatus==='function'){ const _rs4=recStatus; recStatus=async function(id,q,...x){ if(q==='RECOLHIDO'){ const v=await DB.get('vendas',id); const reg=await r4ImeiVerificar(v,'Aparelho buscado: conferir o IMEI'); if(!reg) return;
+  await DB.set('vendas',id,{recolher:{...(v.recolher||{}),imeiConferido:reg}}).catch(()=>{}); } return _rs4.call(this,id,q,...x); }; }
+if(typeof retomar==='function'){ const _rt4=retomar; retomar=async function(id,...x){ const v=await DB.get('vendas',id); if(v&&!v.recolher?.imeiConferido){ const reg=await r4ImeiVerificar(v,'Aparelho buscado: conferir o IMEI'); if(!reg) return;
+  await DB.set('vendas',id,{recolher:{...(v.recolher||{}),imeiConferido:reg}}).catch(()=>{}); } return _rt4.call(this,id,...x); }; }
+if(typeof executarTroca==='function'){ const _et4=executarTroca; executarTroca=async function(tid,btn,...x){
+  const t=await DB.get('trocas',tid).catch(()=>null);
+  if(t&&t.status==='PENDENTE'&&!t.imeiConferido){ const v=await DB.get('vendas',t.vendaId).catch(()=>null);
+    const reg=await r4ImeiVerificar({...(v||{}),aparelho:{...(v?.aparelho||{}),...(t.imeiAntigo?{imei:t.imeiAntigo}:{})}},t.tipo==='DEVOLUCAO'?'Aparelho devolvido: conferir o IMEI':'Troca: conferir o IMEI do aparelho que volta');
+    if(!reg){ if(btn) btn.disabled=false; return; }
+    await DB.set('trocas',tid,{imeiConferido:reg}).catch(()=>{}); }
+  return _et4.call(this,tid,btn,...x); }; }
+
+/* ---------- 11. QR do rosto: vale no notebook mesmo depois de sair e entrar de novo ---------- */
+if(typeof rostoValido==='function'&&typeof rostoChave==='function'){ const _rv4=rostoValido, hrs=()=>(typeof SESSAO_VENDA_H!=='undefined'?SESSAO_VENDA_H:segCfg().rostoHoras);
+  const chaveNb=()=>'nxc_vs_'+(S.me?.uid||''), nbAtual=()=>{ try{ return typeof nbId==='function'?nbId():''; }catch(e){ return ''; } };
+  rostoValido=function(){
+    try{ if(_rv4()){ const o=JSON.parse(sessionStorage.getItem(rostoChave())||'null'); if(o?.em){ const reg={em:o.em,validoAte:o.em+hrs()*3600000,nb:nbAtual()}; const at=JSON.parse(localStorage.getItem(chaveNb())||'null'); if(!at||at.em!==reg.em) localStorage.setItem(chaveNb(),JSON.stringify(reg)); } return true; }
+      const l=JSON.parse(localStorage.getItem(chaveNb())||'null');
+      if(l&&l.validoAte>Date.now()&&l.nb===nbAtual()){ sessionStorage.setItem(rostoChave(),JSON.stringify({em:l.em,via:'notebook',restaurado:true})); return true; }
+    }catch(e){} return false; };
+}
+
+/* ---------- 12. links de venda: o Comercial manda todos (vendas da loja própria, envio pelos Correios) ---------- */
+const R4_CIDADES=[['cascavel','Cascavel'],['curitiba','Curitiba'],['foz-do-iguacu','Foz do Iguaçu'],['guaira','Guaíra'],['londrina','Londrina'],['marechal-candido-rondon','Marechal Cândido Rondon'],['maringa','Maringá'],['matelandia','Matelândia'],['medianeira','Medianeira'],['ponta-grossa','Ponta Grossa'],['santa-terezinha-de-itaipu','Santa Terezinha de Itaipu'],['sao-miguel-do-iguacu','São Miguel do Iguaçu'],['toledo','Toledo']];
+function r4Links(){
+  const cli=urlCliente(), ger=(window.NEXUMCELL_URLS?.gerente)||'https://nexumrh.github.io/gerente/', loja=S.cfg?.lojaComercial||S.me.lojaId||'';
+  const vn=encodeURIComponent(primeiroNome(S.me.nome)+' · '+(S.me.role==='COMERCIAL'?'Comercial NexumCell':ROLES[S.me.role]||'NexumCell'));
+  const att=`l=${encodeURIComponent(loja)}&v=${encodeURIComponent(S.me.uid)}&vn=${vn}`;
+  return [
+    ['Venda para o cliente (seus links)',[
+      ['Pré-análise de crédito',`${cli}?pre&${att}&canal=comercial`,'O cliente faz a pré-análise em 2 minutos. O pedido chega para você e a venda sai da loja própria NexumCell, com envio pelos Correios.','Faça sua pré-análise grátis e veja na hora quanto você pode comprar no crediário NexumCell:'],
+      ['Seja cliente (vitrine com os aparelhos)',`${cli}seja-cliente.html?c=${encodeURIComponent(S.me.uid)}&${att}&utm_source=comercial&utm_medium=whatsapp`,'Página com os aparelhos e a pré-análise. Os pedidos ficam marcados como seus.','Veja os aparelhos e faça sua pré-análise no crediário NexumCell:'],
+      ['Portal do cliente',cli,'Parcelas, pagamento, segunda via e suporte do cliente que já comprou.','Acesse a sua conta NexumCell:']]],
+    ['Lojas parceiras',[
+      ['Seja uma loja parceira (credenciamento)',ger+'site.html','A loja se cadastra com a localização e os dados da empresa para usar a NexumCell.','Venda celular no crediário com a trava da NexumCell na sua loja:'],
+      ...R4_CIDADES.map(([s,n])=>[`Crediário de celular · ${n}`,`${ger}crediario-celular-${s}.html`,'Página da cidade para as lojas parceiras.','Crediário de celular com trava para lojas de '+n+':'])]],
+    ['Documentos para o cliente',[
+      ['Ouvidoria',cli+'ouvidoria.html','',''],['Termos de uso',cli+'termos.html','',''],['Política de privacidade',cli+'privacidade.html','','']]]];
+}
+TABS.push({id:'linksVenda',label:'Links de venda',roles:['COMERCIAL','DONO','SUPORTE']});
+IC.linksVenda='<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>';
+if(['comercial','dono','suporte'].includes(PORTAL)&&!P.tabs.includes('linksVenda')){ const i=P.tabs.indexOf(PORTAL==='comercial'?'painelCom':'vendas'); P.tabs.splice(i>=0?i+1:P.tabs.length,0,'linksVenda'); }
+try{ const g=NAV_GRUPOS.find(x=>x[0]==='Vendas')||NAV_GRUPOS.find(x=>x[0]===''); if(g&&!g[1].includes('linksVenda')) g[1].unshift('linksVenda'); }catch(e){}
+PAGES.linksVenda=async()=>{
+  const v=$('#view'); if(!v) return; const grupos=r4Links();
+  $('#topActions').innerHTML='';
+  v.innerHTML=`<div class="card"><h2 style="margin:0">Links de venda</h2><p class="small muted" style="margin:4px 0 0">Todos os links de venda do sistema, num só lugar. Os links para o cliente saem com o seu ID: quem comprar por eles fica marcado como venda sua. A venda do Comercial é da loja própria NexumCell e o aparelho vai pelos Correios.</p>
+    ${can('DONO')?`<div class="row mt" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label style="flex:1;min-width:240px">Loja própria NexumCell (vendas do Comercial, envio pelos Correios)<select id="r4LojaCom"><option value="">Selecione…</option>${(S.lojas||[]).map(l=>`<option value="${esc(l.id)}" ${S.cfg?.lojaComercial===l.id?'selected':''}>${esc(l.nome)}${l.codigo?' · '+esc(l.codigo):''}</option>`).join('')}</select></label><button class="btn" data-act="r4LojaComSalvar">Salvar</button></div>`:(!S.cfg?.lojaComercial?'<div class="warn mt small">A loja própria do Comercial ainda não foi escolhida pelo dono. Os links funcionam, mas o pedido chega sem loja.</div>':'')}</div>
+    ${grupos.map(([g,its])=>`<div class="card mt"><h3 style="margin:0 0 10px">${esc(g)}</h3><div class="r4-lk">${its.map(([n,u,d,m])=>`<div class="it"><div><b>${esc(n)}</b>${d?`<small>${esc(d)}</small>`:''}<input readonly value="${esc(u)}"></div>
+      <div class="bt"><button class="btn sm" data-act="copiarTexto" data-t="${esc(u)}">Copiar</button>${m?`<a class="btn sm gold" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(m+' '+u)}">WhatsApp</a>`:''}<a class="btn sm" target="_blank" rel="noopener" href="${esc(u)}">Abrir</a></div></div>`).join('')}</div></div>`).join('')}`;
+};
+Object.assign(ACT,{
+  r4LojaComSalvar:async()=>{ const id=$('#r4LojaCom')?.value||''; await DB.set('config','sistema',{lojaComercial:id}); S.cfg.lojaComercial=id; await log('Loja própria do Comercial definida',id,lojaNome(id)); toast('Loja do Comercial salva','ok'); render(); },
+  r4TreinoSalvar:async()=>{ const oc=[...document.querySelectorAll('[data-r4treino]')].filter(x=>!x.checked).map(x=>x.dataset.r4treino);
+    await DB.set('config','sistema',{treinoOcultos:oc}); S.cfg.treinoOcultos=oc; r4AplicarTreino(); await log('Liberação dos treinamentos alterada','treinamento',oc.length?'ocultos: '+oc.join(', '):'todos liberados'); toast('Liberação dos treinamentos salva','ok'); render(); },
+  r4PedirId:async d=>{ try{ const a=await DB.get('atendimentos',d.id); if(!a) return; const agora=Date.now();
+    await DB.set('atendimentos',d.id,{msgs:[...(a.msgs||[]),{de:'atendente',t:R4_PEDIR_ID,em:agora,por:S.me.nome}],naoLidoUser:true,naoLidoSuporte:false,atendente:a.atendente||S.me.nome,atualizadoEm:agora}); toast('Pedido do ID enviado no chat','ok'); }catch(e){ toast(e.message,'err'); } },
+  r4ValidarId:async d=>{ const inf=($('#r4IdInf')?.value||'').trim(); if(!inf) return toast('Digite o ID que a pessoa informou','err');
+    try{ const r=await r4ValidarIdDoc(d.id,inf,S.me.nome,S.me.uid); toast(r.ok?'ID conferido e registrado':'O ID não confere com o cadastro ('+(r.cod||'sem ID')+'). Não siga com o atendimento sem confirmar quem é.',r.ok?'ok':'err');
+      const a=await DB.get('atendimentos',d.id); $('#r4IdBox')?.replaceWith(Object.assign(document.createElement('div'),{innerHTML:r4IdBoxHtml({...a,id:d.id},r.u)}).firstElementChild); }catch(e){ toast(e.message,'err'); } } });
+
+/* ---------- ligações no render ---------- */
+{ const _rd4=render; render=async function(...a){ r4AplicarTreino(); const r=await _rd4.apply(this,a); try{ r4MostrarId(); r4ObservarAtendimento(); r4GerarIds(); r4FaixaVenda(); }catch(e){} return r; }; }
+if(typeof irPasso==='function'){ const _ip4=irPasso; irPasso=async function(...a){ const r=await _ip4.apply(this,a); try{ setTimeout(()=>r4FaixaVenda().catch(()=>{}),120); }catch(e){} return r; }; }
+
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>

@@ -400,7 +400,8 @@ service cloud.firestore {
     // ---------- Atendimento (chat do vendedor/gerente com o assistente e o suporte) ----------
     match /atendimentos/{id} {
       allow read: if hasRole(['DONO', 'SUPORTE', 'FINANCEIRO']) || ((staff() || gerenteBloqueado()) && resource.data.abertoPor == request.auth.uid);
-      allow create: if (hasRole(['VENDEDOR', 'GERENTE']) && request.resource.data.abertoPor == request.auth.uid && request.resource.data.status == 'BOT')
+      // idValidacao: só o SOLUTION grava (confere o ID NexumCell de quem chamou no chat)
+      allow create: if (hasRole(['VENDEDOR', 'GERENTE']) && request.resource.data.abertoPor == request.auth.uid && request.resource.data.status == 'BOT' && !('idValidacao' in request.resource.data) && !('idValidacoes' in request.resource.data))
                     || (gerenteBloqueado() && request.resource.data.abertoPor == request.auth.uid && request.resource.data.status == 'HUMANO' && request.resource.data.categoria == 'Acesso bloqueado');
       allow update: if hasRole(['DONO', 'SUPORTE', 'FINANCEIRO'])
                     || (gerenteBloqueado() && resource.data.abertoPor == request.auth.uid && resource.data.status == 'HUMANO'
@@ -411,7 +412,7 @@ service cloud.firestore {
                     || (staff() && resource.data.abertoPor == request.auth.uid && resource.data.status != 'CONCLUIDO'
                         && request.resource.data.abertoPor == resource.data.abertoPor
                         && request.resource.data.status in ['BOT', 'HUMANO', 'CONCLUIDO']
-                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['protocolo', 'atendente', 'concluidoPor']));
+                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['protocolo', 'atendente', 'concluidoPor', 'idValidacao', 'idValidacoes']));
       allow delete: if false;
     }
 

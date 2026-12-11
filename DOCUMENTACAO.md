@@ -167,3 +167,17 @@ A tela "Inadimplência (loja, vendedor e safra)" mostra:
 - **Simulador**: tem barra da entrada, dia do pagamento de 1 a 28 e cronograma de parcelas.
 - **Aparelhos aceitos na trava**: no Catálogo, um modelo entra quando tem instalação concluída ou quando é marcado como testado (`config.aparelhosAceitos`). A regra `soAparelhosAceitos` bloqueia a venda com trava dos outros modelos.
 - **Chip retirado**: o app da trava (`Sync.kt`) trata como troca um aparelho sem chip por mais de `horasSemChip` (padrão 6 h). Isso vale quando "Quando trocarem ou tirarem o chip" está em "Travar".
+
+## 12. IDs, conferência da IA e links de venda (dez/2026)
+
+- **Treinamentos:** a aula "Crédito responsável" saiu. O Dono escolhe em Treinamento quais aulas a equipe assiste (`config.treinoOcultos`; por padrão "Empréstimos e crédito" fica oculta). Aula oculta deixa de ser obrigatória.
+- **ID NexumCell:** cada usuário tem `users.codigo` (VND-, GER-, SUP-…) e cada loja `lojas.codigo` (NXL-0001…), criados pelo portal do Dono. O ID aparece no menu, embaixo do nome do portal. O chat do portal leva `codigoUser`/`lojaCodigo`; o SOLUTION (portal e CRM) pede o ID e confere com o cadastro, gravando `atendimentos.idValidacao` (só a equipe grava).
+- **ID da venda:** a venda nasce com `protocolo` (V+AAMMDD-número), mostrado ao vendedor no cadastro. No Protocolo e no CRM aparece "Onde está a venda" com o que falta.
+- **Aprovação:** o motor (`motor.js`) não aprova sozinho sem a leitura da IA (código 444) e a biometria confirmada (código 1090). Na Análise, aprovar exige score e a conferência da IA (`vendas.conferenciaIA`: documento × cadastro e rosto × documento). Sem IA, só o Dono aprova, confirmando que conferiu pessoalmente.
+- **Leitura do documento:** regras extras no prompt (CPF, RG da CNH, filiação, naturalidade, Nº REGISTRO) e segunda leitura só dos campos que mais erram; divergência fica em amarelo com o código 444.
+- **Renda e regime:** renda por faixa (até 1.500, 1.500–2.500, 2.500–3.500, 3.500–4.500, acima) e regime (CLT, PJ, autônomo, MEI, servidor público, aposentado, outros) em `cliente.rendaFaixa` e `cliente.regime`.
+- **Contrato por e-mail** (`assinatura.js`, ação `enviarContrato`): ao assinar, a cópia vai para o e-mail do cliente pelo Brevo (`vendas.contratoEnviado`).
+- **Notebook** (`api/notebook-auto.js`): o notebook cadastrado dentro do raio da loja (localização obrigatória no credenciamento) é aprovado sozinho, respeitando o limite de notebooks.
+- **IMEI na devolução e na busca:** recolhido, retomado e troca/devolução pedem o IMEI (*#06#), conferem com a venda e barram se o cliente pediu bloqueio nesse IMEI.
+- **Sessão do QR:** a confirmação do rosto fica guardada no notebook pelas horas da sessão de venda; sair e entrar de novo não pede o QR outra vez.
+- **Links de venda:** aba nova no Comercial, Dono e SOLUTION com todos os links (pré-análise e vitrine com o ID de quem envia, site para lojas, páginas das cidades, documentos). O Dono escolhe a loja própria do Comercial (`config.lojaComercial`).

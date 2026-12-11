@@ -204,6 +204,14 @@ export async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
     parcelasMax = Number(FX.parcelas) || 0;
     ok.push(`pontuação ${sigla} (${FAIXAS_NOMES[sigla]}): entrada mínima ${entradaMin}%, até ${brl0(FX.limite)} e ${parcelasMax || '—'} parcelas`);
   }
+  // dez/2026: nenhuma venda é aprovada sem a IA conferir os documentos (código 444) e a biometria (código 1090)
+  const fcIA = vf.face || {}, iaAntes = reprova.length + manual.length, mpIA = String(fcIA.mesma_pessoa || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!vf.iaLeitura || vf.simulado) manual.push('documento não foi lido pela IA (código 444): conferir os dados com o documento');
+  else if (vf.documentoOriginal === false) manual.push('a IA não reconheceu o documento como original (código 444)');
+  else if ((c.docDuvidas || []).length) manual.push('a IA leu dados do cliente com dúvida (código 444): ' + c.docDuvidas.join(', '));
+  if (mpIA === 'nao' || fcIA.foto_de_tela_ou_papel === true) reprova.push('biometria recusada: o rosto não confere com o documento (código 1090)');
+  else if (mpIA !== 'sim' || fcIA.aprovado === false || fcIA.falhaIA) manual.push('biometria não confirmada pela IA (código 1090)');
+  const iaConferiu = reprova.length + manual.length === iaAntes;
   const resultado = reprova.length ? 'REPROVAR' : manual.length ? 'MANUAL' : 'APROVAR';
   // aprovado pelo sistema: o limite pré-aprovado fica entre R$ 1.700 e R$ 4.000 (editável nas regras do motor)
   if (resultado === 'APROVAR') limite = Math.round(Math.min(Number(R.limiteAprovMax) || 4000, Math.max(Number(R.limiteAprovMin) || 1700, limite || 0)) / 50) * 50;
@@ -228,7 +236,7 @@ export async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
     const fin = Math.max(0, (Number(v.valor) || 0) - (Number(v.entrada) || 0));
     const segOk = seg && seg.ate >= hoje() && !seg.usadoEm && (!(Number(seg.valorMax) > 0) || !fin || fin <= Number(seg.valorMax) + 0.5);
     const grave = reprova.filter((r) => !/nota interna/.test(r));
-    if (segOk && !grave.length && !N.atrasoAberto) {
+    if (segOk && !grave.length && !N.atrasoAberto && iaConferiu) {
       upd.status = 'APROVADA';
       upd.analise = { resultado: 'APROVADA', por: 'segundo-celular', porNome: 'Aprovação automática (2º celular)', em: Date.now(), score: N.score, limite: Number(seg.valorMax) || limite || null,
         obs: `Aprovado automaticamente: 2º celular liberado por ${seg.por || 'NexumCell'}${seg.vendaNumero ? ` (cliente do contrato nº ${seg.vendaNumero})` : ''}.`, checklist: { cpf: true, bio: true, doc: true }, automatico: true, segundoCelular: true };

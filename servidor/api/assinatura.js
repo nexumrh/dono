@@ -8,6 +8,7 @@
 //    trilha de auditoria e valida a assinatura. Variáveis: ZAPSIGN_TOKEN, ZAPSIGN_URL (sandbox ou produção).
 //    POST {"acao":"zapsignArquivo","vendaId":".."} devolve o link (temporário, 60 min) do PDF assinado.
 import { db, cors, exigirEquipe } from './_base.js';
+import { enviarEmail, brevoLigado } from './_brevo.js';
 
 const ZURL = () => (process.env.ZAPSIGN_URL || 'https://sandbox.api.zapsign.com.br/api/v1').replace(/\/$/, '');
 export async function zapsign(caminho, opts = {}) {
@@ -31,6 +32,37 @@ export function htmlParaMarkdown(html) {
 }
 const ipDo = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || '').trim();
 
+// dez/2026: contrato assinado vai sozinho para o e-mail do cliente (uma vez por venda; reenvio só pela equipe)
+const b64 = (txt) => { const u = new TextEncoder().encode(String(txt)); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const escC = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export async function enviarContratoEmail(vendaId, { forcar = false, por = 'Sistema' } = {}) {
+  if (!brevoLigado()) return { enviado: false, motivo: 'e-mail não configurado no servidor' };
+  const ref = db.collection('vendas').doc(String(vendaId || '')), v = (await ref.get()).data();
+  if (!v) return { enviado: false, motivo: 'venda não encontrada' };
+  const para = String(v.cliente?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) return { enviado: false, motivo: 'cliente sem e-mail cadastrado' };
+  if (v.contratoEnviado?.em && !forcar) return { enviado: true, ja: true, para: v.contratoEnviado.para };
+  if (!v.contratoTexto || !v.assinadoEm) return { enviado: false, motivo: 'contrato ainda não assinado' };
+  const nome = String(v.clienteNome || v.cliente?.nome || '').split(' ')[0] || 'cliente';
+  const dig = v.assinaturaDigital || {}, carimbo = v.carimboAssinatura || {};
+  const corpo = /<[a-z][\s\S]*>/i.test(v.contratoTexto) ? v.contratoTexto : `<pre style="white-space:pre-wrap;font-family:Arial,sans-serif">${escC(v.contratoTexto)}</pre>`;
+  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Contrato NexumCell nº ${escC(v.numero)}</title></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1B2540;max-width:820px;margin:24px auto;padding:0 16px">${corpo}
+<hr><p style="font-size:12px;color:#555">Assinado eletronicamente em ${escC(new Date(v.assinadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}${dig.codigo ? ' · código de verificação ' + escC(dig.codigo) : ''}${dig.hash ? ' · hash ' + escC(dig.hash) : ''}${carimbo.servidorData ? ' · carimbo do servidor ' + escC(carimbo.servidorData) : ''}.</p>
+${v.assinatura && /^data:image\//.test(v.assinatura) ? `<p><img src="${v.assinatura}" alt="Assinatura" style="max-width:320px"></p>` : ''}</body></html>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#F2F4F8;font-family:Arial,Helvetica,sans-serif;color:#1B2540"><div style="max-width:560px;margin:0 auto;padding:24px 14px">
+<div style="background:#0E1A3A;color:#F3D98B;border-radius:14px 14px 0 0;padding:18px 22px;font-size:19px;font-weight:bold">Seu contrato NexumCell</div>
+<div style="background:#fff;border-radius:0 0 14px 14px;padding:22px;font-size:15px;line-height:1.5"><p style="margin:0 0 14px">Olá, ${escC(nome)}.</p>
+<p style="margin:0 0 14px">Segue em anexo a cópia do contrato nº ${escC(v.numero)} que você assinou${v.lojaNome ? ' na ' + escC(v.lojaNome) : ''}. Guarde este e-mail: ele é a sua via do contrato.</p>
+${dig.codigo ? `<p style="margin:0 0 14px">Código de verificação da assinatura: <b>${escC(dig.codigo)}</b></p>` : ''}
+<p style="margin:0">Qualquer dúvida, fale com a central NexumCell pelo app ou pelo WhatsApp.</p></div>
+<p style="font-size:12px;color:#7A86A3;text-align:center;margin-top:14px">Mensagem automática do sistema NexumCell.</p></div></body></html>`;
+  await enviarEmail({ para, assunto: `Seu contrato NexumCell nº ${v.numero}`, html, texto: `Olá, ${nome}. Segue em anexo a cópia do contrato nº ${v.numero} que você assinou.`, anexos: [{ name: `contrato-nexumcell-${v.numero}.html`, content: b64(doc) }] });
+  const agora = Date.now();
+  await ref.set({ contratoEnviado: { em: agora, para, por } }, { merge: true });
+  await db.collection('logs').add({ em: agora, acao: 'Contrato enviado por e-mail ao cliente', alvo: vendaId, det: para, por });
+  return { enviado: true, para };
+}
+
 export default async function handler(req, res) {
   if (cors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
@@ -48,7 +80,12 @@ export default async function handler(req, res) {
         navegador: String(req.headers['user-agent'] || '').slice(0, 250), hashConteudo, codigo: hashConteudo.slice(0, 10).toUpperCase() };
       await ref.set({ carimbo }, { merge: true });
       if (a.vendaId) await db.collection('vendas').doc(a.vendaId).set({ carimboAssinatura: carimbo }, { merge: true });
+      if (a.vendaId) await enviarContratoEmail(a.vendaId).catch((e) => console.warn('contrato por e-mail', e.message));
       return res.status(200).json(carimbo);
+    }
+    if (b.acao === 'enviarContrato') {
+      const quem = await exigirEquipe(req, ['DONO', 'GERENTE', 'VENDEDOR', 'FINANCEIRO', 'SUPORTE', 'COMERCIAL']);
+      return res.status(200).json(await enviarContratoEmail(b.vendaId, { forcar: !!b.reenviar && ['DONO', 'FINANCEIRO', 'SUPORTE'].includes(quem.role), por: quem.nome || quem.role }));
     }
     if (b.acao === 'zapsign') {
       const quem = await exigirEquipe(req);
