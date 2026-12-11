@@ -1354,6 +1354,7 @@ async function handler2(req, res) {
   if (req.method !== "POST") return res.status(405).end();
   try {
     const q = await exigirEquipe(req, ["DONO", "GERENTE", "VENDEDOR", "SUPORTE", "COMERCIAL"]), b = req.body || {}, agora = Date.now();
+    if (b.acao === "status") return res.status(200).json({ ok: true, email: brevoLigado(), sms: brevoLigado() });
     const canal = b.canal === "email" ? "email" : "whats";
     const destino = canal === "email" ? String(b.destino || "").trim().toLowerCase() : so(b.destino);
     if (canal === "email" && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(destino)) throw erro("E-mail inv\xE1lido.");
@@ -3925,6 +3926,7 @@ async function relatorioCrm(cfg, forcar = false) {
 
 // api/motor.js
 init_base();
+init_brevo();
 var MOTOR_PADRAO = {
   modo: "sugerir",
   // desligado | sugerir | automatico
@@ -4130,7 +4132,7 @@ async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
   if (R.rgExigeCpf && c.docTipo === "RG" && vf.rgSemCpf) manual.push("RG sem o CPF impresso");
   const tel1 = (c.telefones || [])[0];
   if (R.exigirTelConfirmado && v.canal !== "COMERCIAL" && !await contatoConfirmado("whats", tel1).catch(() => false)) manual.push("WhatsApp do cliente n\xE3o confirmado por c\xF3digo");
-  if (R.exigirEmailConfirmado && v.canal !== "COMERCIAL" && !(c.email && await contatoConfirmado("email", c.email).catch(() => false))) manual.push("e-mail do cliente n\xE3o confirmado por c\xF3digo");
+  if (R.exigirEmailConfirmado && brevoLigado() && v.canal !== "COMERCIAL" && !(c.email && await contatoConfirmado("email", c.email).catch(() => false))) manual.push("e-mail do cliente n\xE3o confirmado por c\xF3digo");
   if (R.exigirDocOriginal && vf.documentoOriginal === false) manual.push("documento parece c\xF3pia ou foto de tela");
   if (R.exigirRosto && vf.face?.mesma_pessoa && vf.face.mesma_pessoa !== "sim") manual.push(`rosto x documento: ${vf.face.mesma_pessoa}`);
   if (!R.aceitarEditados && (vf.editados || []).length) manual.push("dados do documento editados \xE0 m\xE3o: " + vf.editados.join(", "));
@@ -4209,6 +4211,13 @@ async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
     parcelasMax = Number(FX.parcelas) || 0;
     ok.push(`pontua\xE7\xE3o ${sigla} (${FAIXAS_NOMES[sigla]}): entrada m\xEDnima ${entradaMin}%, at\xE9 ${brl0(FX.limite)} e ${parcelasMax || "\u2014"} parcelas`);
   }
+  const fcIA = vf.face || {}, iaAntes = reprova.length + manual.length, mpIA = String(fcIA.mesma_pessoa || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (!vf.iaLeitura || vf.simulado) manual.push("documento n\xE3o foi lido pela IA (c\xF3digo 444): conferir os dados com o documento");
+  else if (vf.documentoOriginal === false) manual.push("a IA n\xE3o reconheceu o documento como original (c\xF3digo 444)");
+  else if ((c.docDuvidas || []).length) manual.push("a IA leu dados do cliente com d\xFAvida (c\xF3digo 444): " + c.docDuvidas.join(", "));
+  if (mpIA === "nao" || fcIA.foto_de_tela_ou_papel === true) reprova.push("biometria recusada: o rosto n\xE3o confere com o documento (c\xF3digo 1090)");
+  else if (mpIA !== "sim" || fcIA.aprovado === false || fcIA.falhaIA) manual.push("biometria n\xE3o confirmada pela IA (c\xF3digo 1090)");
+  const iaConferiu = reprova.length + manual.length === iaAntes;
   const resultado2 = reprova.length ? "REPROVAR" : manual.length ? "MANUAL" : "APROVAR";
   if (resultado2 === "APROVAR") limite2 = Math.round(Math.min(Number(R.limiteAprovMax) || 4e3, Math.max(Number(R.limiteAprovMin) || 1700, limite2 || 0)) / 50) * 50;
   if (resultado2 === "APROVAR" && R.faixasLigado && Number(FX.limite) > 0) limite2 = Math.min(limite2, Math.floor(Number(FX.limite) / 50) * 50);
@@ -4255,7 +4264,7 @@ async function avaliarVenda(vendaId, { soSegundo = false } = {}) {
     const fin = Math.max(0, (Number(v.valor) || 0) - (Number(v.entrada) || 0));
     const segOk = seg && seg.ate >= hoje() && !seg.usadoEm && (!(Number(seg.valorMax) > 0) || !fin || fin <= Number(seg.valorMax) + 0.5);
     const grave = reprova.filter((r) => !/nota interna/.test(r));
-    if (segOk && !grave.length && !N.atrasoAberto) {
+    if (segOk && !grave.length && !N.atrasoAberto && iaConferiu) {
       upd.status = "APROVADA";
       upd.analise = {
         resultado: "APROVADA",
@@ -4433,9 +4442,9 @@ var kSafe = (k) => String(k).replace(/[/:]/g, "_");
 async function transcrever(b) {
   const chave = await chaveIA();
   if (!chave) throw erro9("IA sem chave");
-  const b64 = String(b.audio || "").replace(/^data:[^,]+,/, "");
-  if (!b64 || b64.length > 9e6) throw erro9("\xC1udio vazio ou longo demais (m\xE1ximo 3 minutos)");
-  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), tipo = String(b.tipo || "audio/webm");
+  const b642 = String(b.audio || "").replace(/^data:[^,]+,/, "");
+  if (!b642 || b642.length > 9e6) throw erro9("\xC1udio vazio ou longo demais (m\xE1ximo 3 minutos)");
+  const bin = Uint8Array.from(atob(b642), (c) => c.charCodeAt(0)), tipo = String(b.tipo || "audio/webm");
   const fd = new FormData();
   fd.append("file", new Blob([bin], { type: tipo }), "audio." + (tipo.includes("mp4") ? "mp4" : tipo.includes("ogg") ? "ogg" : "webm"));
   fd.append("model", "whisper-large-v3-turbo");
@@ -6058,6 +6067,7 @@ async function handler21(req, res) {
 
 // api/assinatura.js
 init_base();
+init_brevo();
 var ZURL = () => (process.env.ZAPSIGN_URL || "https://sandbox.api.zapsign.com.br/api/v1").replace(/\/$/, "");
 async function zapsign(caminho, opts = {}) {
   if (!process.env.ZAPSIGN_TOKEN) throw new Error("ZapSign n\xE3o configurada (falta ZAPSIGN_TOKEN no servidor)");
@@ -6074,6 +6084,40 @@ function htmlParaMarkdown(html) {
   return String(html || "").replace(/<h[1-3][^>]*>(.*?)<\/h[1-3]>/gis, "\n## $1\n").replace(/<h4[^>]*>(.*?)<\/h4>/gis, "\n### $1\n").replace(/<(b|strong)>(.*?)<\/\1>/gis, "**$2**").replace(/<li[^>]*>/gi, "\n- ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 var ipDo = (req) => String(req.headers["cf-connecting-ip"] || req.headers["x-real-ip"] || String(req.headers["x-forwarded-for"] || "").split(",")[0] || "").trim();
+var b64 = (txt7) => {
+  const u = new TextEncoder().encode(String(txt7));
+  let s = "";
+  for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
+  return btoa(s);
+};
+var escC = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+async function enviarContratoEmail(vendaId, { forcar = false, por = "Sistema" } = {}) {
+  if (!brevoLigado()) return { enviado: false, motivo: "e-mail n\xE3o configurado no servidor" };
+  const ref = db.collection("vendas").doc(String(vendaId || "")), v = (await ref.get()).data();
+  if (!v) return { enviado: false, motivo: "venda n\xE3o encontrada" };
+  const para = String(v.cliente?.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) return { enviado: false, motivo: "cliente sem e-mail cadastrado" };
+  if (v.contratoEnviado?.em && !forcar) return { enviado: true, ja: true, para: v.contratoEnviado.para };
+  if (!v.contratoTexto || !v.assinadoEm) return { enviado: false, motivo: "contrato ainda n\xE3o assinado" };
+  const nome = String(v.clienteNome || v.cliente?.nome || "").split(" ")[0] || "cliente";
+  const dig5 = v.assinaturaDigital || {}, carimbo = v.carimboAssinatura || {};
+  const corpo = /<[a-z][\s\S]*>/i.test(v.contratoTexto) ? v.contratoTexto : `<pre style="white-space:pre-wrap;font-family:Arial,sans-serif">${escC(v.contratoTexto)}</pre>`;
+  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Contrato NexumCell n\xBA ${escC(v.numero)}</title></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1B2540;max-width:820px;margin:24px auto;padding:0 16px">${corpo}
+<hr><p style="font-size:12px;color:#555">Assinado eletronicamente em ${escC(new Date(v.assinadoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))}${dig5.codigo ? " \xB7 c\xF3digo de verifica\xE7\xE3o " + escC(dig5.codigo) : ""}${dig5.hash ? " \xB7 hash " + escC(dig5.hash) : ""}${carimbo.servidorData ? " \xB7 carimbo do servidor " + escC(carimbo.servidorData) : ""}.</p>
+${v.assinatura && /^data:image\//.test(v.assinatura) ? `<p><img src="${v.assinatura}" alt="Assinatura" style="max-width:320px"></p>` : ""}</body></html>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#F2F4F8;font-family:Arial,Helvetica,sans-serif;color:#1B2540"><div style="max-width:560px;margin:0 auto;padding:24px 14px">
+<div style="background:#0E1A3A;color:#F3D98B;border-radius:14px 14px 0 0;padding:18px 22px;font-size:19px;font-weight:bold">Seu contrato NexumCell</div>
+<div style="background:#fff;border-radius:0 0 14px 14px;padding:22px;font-size:15px;line-height:1.5"><p style="margin:0 0 14px">Ol\xE1, ${escC(nome)}.</p>
+<p style="margin:0 0 14px">Segue em anexo a c\xF3pia do contrato n\xBA ${escC(v.numero)} que voc\xEA assinou${v.lojaNome ? " na " + escC(v.lojaNome) : ""}. Guarde este e-mail: ele \xE9 a sua via do contrato.</p>
+${dig5.codigo ? `<p style="margin:0 0 14px">C\xF3digo de verifica\xE7\xE3o da assinatura: <b>${escC(dig5.codigo)}</b></p>` : ""}
+<p style="margin:0">Qualquer d\xFAvida, fale com a central NexumCell pelo app ou pelo WhatsApp.</p></div>
+<p style="font-size:12px;color:#7A86A3;text-align:center;margin-top:14px">Mensagem autom\xE1tica do sistema NexumCell.</p></div></body></html>`;
+  await enviarEmail({ para, assunto: `Seu contrato NexumCell n\xBA ${v.numero}`, html, texto: `Ol\xE1, ${nome}. Segue em anexo a c\xF3pia do contrato n\xBA ${v.numero} que voc\xEA assinou.`, anexos: [{ name: `contrato-nexumcell-${v.numero}.html`, content: b64(doc) }] });
+  const agora = Date.now();
+  await ref.set({ contratoEnviado: { em: agora, para, por } }, { merge: true });
+  await db.collection("logs").add({ em: agora, acao: "Contrato enviado por e-mail ao cliente", alvo: vendaId, det: para, por });
+  return { enviado: true, para };
+}
 async function handler22(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).end();
@@ -6098,7 +6142,12 @@ async function handler22(req, res) {
       };
       await ref.set({ carimbo }, { merge: true });
       if (a.vendaId) await db.collection("vendas").doc(a.vendaId).set({ carimboAssinatura: carimbo }, { merge: true });
+      if (a.vendaId) await enviarContratoEmail(a.vendaId).catch((e) => console.warn("contrato por e-mail", e.message));
       return res.status(200).json(carimbo);
+    }
+    if (b.acao === "enviarContrato") {
+      const quem = await exigirEquipe(req, ["DONO", "GERENTE", "VENDEDOR", "FINANCEIRO", "SUPORTE", "COMERCIAL"]);
+      return res.status(200).json(await enviarContratoEmail(b.vendaId, { forcar: !!b.reenviar && ["DONO", "FINANCEIRO", "SUPORTE"].includes(quem.role), por: quem.nome || quem.role }));
     }
     if (b.acao === "zapsign") {
       const quem = await exigirEquipe(req);
@@ -6282,6 +6331,7 @@ function lojaLimpa(l, i, filial) {
   if (loja.nome.length < 2 || loja.cidade.length < 2) throw erro12(`${ond}: informe o nome de identifica\xE7\xE3o da loja e a cidade.`);
   if (loja.cnpj && !cnpjOk(loja.cnpj)) throw erro12(`${ond}: CNPJ da loja inv\xE1lido.`);
   if (loja.telefone.length < 10 || loja.telefone.length > 11) throw erro12(`${ond}: telefone com DDD.`);
+  if (!l.geo || !isFinite(+l.geo.lat) || !isFinite(+l.geo.lng)) throw erro12(`${ond}: marque a localiza\xE7\xE3o da loja (GPS ou link do mapa). Ela \xE9 usada para aprovar os notebooks da loja.`);
   if (l.geo) {
     const lat = +l.geo.lat, lng = +l.geo.lng;
     if (!(lat >= -34 && lat <= 6 && lng >= -74 && lng <= -32)) throw erro12(`${ond}: a localiza\xE7\xE3o (GPS) n\xE3o est\xE1 no Brasil. Marque de novo.`);
@@ -7845,10 +7895,71 @@ async function handler39(req, res) {
   return res.status(200).json({ token: ap.id, chave });
 }
 
+// api/notebook-auto.js
+init_base();
+var rad = (x) => x * Math.PI / 180;
+function distM(a, b) {
+  const R = 6371e3, dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+async function conferir2(id, cfg) {
+  const ref = db.collection("dispositivos").doc(id), d = (await ref.get()).data();
+  if (!d) return { id, aprovado: false, motivo: "cadastro n\xE3o encontrado" };
+  if (d.status !== "PENDENTE") return { id, aprovado: d.status === "APROVADO", motivo: "j\xE1 est\xE1 " + String(d.status || "").toLowerCase() };
+  const loja = d.lojaId ? (await db.collection("lojas").doc(d.lojaId).get()).data() : null;
+  if (!loja) return { id, aprovado: false, motivo: "notebook sem loja" };
+  const lat = Number(loja.lat ?? loja.geo?.lat), lng = Number(loja.lng ?? loja.geo?.lng);
+  if (!isFinite(lat) || !isFinite(lng) || !lat && !lng) return { id, aprovado: false, motivo: "a loja n\xE3o tem a localiza\xE7\xE3o cadastrada" };
+  if (!isFinite(Number(d.lat)) || !isFinite(Number(d.lng))) return { id, aprovado: false, motivo: "o notebook n\xE3o mandou a localiza\xE7\xE3o" };
+  const raio = Number(loja.raio) || 150, prec = Math.max(0, Number(d.precisao) || 0);
+  if (prec > 100) return { id, aprovado: false, motivo: `localiza\xE7\xE3o imprecisa (${Math.round(prec)} m)` };
+  const dist = distM({ lat, lng }, { lat: Number(d.lat), lng: Number(d.lng) });
+  if (dist - prec > raio) return { id, aprovado: false, motivo: `notebook a ${dist} m da loja (raio de ${raio} m)` };
+  const seg = { maxNotebooks: 3, revisaoDias: 35, ...cfg.seguranca || {} }, max = Number(loja.maxNotebooks) || Number(seg.maxNotebooks) || 3;
+  const agora = Date.now();
+  const aprov = (await db.collection("dispositivos").where("lojaId", "==", d.lojaId).get()).docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.status === "APROVADO" && !(x.validoAte && x.validoAte < agora));
+  const nbs = new Set(aprov.map((x) => String(x.nb || String(x.id).replace("_" + x.uid, ""))));
+  if (!nbs.has(String(d.nb)) && nbs.size >= max) return { id, aprovado: false, motivo: `a loja j\xE1 tem ${nbs.size} notebooks autorizados (limite ${max})` };
+  await ref.set({
+    status: "APROVADO",
+    aprovadoPor: "Sistema (notebook dentro da loja)",
+    aprovadoUid: "sistema",
+    aprovadoEm: agora,
+    motivo: null,
+    distLoja: dist,
+    autoAprovado: { em: agora, dist, raio, precisao: prec },
+    validoAte: agora + (Number(seg.revisaoDias) || 35) * 864e5
+  }, { merge: true });
+  await db.collection("logs").add({ em: agora, acao: "Notebook aprovado automaticamente (dentro da loja)", alvo: d.nb || id, det: `${d.nome || ""} \xB7 ${d.apelido || ""} \xB7 ${loja.nome || ""} \xB7 ${dist} m`, por: "Sistema" });
+  return { id, aprovado: true, dist, raio };
+}
+async function handler40(req, res) {
+  if (cors(req, res)) return;
+  if (req.method !== "POST") return res.status(405).end();
+  try {
+    const b = req.body || {}, cfg = await config();
+    if (b.todos) {
+      await exigirEquipe(req, ["DONO", "SUPORTE"]);
+      const pend = (await db.collection("dispositivos").where("status", "==", "PENDENTE").get()).docs.map((x) => x.id);
+      const out = [];
+      for (const id of pend.slice(0, 200)) out.push(await conferir2(id, cfg).catch((e) => ({ id, aprovado: false, motivo: e.message })));
+      return res.status(200).json({ conferidos: out.length, aprovados: out.filter((x) => x.aprovado).length, itens: out });
+    }
+    const quem = await exigirEquipe(req, ["VENDEDOR", "GERENTE"]);
+    const nb = String(b.nb || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 40);
+    if (!nb) return res.status(400).json({ erro: "informe o notebook" });
+    return res.status(200).json(await conferir2(nb + "_" + quem.uid, cfg));
+  } catch (e) {
+    console.error(e);
+    return res.status(e.status || 500).json({ erro: e.message });
+  }
+}
+
 // api/conciliar.js
 init_base();
 var TIPO = (ref) => /^estorno:/.test(ref) ? "Estorno de loja" : /^lic:/.test(ref) ? "Licen\xE7as" : /^emp:/.test(ref) ? "Empr\xE9stimo" : /^cartao:/.test(ref) ? "Venda no cart\xE3o" : /^saas:/.test(ref) ? "Mensalidade" : "Parcela";
-async function handler40(req, res) {
+async function handler41(req, res) {
   if (cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).json({ erro: "Use POST." });
   try {
@@ -7898,7 +8009,7 @@ async function guiaFeedback(req, res) {
 }
 
 // worker/index.js
-var ROTAS = { religar: handler39, "contato-codigo": handler2, "comercial-cliente": comercialCliente, mfa: handler3, conciliar: handler40, "guia-feedback": guiaFeedback, "nexum-pay": handler11, "datacon-metas": handler33, "datacon-suporte": handler34, comercial: handler4, "assistente-dono": handler37, "venda-acoes": handler38, metas: handler19, atendimento: handler35, localizar: handler36, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler32, equipe: handler17, ia: handler8, emprestimo: handler9, "crm-ia": handler18, ouvidoria: handler31, ios: handler28, codigo, acordo, instalacao: handler15, "cliente-app": handler27, pix: handler, loja: handler5, "pix-automatico": handler6, "asaas-webhook": handler13, assistente: handler14, avisos: handler20, nf: handler21, assinatura: handler22, "zapsign-webhook": handler23, preanalise: handler7, credenciamento: handler24, push: handler25, saas: handler12, motor: handler16, repasse: handler10, remota: handler26, "remover-codigo": handler29, lead: handler30 };
+var ROTAS = { religar: handler39, "notebook-auto": handler40, "contato-codigo": handler2, "comercial-cliente": comercialCliente, mfa: handler3, conciliar: handler41, "guia-feedback": guiaFeedback, "nexum-pay": handler11, "datacon-metas": handler33, "datacon-suporte": handler34, comercial: handler4, "assistente-dono": handler37, "venda-acoes": handler38, metas: handler19, atendimento: handler35, localizar: handler36, "ajuda-artigos": ajudaArtigos, "avisar-dono": handler32, equipe: handler17, ia: handler8, emprestimo: handler9, "crm-ia": handler18, ouvidoria: handler31, ios: handler28, codigo, acordo, instalacao: handler15, "cliente-app": handler27, pix: handler, loja: handler5, "pix-automatico": handler6, "asaas-webhook": handler13, assistente: handler14, avisos: handler20, nf: handler21, assinatura: handler22, "zapsign-webhook": handler23, preanalise: handler7, credenciamento: handler24, push: handler25, saas: handler12, motor: handler16, repasse: handler10, remota: handler26, "remover-codigo": handler29, lead: handler30 };
 function carregarEnv(env2) {
   globalThis.process = globalThis.process || { env: {} };
   globalThis.process.env = globalThis.process.env || {};

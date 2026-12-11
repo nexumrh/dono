@@ -74,6 +74,8 @@ function lojaLimpa(l, i, filial) {
   if (loja.nome.length < 2 || loja.cidade.length < 2) throw erro(`${ond}: informe o nome de identificação da loja e a cidade.`);
   if (loja.cnpj && !cnpjOk(loja.cnpj)) throw erro(`${ond}: CNPJ da loja inválido.`);
   if (loja.telefone.length < 10 || loja.telefone.length > 11) throw erro(`${ond}: telefone com DDD.`);
+  // dez/2026: a localização é obrigatória (os notebooks que estiverem dentro da loja são aprovados sozinhos por ela)
+  if (!l.geo || !isFinite(+l.geo.lat) || !isFinite(+l.geo.lng)) throw erro(`${ond}: marque a localização da loja (GPS ou link do mapa). Ela é usada para aprovar os notebooks da loja.`);
   if (l.geo) { const lat = +l.geo.lat, lng = +l.geo.lng;
     if (!(lat >= -34 && lat <= 6 && lng >= -74 && lng <= -32)) throw erro(`${ond}: a localização (GPS) não está no Brasil. Marque de novo.`);
     loja.geo = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, via: l.geo.via === 'GPS' ? 'GPS' : 'MAPA', precisao: Math.round(+l.geo.precisao || 0) }; }
