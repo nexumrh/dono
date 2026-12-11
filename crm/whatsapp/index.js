@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.7';
+const VERSAO = '1.8';
 import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
@@ -28,10 +28,35 @@ const so = (s) => String(s || '').replace(/\D/g, '');
 // Contas com número oculto: o WhatsApp manda um código interno (LID, ex.: 61864792834257@lid) no lugar do telefone.
 // Guardamos o endereço real de cada conversa (campo jid) e respondemos sempre para ele.
 const jids = new Map();
+// Celular do Brasil e o 9º dígito: muita conta de WhatsApp antiga continua registrada SEM o 9 (55 45 9912-3456 vira 554599123456).
+// Mandar para o endereço com o 9 quando a conta é sem o 9 (ou o contrário) não dá erro: a mensagem sai e nunca chega.
+// Por isso o número é conferido no WhatsApp (onWhatsApp) e a mensagem vai para o endereço que o WhatsApp devolve.
+function variantesBR(d) {
+  d = so(d); if (!d) return [];
+  if (d.length === 10 || d.length === 11) d = '55' + d;
+  const v = [d];
+  if (/^55\d{2}9[6-9]\d{7}$/.test(d)) v.push(d.slice(0, 4) + d.slice(5));          // 13 dígitos: tenta também sem o 9
+  else if (/^55\d{2}[6-9]\d{7}$/.test(d)) v.push(d.slice(0, 4) + '9' + d.slice(4)); // 12 dígitos de celular: tenta também com o 9
+  return v;
+}
+async function jidSalvo(d) {
+  for (const id of [...new Set([d, d.replace(/^55/, ''), ...variantesBR(d), ...variantesBR(d).map((x) => x.replace(/^55/, ''))])]) {
+    try { const j = (await db.collection('waConversas').doc(id).get()).data()?.jid; if (j) return j; } catch (e) { }
+  }
+  return '';
+}
 async function jidDe(n) {
-  const d = so(n); if (jids.has(d)) return jids.get(d);
-  for (const id of [d, d.replace(/^55/, '')]) { try { const j = (await db.collection('waConversas').doc(id).get()).data()?.jid; if (j) { jids.set(d, j); return j; } } catch (e) { } }
-  return d + (d.length >= 14 ? '@lid' : '@s.whatsapp.net');   // conversas antigas sem jid: 14+ dígitos é código LID, não telefone
+  const d = so(n); if (!d) throw new Error('Número vazio');
+  if (jids.has(d)) return jids.get(d);
+  const salvo = await jidSalvo(d); if (salvo) { jids.set(d, salvo); return salvo; }
+  if (d.length >= 14) return d + '@lid';   // conversas antigas sem jid: 14+ dígitos é código LID, não telefone
+  // número que ainda não falou com a NexumCell: pergunta ao WhatsApp qual é o endereço certo
+  let r = null;   // null = não deu para perguntar; [] = o WhatsApp respondeu que nenhuma das formas tem conta
+  try { r = await sock.onWhatsApp(...variantesBR(d)); } catch (e) { console.error('onWhatsApp', e.message); }
+  const ok = Array.isArray(r) && r.find((x) => x?.exists && x.jid);
+  if (ok) { jids.set(d, ok.jid); db.collection('waConversas').doc(d).set({ jid: ok.jid, jidConferidoEm: Date.now() }, { merge: true }).catch(() => {}); return ok.jid; }
+  if (Array.isArray(r)) throw new Error('Este número não tem WhatsApp (confira o telefone no cadastro)');
+  return (variantesBR(d)[0] || d) + '@s.whatsapp.net';   // não deu para conferir agora: manda como está
 }
 async function enderecoDe(key) {
   const rj = key.remoteJid || '', pn = [key.senderPn, key.remoteJidAlt, key.participantPn].find((x) => /@s\.whatsapp\.net$/.test(x || ''));
@@ -107,7 +132,9 @@ async function transcrever(buf, tipo) { const chave = await chaveIA(); if (!chav
 
 async function recebida(m) {
   if (!m.message || m.key.fromMe || m.key.remoteJid.endsWith('@g.us') || m.key.remoteJid === 'status@broadcast') return;
-  const end = await enderecoDe(m.key), numero = end.numero; jids.set(numero, end.jid);
+  const end = await enderecoDe(m.key); let numero = end.numero;
+  if (!end.lid) { for (const alt of variantesBR(numero).slice(1)) { try { if (!(await db.collection('waConversas').doc(numero).get()).exists && (await db.collection('waConversas').doc(alt).get()).exists) numero = alt; } catch (e) { } } }
+  jids.set(numero, end.jid); for (const alt of variantesBR(numero)) jids.set(alt, end.jid);
   const msg = m.message; let texto = msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.documentMessage?.fileName || (msg.audioMessage ? '[áudio]' : msg.imageMessage ? '[foto]' : msg.stickerMessage ? '[figurinha]' : '[mensagem]');
   const ref = db.collection('waConversas').doc(numero), c = (await ref.get()).data() || {}, agora = Date.now();
   const dados = { numero, jid: end.jid, lid: end.lid, ...(end.lidJid ? { lidJid: end.lidJid } : {}), nome: c.nome || m.pushName || '', ultimaMsg: texto.slice(0, 200), ultimaDe: 'cliente', atualizadoEm: agora, naoLido: true, fim: false };
