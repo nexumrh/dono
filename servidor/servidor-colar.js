@@ -7227,7 +7227,9 @@ async function entrarPeloDatacon(req, b) {
   const master = t.plat === "OWNER" || t.plat === "SUPORTE" || !!metasDe && t.metasMaster === true;
   // só entra quem passou pelo login do Minhas Metas no DATACON (liberado pelo Admin Master); o Admin Master entra direto
   if (!master && t.metasOk !== true) throw erro11("Entre com a sua matr\xEDcula, CPF ou e-mail e a senha do Minhas Metas. Se ainda n\xE3o recebeu o e-mail com o seu login, fale com o administrador.", 403);
-  if ((t.exige2fa || master) && !com2fa) return { ok: false, precisa2fa: true };
+  // 12/12: quem entra pelo login do Minhas Metas (token mm_ do DATACON, que não abre o DATACON) não precisa do código do autenticador.
+  // Um token direto do DATACON (modelo antigo) continua pedindo o código de quem usa a verificação em duas etapas.
+  if (!metasDe && (t.exige2fa || master) && !com2fa) return { ok: false, precisa2fa: true };
   const dcUid = String(metasDe || t.uid || "").replace(/[^\w-]/g, "").slice(0, 100);
   if (!dcUid || dcUid.startsWith("mm_")) throw erro11("Login do DATACON inv\xE1lido.", 401);
   let l = (await db.collection("metasDcLogin").doc(dcUid).get()).data();
