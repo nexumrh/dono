@@ -827,6 +827,16 @@ const DB = {
   async add(c,data){ const id=token(20); await DB.set(c,id,data); return id; },
   async list(c,filters=[]){
     if(!fb) return Object.entries(dcol(c)).map(([id,v])=>({id,...clone(v)})).filter(o=>filters.every(([f,op,v])=>op==='array-contains'?(o[f]||[]).includes(v):op==='>='?o[f]>=v:op==='<='?o[f]<=v:op==='>'?o[f]>v:op==='<'?o[f]<v:o[f]===v));
+    /* fase 2: lista da propria loja para vendedor e gerente; IMEI e telefone conferidos pelo servidor */
+    { const rl=S.me&&S.me.role;
+      if((rl==='VENDEDOR'||rl==='GERENTE')&&['aparelhos','users','clientes'].includes(c)&&!filters.some(([f])=>f==='lojaId')){
+        const velho=e=>/a\u00e7\u00e3o inv\u00e1lida|ação inválida/i.test(String(e&&e.message||''));
+        if(c==='aparelhos'){ const fi=filters.find(([f,op])=>(f==='imei'||f==='imei2')&&op==='==');
+          if(fi){ try{ const r=await apiServ('venda-acoes',{acao:'imeiConferir',imei:fi[2],campo:fi[0]}); return (r.aparelhos||[]).filter(o=>filters.every(([f,op,v])=>f===fi[0]||op!=='=='||o[f]===v)); }catch(e){ if(!velho(e)) throw e; } } }
+        if(c==='clientes'){ const ft=filters.find(([f,op])=>f==='telefones'&&op==='array-contains');
+          if(ft){ try{ const r=await apiServ('venda-acoes',{acao:'telefoneConferir',telefone:ft[2],cpf:(S.w&&S.w.dados&&S.w.dados.cpf)||''}); return r.clientes||[]; }catch(e){ if(!velho(e)) throw e; } } }
+        else filters=[...filters,['lojaId','==',S.me.lojaId||'']];
+      } }
     let q=fb.m.collection(fb.db,c); if(filters.length) q=fb.m.query(q,...filters.map(([f,op,v])=>fb.m.where(f,op,v)));
     const s=await fb.m.getDocs(q); return s.docs.map(d=>({id:d.id,...d.data()}));
   },
@@ -1294,7 +1304,13 @@ PAGES.painel = async () => {
 
 /* ======================= IA: leitura de documento e biometria ======================= */
 const IA = window.NEXUMCELL_IA || {};
-const iaChave = () => (S.cfg.iaChave||IA.chave||'').trim();
+const iaChave = () => (S.cfg.iaChave||IA.chave||'').trim() || (S.cfg.iaNoServidor&&fb?'servidor':''); /* fase 2: com a chave no cofre, a IA vai pelo servidor */
+{ const _fetch=window.fetch.bind(window);
+  window.fetch=async(u,o)=>{ const h=(o&&o.headers)||{}, a=String(h.Authorization||h.authorization||'');
+    if(typeof u==='string'&&u.startsWith('https://api.groq.com/openai/v1/')&&a==='Bearer servidor'){
+      const idt=await fb.auth.currentUser.getIdToken(); let corpo={}; try{ corpo=o&&o.body?JSON.parse(o.body):{}; }catch(e){}
+      return _fetch(servidorPg()+'/api/ia-proxy',{method:'POST',signal:o&&o.signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+idt},body:JSON.stringify({caminho:u.includes('/models')?'models':'chat/completions',corpo})}); }
+    return _fetch(u,o); }; }
 const iaModelo = () => { const m=S.cfg.iaModelo||IA.modelo||''; return m&&!/llama-3\.[0-9]-|llama3-|llama-4-scout|qwen3-32b|deepseek-r1-distill|mixtral|gemma2/i.test(m)?m:'qwen/qwen3.8-27b'; }; // modelos desligados pelo Groq são ignorados
 // modelos de visão do Groq, do preferido para o reserva (o Groq às vezes aposenta um modelo)
 const IA_VISAO=['qwen/qwen3.8-27b','qwen/qwen3.6-27b','meta-models/muse-spark-open','meta-llama/llama-4-scout-17b-16e-instruct'];
@@ -5299,7 +5315,7 @@ function novoUsuario(){
   const roles=can('DONO')?['VENDEDOR','GERENTE','FINANCEIRO','SUPORTE','DONO']:['VENDEDOR'];
   openModal(`<h2>Adicionar pessoa</h2><div class="grid g2">
     <label>Nome completo<input id="uNome"></label><label>E-mail (será o login)<input id="uEmail" type="email"></label><label>Telefone / WhatsApp<input id="uTel" inputmode="tel"></label>
-    <label>Senha inicial (a pessoa troca no 1º acesso)<input id="uSenha" type="text" inputmode="numeric" maxlength="6" value="${SENHA_PADRAO}"></label>
+    <label>Senha inicial (a pessoa troca no 1º acesso)<input id="uSenha" type="text" inputmode="numeric" maxlength="6" value="${senhaProvisoria()}"></label>
     <label>Perfil<select id="uRole">${roles.map(r=>`<option value="${r}">${ROLES[r]}</option>`).join('')}</select></label>
     <label>Loja<select id="uLoja">${S.lojas.filter(l=>can('DONO')||l.id===S.me.lojaId).map(l=>`<option value="${l.id}">${esc(l.nome)}</option>`).join('')}${can('DONO')?'<option value="">Todas (financeiro/suporte/dono)</option>':''}</select></label></div>
     <div class="row mt" style="justify-content:flex-end"><button class="btn gold" data-act="salvarUsuario">Criar acesso</button></div>`);
@@ -5431,11 +5447,11 @@ PAGES.config = async () => {
   </div></div>
   <div class="card mt"><h2>Inteligência artificial (leitura de documento e biometria)</h2>
     <div class="grid g2">
-      <label>Chave do Groq<input data-cfg="iaChave" type="password" value="${esc(c.iaChave||'')}" placeholder="gsk_..." autocomplete="new-password"></label>
+      <label>Chave do Groq<input id="iaChaveNova" type="password" value="" placeholder="${c.iaNoServidor?'Guardada no cofre (final '+esc(c.iaFinal||'')+')':'gsk_...'}" autocomplete="new-password"></label>
       <label>Modelo<input data-cfg="iaModelo" value="${esc(c.iaModelo||'qwen/qwen3.8-27b')}"></label>
     </div>
-    <div class="row mt"><button class="btn sm" data-act="testarIA">Testar chave</button><span class="small muted" id="iaTeste">${c.iaChave?'Chave salva.':'Sem chave: o vendedor digita os dados do documento.'}</span></div>
-    <p class="hint">A chave fica guardada no Firebase (só a equipe logada consegue ler), e não no GitHub. Crie em console.groq.com/keys.</p></div>
+    <div class="row mt"><button class="btn sm" data-act="testarIA">Testar chave</button> <button class="btn sm gold" data-act="iaCofre">Guardar no cofre</button><span class="small muted" id="iaTeste">${c.iaNoServidor?'Chave no cofre do servidor.':c.iaChave?'A chave ainda está onde a equipe consegue ler: cole de novo e toque em Guardar no cofre.':'Sem chave: o vendedor digita os dados do documento.'}</span></div>
+    <p class="hint">A chave fica no cofre do servidor: nenhum portal consegue ler, e a IA dos portais passa pelo servidor. Crie em console.groq.com/keys.</p></div>
   <div class="card mt"><h2>Vídeos de instalação da trava</h2><p class="hint" style="margin-top:-6px">Link do YouTube ou de um arquivo .mp4 por marca. Em branco, o vendedor vê o passo a passo animado.</p>
     <div class="grid g4 mt">${MARCAS.map(m=>`<label>${m}<input data-video="${m}" value="${esc((c.videos||{})[m]||'')}" placeholder="https://youtu.be/..."></label>`).join('')}</div></div>
   <div class="card mt"><h2>Trava</h2><div class="grid g4">
@@ -5552,7 +5568,12 @@ Object.assign(ACT, {
       el.innerHTML=`<b style="color:var(--good)">Conta ${esc(g.email||'')} adicionada (ID ${id}).</b> Agora clique em <b>Salvar</b> e depois em <b>Aplicar regras nos aparelhos</b>. Guarde a senha dessa conta: sem ela, um aparelho formatado fica preso também para a loja.`;
     }catch(e){ el.textContent=(e.code==='auth/operation-not-allowed')?'Falta ligar o login com Google no Firebase: Authentication → Sign-in method → Google → Ativar. Depois tente de novo.':(e.code==='auth/popup-closed-by-user'?'Login cancelado.':'Não deu: '+(e.message||e)); }
     finally{ fb.a.deleteApp(sec).catch(()=>{}); } },
-  testarIA:async()=>{ const el=$('#iaTeste'), k=$('[data-cfg=iaChave]').value.trim(); if(!k){ el.textContent='Cole a chave primeiro.'; return; } el.textContent='Testando…';
+  iaCofre:async(d,b)=>{ const k=$('#iaChaveNova').value.trim(); if(!/^gsk_[A-Za-z0-9]{20,}$/.test(k)) return toast('Cole a chave do Groq (começa com gsk_)','err');
+      if(!servLigado()) return toast('Ligue o servidor primeiro: a IA dos portais passa por ele.','err');
+      b.disabled=true; try{ await DB.set('segredos','ia',{chave:k,em:Date.now(),por:S.me.nome}); const info={iaChave:'',iaNoServidor:true,iaFinal:k.slice(-4)}; await DB.set('config','sistema',info); Object.assign(S.cfg,info);
+        await log('Chave da IA guardada no cofre','ia','final …'+k.slice(-4)); toast('Chave guardada no cofre. Os portais usam a IA pelo servidor.','ok'); render(); }
+      catch(e){ toast('Não salvou: '+e.message,'err'); b.disabled=false; } },
+  testarIA:async()=>{ const el=$('#iaTeste'), k=$('#iaChaveNova').value.trim(); if(!k){ el.textContent='Cole a chave primeiro.'; return; } el.textContent='Testando…';
     try{ const r=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+k}}); el.innerHTML=r.ok?'<b style="color:var(--ok)">Chave funcionando.</b> Clique em Salvar configurações.':'<b style="color:var(--bad)">Chave recusada ('+r.status+').</b>'; }catch(e){ el.textContent='Não foi possível testar: '+e.message; } },
   salvarConfig:()=>salvarConfig(), editarItem:d=>editarItem(d.id), salvarItem:d=>salvarItem(d.id), copiarTexto:d=>navigator.clipboard?.writeText(d.t).then(()=>toast('Copiado','ok')), editarLoja:d=>editarLoja(d.id), salvarLoja:d=>salvarLoja(d.id),
 });
@@ -5658,7 +5679,7 @@ async function criarAcesso({nome,email,tel,senha,role,lojaId='',extra={}}){
   await log('Acesso criado',uid,`${nome} (${ROLES[role]}) ${codigo}`);
   const url=urlPortal(role), assunto=`Seu acesso ao ${PORTAIS[PORTAL_DO_PERFIL[role]].nome} — ${MARCA}`;
   const corpo=`Olá, ${primeiroNome(nome)}!\n\nSeu acesso à ${MARCA} foi criado${loja?` (${loja.nome})`:''}.\n\nPortal: ${url}\n${['SUPORTE','FINANCEIRO','COMERCIAL'].includes(role)?'Sua matrícula':'Seu ID'}: ${codigo}\nSenha temporária: ${senha}\n\nEntre com ${['SUPORTE','FINANCEIRO','COMERCIAL'].includes(role)?'a matrícula':'o ID'} e a senha temporária. No primeiro acesso você vai criar a sua própria senha.\nSe esquecer a senha, toque em “Esqueci minha senha” na tela de login: o link para criar uma nova chega neste e-mail (${email}).\n\nO acesso é pessoal e intransferível.\n\nEquipe ${MARCA}`;
-  return {uid,codigo,email,tel,nome,assunto,corpo};
+  return {uid,codigo,email,tel,nome,assunto,corpo,senha:String(senha)};
 }
 function modalAcessoCriado(a){
   openModal(`<h2>Acesso criado</h2><p>ID e senha de <b>${esc(a.nome)}</b>:</p><div id="emailAuto" class="small mb"></div><div class="msg mono" style="white-space:pre-wrap">${esc(a.corpo)}</div>
@@ -5787,8 +5808,8 @@ async function aprovarLoja(id){
           await DB.set('lojas',lojaId,{encerrada:false,nome:l.nome,cidade:l.cidade||'',uf:l.uf||'',telefone:fmtFone(l.telefone||''),cnpj:l.cnpj||'',endereco:l.endereco||'',cep:l.cep||'',empresaId,empresaNome:s.fantasia,filial:filial||i>0,criadoEm:Date.now(),solicitacaoId:id});
           if(nova){ const br=Math.max(0,+(S.cfg.licencasBrinde??5)||0); if(br) await DB.set('lojas',lojaId,{licencasCompradas:br,licencasHist:[{q:br,valor:0,cortesia:true,brinde:true,motivo:'Brinde de boas-vindas',em:Date.now(),por:S.me.nome}]}); }
           S.lojas=await listarLojas();
-          const a=await criarAcesso({nome:l.gerente.nome,email:l.gerente.email,tel:l.gerente.telefone,senha:SENHA_PADRAO,role:'GERENTE',lojaId,extra:{cpf:l.gerente.cpf||'',empresaId}});
-          const _env=await emailAuto(a.email,a.assunto,a.corpo); lojasNovas[i]={...l,status:'APROVADO',lojaId,gerenteUid:a.uid,acessoCriadoEm:Date.now(),emailEnviadoEm:_env?Date.now():null}; feitos.push(`${l.nome}: ${a.nome} · ${a.codigo}`);
+          const a=await criarAcesso({nome:l.gerente.nome,email:l.gerente.email,tel:l.gerente.telefone,senha:senhaProvisoria(),role:'GERENTE',lojaId,extra:{cpf:l.gerente.cpf||'',empresaId}});
+          const _env=await emailAuto(a.email,a.assunto,a.corpo); lojasNovas[i]={...l,status:'APROVADO',lojaId,gerenteUid:a.uid,acessoCriadoEm:Date.now(),emailEnviadoEm:_env?Date.now():null}; feitos.push(`${l.nome}: ${a.nome} · ${a.codigo} · senha provisória ${a.senha}`);
           }catch(e){ if(nova){ await DB.set('lojas',lojaId,{encerrada:true,encerradaEm:Date.now(),encerradaMotivo:'Aprovação não concluída'}).catch(()=>{}); S.lojas=await listarLojas(); } throw e; }
         }catch(e){ erros.push(`${l.nome}: ${e.code==='auth/email-already-in-use'?'o e-mail do gerente já tem acesso':e.message}`); }
       }
@@ -5857,7 +5878,7 @@ async function aprovarVendedor(id,btn){
   if(!confirm(`Aprovar ${c.nome} como vendedor da ${lojaNome(c.lojaId)} e enviar o ID e a senha para ${c.email}?`)) return;
   btn.disabled=true;
   try{
-    const a=await criarAcesso({nome:c.nome,email:c.email,tel:c.telefone,senha:SENHA_PADRAO,role:'VENDEDOR',lojaId:c.lojaId,extra:{cpf:c.cpf,cadastradoPor:c.gerenteNome||'',nascimento:c.nascimento||'',cargo:c.cargo||'Vendedor(a)'}});
+    const a=await criarAcesso({nome:c.nome,email:c.email,tel:c.telefone,senha:senhaProvisoria(),role:'VENDEDOR',lojaId:c.lojaId,extra:{cpf:c.cpf,cadastradoPor:c.gerenteNome||'',nascimento:c.nascimento||'',cargo:c.cargo||'Vendedor(a)'}});
     await DB.set('cadastrosVendedor',id,{status:'APROVADO',uid:a.uid,codigo:a.codigo,aprovadoEm:Date.now(),aprovadoPor:S.me.nome});
     modalAcessoCriado(a); render();
   }catch(e){ toast(e.code==='auth/email-already-in-use'?'Esse e-mail já tem acesso':e.message,'err'); btn.disabled=false; }
@@ -5884,15 +5905,17 @@ async function pessoasLoja(lojaId){
     <div class="tablewrap"><table><tr><th>Nome</th><th>ID</th><th>Perfil</th><th>E-mail</th><th>Situação</th><th></th></tr>
     ${us.map(u=>`<tr><td><b>${esc(u.nome)}</b>${u.atualizacaoPedida?'<br><span class="badge b-amber">atualização pedida</span>':''}</td><td class="mono">${esc(u.codigo||'')}</td><td>${esc(ROLES[u.role])}</td><td class="small">${esc(u.email)}</td>
       <td>${l.bloqueada?badge('Loja bloqueada','red'):u.ativo?badge('Ativo','green'):badge(u.bloqueadoPeloDono?'Bloqueado':'Inativo',u.bloqueadoPeloDono?'red':'gray')}${u.motivoBloqueio&&u.bloqueadoPeloDono?`<div class="small muted">${esc(u.motivoBloqueio)}</div>`:''}</td>
-      <td class="right"><button class="btn sm" data-act="reenviarAcesso" data-id="${u.id}">Reenviar login</button> <button class="btn sm" data-act="senhaPadrao" data-id="${u.id}">Senha 12345</button> <button class="btn sm" data-act="editarComissao" data-id="${u.id}">${u.asaasWalletId?'💸 ':''}Comissão</button> ${u.ativo?`<button class="btn sm" style="color:var(--bad)" data-act="bloquearPessoa" data-id="${u.id}">Bloquear</button>`:`<button class="btn sm" data-act="desbloquearPessoa" data-id="${u.id}">Desbloquear</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Ninguém</td></tr>'}</table></div>`,true);
+      <td class="right"><button class="btn sm" data-act="reenviarAcesso" data-id="${u.id}">Reenviar login</button> <button class="btn sm" data-act="senhaPadrao" data-id="${u.id}">Senha provisória</button> <button class="btn sm" data-act="editarComissao" data-id="${u.id}">${u.asaasWalletId?'💸 ':''}Comissão</button> ${u.ativo?`<button class="btn sm" style="color:var(--bad)" data-act="bloquearPessoa" data-id="${u.id}">Bloquear</button>`:`<button class="btn sm" data-act="desbloquearPessoa" data-id="${u.id}">Desbloquear</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Ninguém</td></tr>'}</table></div>`,true);
 }
 /* Reenviar login: manda o ID e um e-mail de redefinição de senha (recadastra o acesso). */
 async function senhaPadrao(uid,btn){
   const u=await DB.get('users',uid); if(!u) return;
   if(!fb||!servLigado()) return toast('Para voltar a senha é preciso o servidor ligado. Use “Reenviar login” por enquanto.','err');
-  if(!confirm(`Voltar a senha de ${u.nome} para ${SENHA_PADRAO}?\n\nNo próximo acesso o sistema pede para criar uma senha nova.`)) return;
+  if(!confirm(`Gerar uma senha provisória nova para ${u.nome}?\n\nA senha atual deixa de valer. No próximo acesso o sistema pede para criar uma senha nova.`)) return;
   if(btn) btn.disabled=true;
-  try{ await apiServ('saas',{acao:'senhaPadrao',uid}); toast(`Senha de ${primeiroNome(u.nome)} voltou para ${SENHA_PADRAO}. Ele(a) cria a nova ao entrar.`,'ok'); }
+  try{ const r=await apiServ('saas',{acao:'senhaPadrao',uid}); const sn=String((r&&r.senha)||SENHA_PADRAO);
+    const txt=`Olá, ${primeiroNome(u.nome)}! Sua senha provisória é ${sn}. Entre com o seu ID ${u.codigo||''} e no primeiro acesso crie a sua senha nova.`;
+    openModal(`<h2>Senha provisória de ${esc(u.nome)}</h2><p class="muted">Passe esta senha só para a própria pessoa. Ela vale até o primeiro acesso.</p><div class="msg mono" style="font-size:22px;letter-spacing:3px">${esc(sn)}</div><div class="msg mono small mt" style="white-space:pre-wrap">${esc(txt)}</div><div class="row mt" style="justify-content:flex-end"><button class="btn" data-act="copiarTexto" data-t="${esc(txt)}">Copiar mensagem</button></div>`); }
   catch(e){ toast(e.message,'err'); }
   if(btn) btn.disabled=false;
 }
@@ -8069,7 +8092,7 @@ async function entrarDemo(role){
   await iniciarSessao({uid,...u});
 }
 function mascara(e){ const [u,d]=String(e).split('@'); return (u.slice(0,2)+'***@'+d); }
-const SENHA_PADRAO='12345';
+const SENHA_PADRAO='12345'; /* fase 2: senha provisoria aleatoria (12345 so como reserva do servidor antigo) */ const senhaProvisoria=()=>{ const a=new Uint32Array(1); let x; do{ crypto.getRandomValues(a); x=String(100000+a[0]%900000); }while(/^(\d)\1+$/.test(x)||x==='123456'||x==='654321'); return x; };
 const senhaFb=s=>{ s=String(s); return s.length<6?'nx-'+s:s; };
 /* matrícula de gerentes e vendedores: a letra M e 7 números (dez/2026). M8756300 fica reservada para o teste do NEXUM PAY */
 const MATRICULA_RX=/^M\d{7}$/;
@@ -8515,14 +8538,14 @@ async function verFotosLoja(solId,i){
             ...(banco?{pixTipo:'CNPJ',pixChave:banco.pixChave||s.cnpj,pixValidado:false,banco:{banco:banco.banco,agencia:banco.agencia,conta:banco.conta,tipoConta:banco.tipoConta,titular:banco.titular}}:{})});
           const vs=[...(l.vendedores||[])];
           for(const [j,v] of vs.entries()){ if(v.status==='APROVADO') continue;
-            try{ const a=await criarAcesso({nome:v.nome,email:v.email,tel:v.telefone,senha:SENHA_PADRAO,role:'VENDEDOR',lojaId:l.lojaId,extra:{cpf:v.cpf||'',empresaId:s.empresaId||''}});
-              const env=await emailAuto(a.email,a.assunto,a.corpo); vs[j]={...v,status:'APROVADO',uid:a.uid,acessoCriadoEm:Date.now(),emailEnviadoEm:env?Date.now():null}; criados.push(`${l.nome}: vendedor ${a.nome} · ${a.codigo}`); }
+            try{ const a=await criarAcesso({nome:v.nome,email:v.email,tel:v.telefone,senha:senhaProvisoria(),role:'VENDEDOR',lojaId:l.lojaId,extra:{cpf:v.cpf||'',empresaId:s.empresaId||''}});
+              const env=await emailAuto(a.email,a.assunto,a.corpo); vs[j]={...v,status:'APROVADO',uid:a.uid,acessoCriadoEm:Date.now(),emailEnviadoEm:env?Date.now():null}; criados.push(`${l.nome}: vendedor ${a.nome} · ${a.codigo} · senha provisória ${a.senha}`); }
             catch(e){ erros.push(`${v.nome}: ${e.code==='auth/email-already-in-use'?'o e-mail já tem acesso':e.message}`); vs[j]={...v,status:'ERRO',erro:String(e.message||e).slice(0,120)}; } }
           novas[i]={...l,vendedores:vs};
         }
         await DB.set('solicitacoesLoja',id,{lojas:novas,historico:[...(s.historico||[]),{em:agora,status:'APROVADA',por:S.me.nome,obs:`${novas.filter(x=>x.status==='APROVADO').length} loja(s) aprovada(s)`}]});
         S.lojas=await listarLojas();
-        if(criados.length||erros.length) $('#mbody')?.insertAdjacentHTML('beforeend',`<h3 class="mt">Vendedores</h3>${criados.length?`<ul>${criados.map(x=>`<li class="mono small">${esc(x)}</li>`).join('')}</ul>`:''}${erros.length?`<div class="warn">${erros.map(esc).join('<br>')}</div>`:''}<p class="hint">Senha provisória ${SENHA_PADRAO}: no primeiro acesso o sistema obriga a criar uma senha nova.</p>`);
+        if(criados.length||erros.length) $('#mbody')?.insertAdjacentHTML('beforeend',`<h3 class="mt">Vendedores</h3>${criados.length?`<ul>${criados.map(x=>`<li class="mono small">${esc(x)}</li>`).join('')}</ul>`:''}${erros.length?`<div class="warn">${erros.map(esc).join('<br>')}</div>`:''}<p class="hint">Cada pessoa recebeu por e-mail a sua senha provisória (está na lista acima). No primeiro acesso o sistema obriga a criar uma senha nova.</p>`);
         await log('Lojas aprovadas: dados completos e vendedores',id,`${criados.length} vendedor(es)`);
       }catch(e){ console.warn('pós-aprovação',e); toast('Lojas aprovadas, mas não consegui completar os dados: '+e.message,'err'); }
     };
@@ -14272,14 +14295,14 @@ Object.assign(ACT,{
   r5Analise:async d=>{ if(!can('DONO')) return; await DB.set('suporteTecnico',d.id,{status:'EM_ANALISE',analiseEm:Date.now(),analisePor:S.me.nome}); toast('Marcado como em análise','ok'); render(); },
   r5Reset:async(d,b)=>{ if(!can('DONO')) return; const c=await DB.get('suporteTecnico',d.id); if(!c) return;
     if(!fb||!servLigado()) return toast('Para fazer o reset é preciso o servidor ligado.','err');
-    if(!confirm(`Fazer o reset da senha de ${c.usuarioNome} (matrícula ${c.matricula})?\n\nA senha volta para ${SENHA_PADRAO} e no próximo acesso o sistema pede uma senha nova.`)) return;
+    if(!confirm(`Fazer o reset da senha de ${c.usuarioNome} (matrícula ${c.matricula})?\n\nUma senha provisória nova é gerada e no próximo acesso o sistema pede uma senha nova.`)) return;
     b.disabled=true;
-    try{ await apiServ('saas',{acao:'senhaPadrao',uid:c.usuarioUid});
+    try{ const rs=await apiServ('saas',{acao:'senhaPadrao',uid:c.usuarioUid}); const sn=String((rs&&rs.senha)||SENHA_PADRAO);
       await DB.set('suporteTecnico',d.id,{resetFeitoEm:Date.now(),resetPor:S.me.nome,status:c.status==='ABERTO'?'EM_ANALISE':c.status});
       await log('Reset de senha pelo suporte técnico',d.id,`${c.usuarioNome} (${c.matricula})`);
       toast('Senha redefinida. Agora mande a resolução para o usuário.','ok');
       const box=b.closest('.r5-it')?.querySelector('.r5-resp textarea');
-      if(box){ box.value=`Olá, ${primeiroNome(c.usuarioNome)}! Fizemos o reset da sua senha.\n\nEntre no portal com a sua matrícula ${c.matricula} e a senha ${SENHA_PADRAO}. No primeiro acesso o sistema pede para você criar uma senha nova.\n\nProtocolo: ${c.protocolo}`; box.closest('details')&&(box.closest('details').open=true); box.focus(); }
+      if(box){ box.value=`Olá, ${primeiroNome(c.usuarioNome)}! Fizemos o reset da sua senha.\n\nEntre no portal com a sua matrícula ${c.matricula} e a senha provisória ${sn}. No primeiro acesso o sistema pede para você criar uma senha nova.\n\nProtocolo: ${c.protocolo}`; box.closest('details')&&(box.closest('details').open=true); box.focus(); }
     }catch(e){ toast(e.message,'err'); }
     finally{ b.disabled=false; } },
   r5Resolver:async(d,b)=>{ if(!can('DONO')) return; const c=await DB.get('suporteTecnico',d.id); if(!c) return;
