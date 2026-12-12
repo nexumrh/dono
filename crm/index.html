@@ -813,7 +813,7 @@ function secCliente(r) {
 }
 async function ficha(i) {
   const el = $('#pf'); if (!el) return; const r = i.raw;
-  const q = i.canal === 'app' || i.canal === 'liberacao' ? { token: i.token || r.token || i.id } : i.canal === 'pedido' ? { vendaId: r.vendaId, token: r.token } : i.canal === 'chamado' ? (r.imei ? { imei: r.imei } : {}) : i.canal === 'preanalise' ? { cpf: r.cpf } : i.canal === 'wa' ? { tel: i.tel } : i.canal === 'emprestimo' ? { cpf: r.cpf } : {};
+  const q = i.canal === 'app' || i.canal === 'liberacao' ? { token: i.token || r.token || i.id } : i.canal === 'pedido' ? { vendaId: r.vendaId, token: r.token } : i.canal === 'chamado' ? (r.imei ? { imei: r.imei } : {}) : i.canal === 'preanalise' ? { cpf: r.cpf } : i.canal === 'wa' ? { tel: i.tel } : i.canal === 'emprestimo' || i.canal === 'ouvidoria' ? { cpf: r.cpf } : {};
   const contato = `<div class="pf-sec"><h4>Atendimento</h4><div class="kv">${i.tel ? `<span>WhatsApp</span><b><a href="https://wa.me/${soD(i.tel).startsWith('55') ? soD(i.tel) : '55' + soD(i.tel)}" target="_blank" rel="noopener">${esc(fmtTel(i.tel))}</a></b>` : ''}<span>Canal</span><b>${esc(CANAIS[i.canal][0])}</b><span>Protocolo</span><b>${esc(i.protocolo)}</b><span>Fila</span><b>${FILAS[i.fila][0]}</b><span>Responsável</span><b>${esc(i.resp?.nome || '—')}</b>${i.canal === 'portal' ? `<span>Perfil</span><b>${esc(r.perfil || r.role || '—')}</b><span>Loja</span><b>${esc(r.lojaNome || '—')}</b><span>Assunto</span><b>${esc(r.categoria || '—')}</b>` : ''}${i.canal === 'lead' ? `<span>Cidade</span><b>${esc(r.cidade || '—')}</b><span>Origem</span><b>${esc(r.origem || 'site')}</b>` : ''}</div></div>`;
   el.innerHTML = `<div class="pf-top"><button class="ib x" id="pf-x" title="Esconder ficha" aria-label="Esconder ficha">${I('seta')}</button>${cartaoAv(i, 64)}<h3>${esc(i.nome)}</h3><div style="margin-top:6px;display:flex;gap:5px;justify-content:center;flex-wrap:wrap">${tagsHTML(i)}</div></div>${contato}<div class="pf-sec"><div class="rs-load">${I('relogio')}Procurando o cliente…</div></div>`;
   $('#pf-x').onclick = () => { if (innerWidth <= 1280) el.classList.remove('aberto'); else $('#app').classList.add('sem-pf'); };
@@ -3745,6 +3745,96 @@ function vEmail(el) {
   const enc = $('#em5Enc', el); if (enc) enc.onclick = () => DB.set('emails', c.id, { status: 'ENCERRADO', naoLido: false, atualizadoEm: Date.now() }).then(() => toast('Conversa encerrada')).catch(e => toast(e.message, true));
 }
 
+
+/* ===================== dez/2026: Ouvidoria do site cai direto no SOLUTION =====================
+   Os protocolos abertos em cliente/ouvidoria.html (coleção ouvidoria) entram na Caixa de entrada,
+   canal Ouvidoria, fila Suporte (SOLUTION), com distribuição automática para um responsável.
+   Prazo de 10 dias úteis aparece na lista, na conversa e na ficha. Abrir o protocolo marca
+   "Em análise" (o cliente vê em Consultar protocolo). A resposta vai pelo servidor (rota ouvidoria):
+   fica no protocolo, aparece em Consultar protocolo e sai por e-mail quando o cliente informou e-mail.
+   Sem e-mail, sai pelo WhatsApp do CRM. Finalizar sem resposta encerra o protocolo. */
+ICN.ouv6 = '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 9a3 3 0 0 1 0 6M18 6a7 7 0 0 1 0 12"/>';
+CANAIS.ouvidoria = ['Ouvidoria', '#B91C1C', 'O'];
+CANAL_ICN.ouvidoria = 'ouv6';
+const OUV_TIPO = { RECLAMACAO: 'Reclamação', DENUNCIA: 'Denúncia', SUGESTAO: 'Sugestão', ELOGIO: 'Elogio', LGPD: 'Dados pessoais (LGPD)' };
+const OUV_ST = { ABERTO: 'Recebido', EM_ANALISE: 'Em análise', RESPONDIDO: 'Respondido', ENCERRADO: 'Encerrado' };
+// dias úteis (seg a sex) de hoje até o prazo: positivo = faltam, 0 = vence hoje, negativo = vencido
+function ouvUteis(p) {
+  if (!p) return null; const d = new Date(hoje() + 'T12:00'), alvo = new Date(String(p).slice(0, 10) + 'T12:00'); let n = 0;
+  if (alvo >= d) { while (d < alvo) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) n++; } return n; }
+  while (alvo < d) { alvo.setDate(alvo.getDate() + 1); if (alvo.getDay() % 6) n--; } return n;
+}
+const ouvDm = p => String(p || '').slice(5, 10).split('-').reverse().join('/');
+function ouvPrazoTxt(p, status) {
+  const fd = ouvDm;
+  if (['RESPONDIDO', 'ENCERRADO'].includes(status)) return `prazo era ${fd(p)}`;
+  const n = ouvUteis(p); if (n == null) return '';
+  return n > 1 ? `prazo ${fd(p)}, faltam ${n} dias úteis` : n === 1 ? `prazo ${fd(p)}, falta 1 dia útil` : n === 0 ? `prazo vence hoje (${fd(p)})` : `prazo vencido há ${-n} dia(s) útil(eis) (${fd(p)})`;
+}
+const ouvFeito = s => ['RESPONDIDO', 'ENCERRADO'].includes(s);
+conv.ouvidoria = o => ({ canal: 'ouvidoria', id: o.id, nome: o.nome || 'Cliente', sub: `${OUV_TIPO[o.tipo] || o.tipo || 'Ouvidoria'}${o.assunto ? ' · ' + o.assunto : ''} · ${ouvPrazoTxt(o.prazo, o.status)}`,
+  fila: 'suporte', etapa: ouvFeito(o.status) ? 'fim' : o.status === 'EM_ANALISE' ? 'atendendo' : 'novo',
+  ultima: o.resposta ? 'Resposta: ' + o.resposta : `${ouvPrazoTxt(o.prazo, o.status)} · ${OUV_TIPO[o.tipo] || ''}: ${o.assunto || o.relato || ''}`, ultimaDe: o.status === 'ABERTO' ? 'cli' : 'nos',
+  em: o.respondidoEm || (o.historico || []).slice(-1)[0]?.em || o.em || 0, nl: o.status === 'ABERTO', protocolo: o.protocolo || o.id, tel: o.telefone || '', raw: o });
+// fonte: só quem atende a fila Suporte (SOLUTION) e o dono
+{ const _ouvir6 = ouvir; ouvir = function (...a) { const r = _ouvir6.apply(this, a);
+  if (dono() || C.papel === 'suporte') C.un.push(DB.watch('ouvidoria', [], l => { C.fonte.ouvidoria = l; montarItens(); desenhar(); }, () => { C.fonte.ouvidoria = []; }));
+  return r; }; }
+// aviso do prazo perto de vencer (2 dias úteis ou menos) para o responsável e o dono
+const _ouvAvisos = new Set();
+{ const _mi6 = montarItens; montarItens = function (...a) { const r = _mi6.apply(this, a); try {
+  for (const i of C.itens.filter(x => x.canal === 'ouvidoria' && x.etapa !== 'fim')) { const n = ouvUteis(i.raw.prazo); if (n == null || n > 2) continue;
+    if (!(dono() || i.resp?.uid === C.me?.uid)) continue; const k = i.key + ':' + hoje(); if (_ouvAvisos.has(k)) continue; _ouvAvisos.add(k);
+    toast(`Ouvidoria ${i.protocolo} de ${i.nome}: ${ouvPrazoTxt(i.raw.prazo, i.raw.status)}.`, n < 0); }
+} catch (e) { } return r; }; }
+// conversa: relato do cliente, prazo e histórico
+{ const _cm6 = carregarMsgs; carregarMsgs = function (i, ...a) {
+  if (i?.canal !== 'ouvidoria') return _cm6.call(this, i, ...a);
+  const r = i.raw, hs = (r.historico || []).slice(1), ultResp = hs.map(h => /^RESPONDIDO: /.test(h.obs || '')).lastIndexOf(true);
+  return pintarMsgs([{ t: `${OUV_TIPO[r.tipo] || r.tipo}${r.assunto ? ' · ' + r.assunto : ''}\n\n${r.relato || ''}`, em: r.em, quem: r.nome },
+    { t: `Ouvidoria pelo site. ${ouvPrazoTxt(r.prazo, r.status).replace(/^./, c => c.toUpperCase())}. ${/@/.test(r.email || '') ? 'A resposta vai para o e-mail ' + r.email + ' e fica no protocolo.' : 'O cliente não informou e-mail: a resposta fica no protocolo e sai pelo WhatsApp.'}`, em: r.em + 1, tipo: 'sis' },
+    ...hs.map((h, k) => /^RESPONDIDO: /.test(h.obs || '') ? { t: (k === ultResp && r.resposta ? r.resposta : String(h.obs).replace(/^RESPONDIDO: /, '').replace(/ \(enviado por e-mail\)$/, '')) + (/\(enviado por e-mail\)$/.test(h.obs) || (k === ultResp && r.respostaPorEmail) ? '\n(enviada por e-mail)' : ''), em: h.em, nos: true, quem: h.por || 'NexumCell' }
+      : { t: `${OUV_ST[String(h.obs || '').split(':')[0]] || h.obs} · ${h.por || ''}`, em: h.em, tipo: 'sis' })]); }; }
+// abrir o protocolo marca "Em análise" (o cliente vê em Consultar protocolo)
+const _ouvAnalise = new Set();
+{ const _ml6 = marcarLido; marcarLido = async function (i, ...a) {
+  if (i?.canal !== 'ouvidoria') return _ml6.call(this, i, ...a);
+  if (i.raw.status !== 'ABERTO' || _ouvAnalise.has(i.id) || !(dono() || C.papel === 'suporte')) return; _ouvAnalise.add(i.id);
+  try { await api('ouvidoria', { acao: 'responder', protocolo: i.id, status: 'EM_ANALISE', resposta: '' }); if (!i.resp && C.equipe.some(u => u.id === C.me.uid)) atribuir(i, C.me.uid); } catch (e) { _ouvAnalise.delete(i.id); console.warn('ouvidoria em análise', e.message); } }; }
+// responder: pelo servidor (protocolo + e-mail); sem e-mail, também pelo WhatsApp do CRM
+{ const _en6 = enviar; enviar = async function (i, texto, arquivo, ...a) {
+  if (i?.canal !== 'ouvidoria') return _en6.call(this, i, texto, arquivo, ...a);
+  const t = (texto ?? $('#tTxt')?.value ?? '').trim(); if (!t && !arquivo) return;
+  const linha = arquivo ? `${t ? t + '\n' : ''}Arquivo ${arquivo.nome}: ${arquivo.url}` : t;
+  if (linha.length < 10) return toast('Escreva a resposta ao cliente (pelo menos 10 letras).', true);
+  const r = i.raw, temEmail = /@/.test(r.email || '');
+  try {
+    const x = await api('ouvidoria', { acao: 'responder', protocolo: i.id, resposta: linha.slice(0, 4000), status: 'RESPONDIDO' });
+    if ($('#tTxt') && texto === undefined) { $('#tTxt').value = ''; $('#tTxt').style.height = 'auto'; }
+    if (!i.resp && C.equipe.some(u => u.id === C.me.uid)) atribuir(i, C.me.uid);
+    if (x?.porEmail) return toast(`Resposta enviada para ${r.email} e salva no protocolo ${i.protocolo}.`);
+    if (temEmail) toast(`A resposta ficou no protocolo, mas o e-mail para ${r.email} não saiu. Confira o envio de e-mail (Brevo) no servidor.`, true);
+    if (soD(r.telefone).length >= 10) { await _en6.call(this, i, `*Ouvidoria NexumCell* · protocolo ${i.protocolo}\n\n${linha}`); if (!temEmail) toast('Resposta salva no protocolo e enviada pelo WhatsApp.'); }
+    else if (!temEmail) toast('Resposta salva no protocolo. O cliente vê em Consultar protocolo, na página da Ouvidoria.');
+  } catch (e) { toast('Não foi possível responder: ' + (e.message || e.code), true); }
+}; }
+// finalizar: encerra o protocolo (pergunta antes se ainda não tem resposta)
+{ const _co6 = concluir; concluir = async function (i, ...a) {
+  if (i?.canal !== 'ouvidoria') return _co6.call(this, i, ...a);
+  if (!i.raw.resposta && !confirm('Este protocolo ainda não tem resposta ao cliente. Encerrar mesmo assim?')) return;
+  try { await api('ouvidoria', { acao: 'responder', protocolo: i.id, status: 'ENCERRADO', resposta: '' }); toast('Protocolo encerrado'); } catch (e) { toast('Não foi possível encerrar: ' + e.message, true); }
+}; }
+// caixa de texto e ficha com o que a ouvidoria precisa
+{ const _cp6 = compositor; compositor = function (i, ...a) { const r = _cp6.call(this, i, ...a);
+  if (i?.canal === 'ouvidoria') { const tx = $('#tTxt'); if (tx) tx.placeholder = /@/.test(i.raw.email || '') ? `Resposta ao cliente: vai para ${i.raw.email} e fica no protocolo (Enter envia)` : 'Resposta ao cliente: fica no protocolo e sai pelo WhatsApp (Enter envia)'; }
+  return r; }; }
+{ const _fi6 = ficha; ficha = function (i, ...a) { const r = _fi6.call(this, i, ...a);
+  try { if (i?.canal === 'ouvidoria') { const o = i.raw, n = ouvUteis(o.prazo), el = $('#pf'), sec = el && $('.pf-sec', el);
+    const corP = ouvFeito(o.status) ? 'var(--ok)' : n != null && n < 0 ? 'var(--bad)' : n != null && n <= 2 ? 'var(--warn)' : 'var(--txt)';
+    if (sec) sec.insertAdjacentHTML('afterend', `<div class="pf-sec"><h4>Ouvidoria</h4><div class="kv"><span>Tipo</span><b>${esc(OUV_TIPO[o.tipo] || o.tipo || '—')}</b><span>Situação</span><b>${esc(OUV_ST[o.status] || o.status || '—')}</b>
+      <span>Prazo</span><b style="color:${corP}">${esc(ouvPrazoTxt(o.prazo, o.status))}</b><span>Aberto em</span><b>${fdt(o.em)}</b><span>CPF</span><b>${fmtCpf(o.cpf)}</b><span>E-mail</span><b>${esc(o.email || 'não informou')}</b>
+      ${o.respondidoPor ? `<span>Respondido por</span><b>${esc(o.respondidoPor)} · ${fdt(o.respondidoEm)}</b>` : ''}</div></div>`); } } catch (e) { }
+  return r; }; }
 
 /* ---------- WhatsApp: mensagem que não chegou (dez/2026) ----------
    O programa do WhatsApp 1.8 confere o número no WhatsApp antes de mandar (celular registrado sem o 9).
