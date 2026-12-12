@@ -417,10 +417,10 @@ async function portaoMfa(u){
 /* ---------- casca do app: menu, topo, sininho ---------- */
 const MENU = [
   ['Visão geral', [['dash', 'Dashboard executivo', 'dash'], ['central', 'Central de chamados', 'central'], ['fila', 'Fila por nível', 'fila'], ['meus', 'Meu painel', 'eu'], ['supervisor', 'Painel do supervisor', 'sup', () => pode('redistribuir')]]],
-  ['Operação', [['incidentes', 'Incidentes e problemas', 'inc', () => pode('incidentes') || dono()], ['monitor', 'Monitoramento', 'mon', () => pode('monitor')], ['kb', 'Base de conhecimento', 'kb'], ['acoes', 'Ações técnicas', 'acao', () => ['resetSenha', 'linkSenha', 'bloquearUsuario', 'bloquearLoja', 'bloquearCliente', 'sessoes', 'resetMfa', 'resetVendas'].some(pode)], ['avisos', 'Avisos aos sistemas', 'aviso', () => pode('avisos')]]],
+  ['Operação', [['incidentes', 'Incidentes e problemas', 'inc', () => pode('incidentes') || dono()], ['monitor', 'Monitoramento', 'mon', () => pode('monitor')], ['kb', 'Base de conhecimento', 'kb'], ['acoes', 'Ações técnicas', 'acao', () => ['resetSenha', 'linkSenha', 'bloquearUsuario', 'bloquearLoja', 'bloquearCliente', 'sessoes', 'resetMfa', 'resetVendas'].some(pode)], ['avisos', 'Avisos aos sistemas', 'aviso', () => pode('avisos')], ['respostas', 'Respostas prontas', 'copiar'], ['publicacoes', 'Registro de publicações', 'flag'], ['plantao', 'Plantão', 'relogio']]],
   ['Gestão', [['relatorios', 'Relatórios', 'rel'], ['equipe', 'Equipe técnica', 'equipe'], ['auditoria', 'Auditoria', 'aud', () => dono() || pode('relatoriosTodos')], ['config', 'Configurações e SLA', 'cfg', () => dono()]]]
 ];
-const TITULO = { dash: 'Dashboard executivo', central: 'Central de chamados', fila: 'Fila por nível', meus: 'Meu painel', supervisor: 'Painel do supervisor', incidentes: 'Incidentes e problemas recorrentes', monitor: 'Monitoramento do sistema', kb: 'Base de conhecimento', acoes: 'Ações técnicas', avisos: 'Avisos aos sistemas', relatorios: 'Relatórios', equipe: 'Equipe técnica', auditoria: 'Auditoria', config: 'Configurações e SLA', c: 'Chamado' };
+const TITULO = { dash: 'Dashboard executivo', central: 'Central de chamados', fila: 'Fila por nível', meus: 'Meu painel', supervisor: 'Painel do supervisor', incidentes: 'Incidentes e problemas recorrentes', monitor: 'Monitoramento do sistema', kb: 'Base de conhecimento', acoes: 'Ações técnicas', avisos: 'Avisos aos sistemas', relatorios: 'Relatórios', equipe: 'Equipe técnica', auditoria: 'Auditoria', config: 'Configurações e SLA', respostas: 'Respostas prontas', publicacoes: 'Registro de publicações', plantao: 'Plantão', c: 'Chamado' };
 function montarApp() {
   $('#root').innerHTML = `<div class="app"><aside class="side" id="side"><div class="br"><img src="${LOGO}" alt="NEXUM"><div>CELL<small>SUPORTE TÉCNICO</small></div></div><nav id="nav"></nav>
       <div class="me"><b>${esc(S.me.nome)}</b>${esc(dono() ? 'Dono' : `Técnico ${S.eq?.nivel || ''}${S.eq?.supervisor ? ' · supervisor' : ''}`)}${S.me.matricula ? ' · ' + esc(S.me.matricula) : ''}
@@ -452,7 +452,7 @@ function agendar() { clearTimeout(_tmDes); _tmDes = setTimeout(() => desenhar(fa
 function desenhar(trocou) {
   if (!$('#main')) return; desenharMenu(); desenharSino(); desenharAvisoTopo();
   // não redesenha uma tela onde a pessoa está digitando
-  if (!trocou && ['c', 'config', 'equipe', 'acoes', 'avisos'].includes(S.view)) { if (S.view === 'c') atualizarDetalhe(); return; }
+  if (!trocou && ['c', 'config', 'equipe', 'acoes', 'avisos', 'respostas', 'publicacoes', 'plantao'].includes(S.view)) { if (S.view === 'c') atualizarDetalhe(); return; }
   if (!trocou && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && $('#main').contains(document.activeElement)) return;
   $('#tit').textContent = S.view === 'c' ? 'Chamado ' + S.arg : TITULO[S.view];
   const y = trocou ? 0 : window.scrollY;
@@ -677,13 +677,14 @@ function atualizarDetalhe(forcar) {
   if ((c.tecnicoUid === S.me.uid || (dono() && !c.tecnicoUid)) && c.naoLidoTecnico) F.m.updateDoc(DB.doc('suporteTecnico', c.id), { naoLidoTecnico: false }).catch(() => { });
   const s = slaDe(c), meu = c.tecnicoUid === S.me.uid, ab = aberto(c);
   $('#dHd').innerHTML = `<div class="hd"><button class="btn sec sm" onclick="history.length>1?history.back():location.hash='central'">${I('voltar')}Voltar</button>
-    <div style="flex:1;min-width:240px"><div class="row" style="gap:8px"><span class="prot">${esc(c.protocolo || c.id)}</span>${pillSt(c.status)}${pillPri(c.prioridade)}${pillNivel(c.nivel || 'N1')}${c.incidenteId ? `<a class="pill warn" href="#incidentes/${esc(c.incidenteId)}">${I('inc')} ${esc(c.incidenteTitulo || 'incidente')}</a>` : ''}${c.v2 ? '' : '<span class="pill">chamado antigo</span>'}</div>
+    <div style="flex:1;min-width:240px"><div class="row" style="gap:8px"><span class="prot">${esc(c.protocolo || c.id)}</span>${pillSt(c.status)}${pillPri(c.prioridade)}${pillNivel(c.nivel || 'N1')}${c.incidenteId ? `<a class="pill warn" href="#incidentes/${esc(c.incidenteId)}">${I('inc')} ${esc(c.incidenteTitulo || 'incidente')}</a>` : ''}${fornAberto(c) ? `<span class="pill warn">${I('relogio')} N4 · aguardando ${esc(c.fornecedor.nome)}</span>` : ''}${c.v2 ? '' : '<span class="pill">chamado antigo</span>'}</div>
       <h1 style="margin-top:6px">${esc(c.categoria || (c.tipo === 'RESET' ? 'Reset de senha' : 'Problema'))}${c.subcategoria ? ' · ' + esc(c.subcategoria) : ''}</h1>
       <div class="row" style="margin-top:6px;gap:14px"><span class="sla ${s.cls}">${I('relogio')} ${esc(s.txt)}</span><span class="mut sm">Aberto ${fdt(c.criadoEm)} por ${esc(c.criadoPor || '—')}</span><span class="mut sm">Responsável: <b>${esc(c.tecnicoNome || 'ninguém (na fila)')}</b></span></div>
       ${ab && c.sla ? `<div class="bar ${s.cls === 'bad' ? 'bad' : s.cls === 'warn' ? 'warn' : ''}" style="margin-top:8px;max-width:420px"><i style="width:${s.pct}%"></i></div>` : ''}</div></div>
     <div class="row no-print" style="margin-bottom:12px;gap:6px">
       ${ab && !meu ? `<button class="btn sm" id="aAssumir">${I('eu')}Assumir</button>` : ''}
       ${ab && pode('escalar') ? `<button class="btn sm sec" id="aTransf">${I('transf')}Escalar / transferir</button>` : ''}
+      ${ab && pode('escalar') && !fornAberto(c) ? `<button class="btn sm sec" id="aForn">${I('link')}Acionar fornecedor (N4)</button>` : ''}${ab && pode('status') && fornAberto(c) ? `<button class="btn sm sec" id="aFornRet">${I('check')}Retorno do fornecedor</button>` : ''}
       ${ab && pode('redistribuir') ? `<button class="btn sm sec" id="aAtrib">${I('sup')}Atribuir</button>` : ''}
       ${ab && pode('status') ? `<button class="btn sm sec" id="aStatus">${I(pausado(c) ? 'play' : 'pause')}${pausado(c) ? 'Retomar SLA' : 'Status / pausar SLA'}</button><button class="btn sm sec" id="aPri">${I('flag')}Prioridade</button>` : ''}
       ${pode('incidentes') ? `<button class="btn sm sec" id="aInc">${I('inc')}Incidente</button>` : ''}
@@ -748,6 +749,14 @@ function ligarIA(c) {
   $('#iaNota') && ($('#iaNota').onclick = e => executar(e.currentTarget, () => api('nota', { id: c.id, texto: `[Sugestão da IA, revisada por ${S.me.nome}]\n${D.ia.texto}` }), 'Nota salva.').catch(() => { }));
   $('#iaAplPri') && ($('#iaAplPri').onclick = e => executar(e.currentTarget, () => api('prioridade', { id: c.id, prioridade: D.ia.sugestao.prioridade, motivo: 'Sugestão da IA aceita pelo técnico: ' + (D.ia.sugestao.resumo || '') }), 'Prioridade atualizada.').catch(() => { }));
 }
+const fornAberto = c => !!(c.fornecedor && !c.fornecedor.retornoEm);
+function fornCartao(c) {
+  const l = [...(c.fornecedoresHist || [])].reverse(), atual = fornAberto(c) ? c.fornecedor : null;
+  const item = (f, aberto) => `<div style="padding:6px 0;border-bottom:1px solid var(--line2)"><div class="row" style="gap:6px"><b>${esc(f.nome)}</b>${aberto ? '<span class="pill warn">aguardando</span>' : f.resolveu ? '<span class="pill ok">resolveu</span>' : '<span class="pill">respondeu</span>'}</div>
+    <div class="sm mut">${fdt(f.abertoEm)} por ${esc(f.porNome || '—')}${f.protocolo ? ' · protocolo <span class="mono">' + esc(f.protocolo) + '</span>' : ''}${aberto ? ' · esperando há ' + minFmt((Date.now() - f.abertoEm) / 6e4) : ' · espera de ' + minFmt(f.esperaMin || 0)}</div>
+    <div class="sm" style="white-space:pre-wrap">${esc(f.pedido || '')}</div>${f.retorno ? `<div class="sm" style="white-space:pre-wrap;margin-top:4px"><b>Retorno:</b> ${esc(f.retorno)}</div>` : ''}</div>`;
+  return (atual ? item(atual, true) : '') + l.map(f => item(f, false)).join('');
+}
 function desenharLado(c) {
   const kv = l => `<div class="kv">${l.filter(x => x[1] !== undefined && x[1] !== null && x[1] !== '').map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>`;
   const s = c.sla || {}, viol = s.violacoes || [], aval = c.avaliacao;
@@ -756,6 +765,7 @@ function desenharLado(c) {
       ${acoesUsuario ? `<div class="row" style="margin-top:10px;gap:6px">${pode('resetSenha') ? `<button class="btn sm sec" data-ac="resetSenha">${I('chave')}Reset de senha</button>` : ''}${pode('linkSenha') ? `<button class="btn sm sec" data-ac="linkSenha">${I('mail')}Link de senha</button>` : ''}${pode('bloquearUsuario') ? `<button class="btn sm sec" data-ac="bloquearUsuario">${I('cadeado')}Bloquear</button><button class="btn sm sec" data-ac="desbloquearUsuario">${I('aberto')}Desbloquear</button>` : ''}${pode('sessoes') ? `<button class="btn sm sec" data-ac="encerrarSessoes">${I('sair')}Encerrar sessões</button>` : ''}${pode('resetMfa') ? `<button class="btn sm sec" data-ac="resetMfa">${I('escudo')}Redefinir autenticador</button>` : ''}${c.lojaId && pode('bloquearLoja') ? `<button class="btn sm sec" data-ac="bloquearLoja">${I('loja')}Bloquear loja</button>` : ''}</div>` : ''}</div>
     <div class="card"><h3>${I('flag')} Classificação</h3>${kv([['Categoria', esc(c.categoria || '—')], ['Subcategoria', esc(c.subcategoria || '')], ['Módulo', esc(c.modulo || '')], ['Prioridade', pillPri(c.prioridade)], ['Gravidade', c.gravidade ? c.gravidade + ' / 4' : ''], ['Nível', pillNivel(c.nivel || 'N1')], ['Classificado por', c.classificacao ? (c.classificacao.origem === 'ia' ? 'IA' : 'regras') + (c.classificacao.manual ? ' + ajuste manual' : '') : '']])}</div>
     <div class="card"><h3>${I('relogio')} SLA</h3>${kv([['1ª resposta até', fdt(s.primeiraRespostaAte)], ['Respondido em', c.primeiraRespostaEm ? fdt(c.primeiraRespostaEm) + ' · ' + minFmt((c.primeiraRespostaEm - c.criadoEm) / 6e4) : ''], ['Resolver até', fdt(s.resolucaoAte)], ['Resolvido em', c.resolvidoEm ? fdt(c.resolvidoEm) + ' · ' + minFmt((c.resolvidoEm - c.criadoEm) / 6e4) : ''], ['Pausado', s.pausadoMs ? minFmt(s.pausadoMs / 6e4) + ' no total' : ''], ['Pausa atual', s.pausadoEm ? 'desde ' + fdt(s.pausadoEm) + (s.pausaMotivo ? ' · ' + esc(s.pausaMotivo) : '') : ''], ['Violações', viol.length ? viol.map(v => `<span class="pill bad">${v.tipo === 'RESOLUCAO' ? 'resolução' : '1ª resposta'} +${minFmt(v.atrasoMin)}</span>`).join(' ') : ''], ['Escalonamentos', (c.escalonamentos || []).map(e => `${e.de}→${e.para}${e.auto ? ' (auto)' : ''}`).join(', ')], ['Reaberturas', c.reaberturas || '']])}</div>
+    ${c.fornecedor || (c.fornecedoresHist || []).length ? `<div class="card"><h3>${I('link')} Fornecedor (N4)</h3>${fornCartao(c)}</div>` : ''}
     ${c.cliente || c.vendaProtocolo ? `<div class="card"><h3>${I('loja')} Cliente e venda</h3>${kv([['Cliente', esc(c.cliente?.nome || '')], ['CPF', esc(c.cliente?.cpfMasc || '')], ['Contratos', c.cliente ? `${c.cliente.contratos || 0} (${c.cliente.ativos || 0} ativos)` : ''], ['Venda', c.vendaProtocolo ? `<span class="mono">${esc(c.vendaProtocolo)}</span>` : ''], ['Status da venda', esc(c.vendaStatus || '')]])}${c.cliente && pode('bloquearCliente') ? `<p class="hint sm">Para bloquear este cliente use Ações técnicas → Cliente, com o CPF completo.</p>` : ''}</div>` : ''}
     ${c.contexto ? `<div class="card"><h3>${I('cam')} Contexto do erro</h3>${kv([['Tela', esc(c.contexto.tela || '')], ['Endereço', esc(c.contexto.url || '')], ['Erro', esc(c.contexto.erro || '')], ['Navegador', esc(c.contexto.navegador || '')]])}</div>` : ''}
     ${(c.possiveisDuplicados || []).length ? `<div class="card"><h3>${I('copiar')} Possíveis duplicados</h3>${c.possiveisDuplicados.map(x => `<a class="pill pri" href="#c/${esc(x)}" style="margin:2px">${esc(x)}</a>`).join('')}</div>` : ''}
@@ -765,6 +775,25 @@ function desenharLado(c) {
 function ligarAcoesDetalhe(c) {
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = e => fn(e.currentTarget); };
   on('aAssumir', b => executar(b, () => api('assumir', { id: c.id }), 'Chamado assumido.').catch(() => { }));
+  on('aForn', async b => {
+    const r = await executar(b, () => api('fornecedores')).catch(() => null); if (!r) return;
+    const m = modal(`<h3>Acionar fornecedor (N4)</h3><p class="hint">Use quando a solução depende de um serviço de fora. O SLA fica pausado até você registrar o retorno, e tudo fica na auditoria.</p>
+      <label class="l">Fornecedor</label><select class="inp" id="fN">${r.lista.map(n => `<option>${esc(n)}</option>`).join('')}</select>
+      <div id="fOutroBox" hidden><label class="l">Nome do fornecedor</label><input class="inp" id="fO" maxlength="80"></div>
+      <label class="l">Protocolo no fornecedor (se houver)</label><input class="inp" id="fP" maxlength="60">
+      <label class="l">Contato usado (e-mail, telefone ou portal, opcional)</label><input class="inp" id="fC" maxlength="120">
+      <label class="l">O que foi pedido</label><textarea class="inp" id="fT"></textarea>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="fOk">Registrar</button></div>`);
+    $('#fN', m).onchange = () => { $('#fOutroBox', m).hidden = $('#fN', m).value !== 'Outro'; };
+    $('#fOk', m).onclick = e => executar(e.currentTarget, () => api('fornecedorAcionar', { id: c.id, fornecedor: $('#fN', m).value, outro: $('#fO', m).value, protocolo: $('#fP', m).value, contato: $('#fC', m).value, pedido: $('#fT', m).value }), r2 => `Fornecedor ${r2.fornecedor} acionado. SLA pausado.`).then(() => m.remove()).catch(() => { });
+  });
+  on('aFornRet', () => {
+    const m = modal(`<h3>Retorno de ${esc(c.fornecedor.nome)}</h3><p class="hint">Acionado ${fdt(c.fornecedor.abertoEm)}${c.fornecedor.protocolo ? ' · protocolo ' + esc(c.fornecedor.protocolo) : ''}. Ao salvar, o SLA volta a contar.</p>
+      <label class="l">O que o fornecedor respondeu</label><textarea class="inp" id="rT"></textarea>
+      <label class="row sm" style="gap:6px;margin-top:8px"><input type="checkbox" id="rOk"> O retorno resolve o problema</label>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="rSalvar">Salvar retorno</button></div>`);
+    $('#rSalvar', m).onclick = e => executar(e.currentTarget, () => api('fornecedorRetorno', { id: c.id, retorno: $('#rT', m).value, resolveu: $('#rOk', m).checked }), r2 => `Retorno registrado (espera de ${minFmt(r2.esperaMin)}). SLA retomado.`).then(() => m.remove()).catch(() => { });
+  });
   on('aTransf', async () => {
     const m = modal(`<h3>Escalar ou transferir</h3><p class="hint">Hoje: ${esc(c.nivel || 'N1')} · ${esc(c.tecnicoNome || 'na fila')}</p><label class="l">Nível</label><select class="inp" id="tN">${['N1', 'N2', 'N3'].filter(n => n !== (c.nivel || 'N1')).map(n => `<option>${n}</option>`).join('')}</select>
       <label class="l">Técnico (opcional)</label><select class="inp" id="tU"><option value="">Distribuição automática / fila</option>${S.equipe.filter(t => t.situacao === 'ATIVO').map(t => `<option value="${t.id}" data-nv="${t.nivel}">${esc(t.nome)} · ${t.nivel}${online(t) ? ' · on-line' : ''}</option>`).join('')}</select>
@@ -809,7 +838,7 @@ function montarComposer(texto) {
     <textarea id="cpTx" placeholder="${pub ? 'Escreva a resposta para o vendedor ou gerente. Ela vai por e-mail e aparece no sininho do portal.' : 'Anotação interna para a equipe técnica.'}"></textarea>
     <div class="chips" id="cpAnx"></div>
     <div class="row" style="margin-top:8px;gap:6px"><label class="btn sm sec" style="cursor:pointer">${I('clip')}Anexar<input type="file" id="cpArq" multiple hidden accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"></label>
-      <button class="btn sm sec" id="cpPrint">${I('cam')}Print da tela</button><button class="btn sm sec" id="cpVid">${I('video')}Gravar vídeo da tela</button><span class="sp"></span>
+      <button class="btn sm sec" id="cpPrint">${I('cam')}Print da tela</button><button class="btn sm sec" id="cpVid">${I('video')}Gravar vídeo da tela</button>${pub ? `<button class="btn sm sec" id="cpRp">${I('copiar')}Resposta pronta</button>` : ''}<span class="sp"></span>
       ${pub ? `<button class="btn sm sec" id="cpEnv">${I('enviar')}Responder</button>${c && aberto(c) ? `<button class="btn sm ok" id="cpRes">${I('check')}Responder e resolver</button>` : ''}` : `<button class="btn sm" id="cpEnv">${I('nota')}Salvar nota</button>`}</div></div>`;
   if (texto) $('#cpTx').value = texto;
   $('#cpPub').onclick = () => { D.modo = 'pub'; const t = $('#cpTx').value; montarComposer(t); };
@@ -819,6 +848,7 @@ function montarComposer(texto) {
   $('#cpArq').onchange = e => { add([...e.target.files]); e.target.value = ''; };
   $('#cpPrint').onclick = async () => { try { add([await capturarTela()]); } catch (e) { if (e.name !== 'NotAllowedError') toast(e.message, true); } };
   $('#cpVid').onclick = () => gravarTela(f => add([f]));
+  $('#cpRp') && ($('#cpRp').onclick = () => escolherRespostaPronta(c));
   $('#cpTx').addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); add(fs); } });
   const pronto = () => { if (D.anexos.some(a => a.subindo)) { toast('Espere os anexos terminarem de subir.', true); return false; } return true; };
   const anx = () => D.anexos.filter(a => a.id).map(({ id, nome, tipo, tam, partes }) => ({ id, nome, tipo, tam, partes }));
@@ -996,6 +1026,97 @@ function novoAviso(p) {
   }, r => 'Aviso publicado' + (r.emails ? ` e enviado para ${r.emails} e-mail(s).` : '.')).then(() => m.remove()).catch(() => { });
 }
 
+/* ---------- respostas prontas, registro de publicações e plantão (12/12) ---------- */
+const RP_CAT = ['Acesso e senha', 'Trava e aparelho', 'Pagamento', 'Venda e cadastro', 'Sistema fora do ar', 'Outros'];
+const PUB_RISCO = { BAIXO: ['baixo', 'ok'], MEDIO: ['médio', 'warn'], ALTO: ['alto', 'bad'] };
+const podeRp = () => dono() || pode('kbAprovar'), podePub = () => dono() || pode('incidentes');
+const msBr = ms => new Date(ms - 3 * 36e5).toISOString().slice(0, 16); // valor para input datetime-local no horário de Brasília
+const brMs = v => v ? new Date(v + ':00-03:00').getTime() : 0;
+const carregando = () => { $('#main').innerHTML = '<div class="card vazio">Carregando…</div>'; };
+const falhaTela = e => { $('#main').innerHTML = `<div class="card vazio">${esc(e.message)}</div>`; };
+async function carregarRp(forcar) { if (!S.rp || forcar) S.rp = (await api('respostas')).respostas || []; return S.rp; }
+function rpPreencher(texto, c) {
+  const nome = String(c?.usuarioNome || '').trim().split(/\s+/)[0] || '';
+  return String(texto || '').replace(/\{nome\}/g, nome).replace(/\{protocolo\}/g, c?.protocolo || c?.id || '');
+}
+function inserirNoComposer(txt) {
+  const ta = $('#cpTx'); if (!ta) return;
+  const i = ta.selectionStart ?? ta.value.length, j = ta.selectionEnd ?? i;
+  ta.value = ta.value.slice(0, i) + txt + ta.value.slice(j); ta.focus(); ta.selectionStart = ta.selectionEnd = i + txt.length;
+}
+async function escolherRespostaPronta(c) {
+  let l; try { l = await carregarRp(); } catch (e) { return toast(e.message, true); }
+  const m = modal(`<h3>Respostas prontas</h3><input class="inp" id="rpQ" placeholder="Buscar por título, texto ou categoria"><div id="rpL" style="max-height:50vh;overflow:auto;margin-top:10px"></div>
+    <p class="hint">{nome} vira o primeiro nome do solicitante e {protocolo} o número do chamado. Revise o texto antes de enviar.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">${podeRp() ? '<a class="btn sec" href="#respostas" data-fechar>Gerenciar respostas</a>' : ''}<button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
+  const des = () => {
+    const q = $('#rpQ', m).value.trim().toLowerCase(), v = l.filter(r => !q || `${r.titulo} ${r.texto} ${r.categoria}`.toLowerCase().includes(q));
+    $('#rpL', m).innerHTML = v.map(r => `<button type="button" class="rpIt" data-id="${esc(r.id)}" style="display:block;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:var(--rs);margin-bottom:6px;background:var(--card);cursor:pointer"><b>${esc(r.titulo)}</b> <span class="pill">${esc(r.categoria)}</span><div class="mut sm">${esc(String(r.texto).slice(0, 180))}</div></button>`).join('')
+      || `<div class="vazio">${l.length ? 'Nada encontrado.' : 'Nenhuma resposta pronta cadastrada ainda.'}</div>`;
+    $$('.rpIt', m).forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.id); if (r) inserirNoComposer(rpPreencher(r.texto, c)); m.remove(); });
+  };
+  $('#rpQ', m).oninput = des; des();
+}
+PAG.respostas = async () => {
+  carregando(); let l; try { l = await carregarRp(true); } catch (e) { return falhaTela(e); }
+  if (S.view !== 'respostas') return; const ed = podeRp();
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:12px">${ed ? `<button class="btn" id="rpNovo">${I('mais')}Nova resposta</button>` : ''}<span class="sp"></span><span class="hint">No chamado, use o botão Resposta pronta.${ed ? '' : ' Só o dono e os supervisores criam e editam.'}</span></div>
+    <div class="tw"><table class="t"><thead><tr><th>Resposta</th><th>Categoria</th><th>Atualizada</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
+    ${l.map(r => `<tr><td><b>${esc(r.titulo)}</b><div class="mut sm" style="white-space:pre-wrap">${esc(r.texto)}</div></td><td>${esc(r.categoria)}</td><td class="sm">${fdt(r.atualizadoEm)}<div class="mut sm">${esc(r.porNome || '')}</div></td>${ed ? `<td class="row" style="gap:4px"><button class="btn sm sec" data-rpe="${esc(r.id)}">Editar</button><button class="btn sm bad" data-rpx="${esc(r.id)}">Apagar</button></td>` : ''}</tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhuma resposta pronta ainda.</td></tr>'}</tbody></table></div>`;
+  $('#rpNovo') && ($('#rpNovo').onclick = () => editarRp({}));
+  $$('[data-rpe]').forEach(b => b.onclick = () => editarRp(l.find(r => r.id === b.dataset.rpe)));
+  $$('[data-rpx]').forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.rpx);
+    pedir({ titulo: `Apagar a resposta "${r.titulo}"?`, texto: 'Ela some da lista de todos os técnicos. Fica registrado na auditoria.', btn: 'Apagar', perigo: true, min: 0, area: false, rotulo: 'Observação (opcional)' })
+      .then(v => v !== null && executar(b, () => api('respostaApagar', { id: r.id }), 'Resposta apagada.').then(() => PAG.respostas()).catch(() => { })); });
+};
+function editarRp(r) {
+  const m = modal(`<h3>${r.id ? 'Editar resposta pronta' : 'Nova resposta pronta'}</h3>
+    <div class="grid g2"><div><label class="l">Título</label><input class="inp" id="rpT" maxlength="80" value="${esc(r.titulo || '')}"></div><div><label class="l">Categoria</label><select class="inp" id="rpC">${RP_CAT.map(k => `<option ${(r.categoria || 'Outros') === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div></div>
+    <label class="l">Texto (pode usar {nome} e {protocolo})</label><textarea class="inp" id="rpX" maxlength="3000" style="min-height:160px">${esc(r.texto || '')}</textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="rpOk">Salvar</button></div>`, { lg: true });
+  $('#rpOk', m).onclick = e => executar(e.currentTarget, () => api('respostaSalvar', { id: r.id || '', titulo: $('#rpT', m).value, categoria: $('#rpC', m).value, texto: $('#rpX', m).value }), 'Resposta salva.')
+    .then(() => { m.remove(); S.rp = null; PAG.respostas(); }).catch(() => { });
+}
+PAG.publicacoes = async () => {
+  carregando(); let r; try { r = await api('publicacoes'); } catch (e) { return falhaTela(e); }
+  if (S.view !== 'publicacoes') return; const l = r.publicacoes || [], ed = podePub(); S.pubSist = r.sistemas || [];
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:12px">${ed ? `<button class="btn" id="pbNovo">${I('mais')}Registrar publicação</button>` : ''}<span class="sp"></span><span class="hint">O que foi colocado no ar e quando. Ajuda a ligar um chamado novo a uma mudança recente e a saber como voltar atrás.</span></div>
+    <div class="tw"><table class="t"><thead><tr><th>Quando</th><th>Sistema</th><th>O que mudou</th><th>Risco</th><th>Como voltar</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
+    ${l.map(p => `<tr><td class="sm">${fdt(p.publicadoEm)}<div class="mut sm">${esc(p.porNome || '')}</div></td><td><b>${esc(p.sistema)}</b>${p.versao ? `<div class="mut sm">${esc(p.versao)}</div>` : ''}</td><td class="sm" style="white-space:pre-wrap">${esc(p.resumo)}</td><td><span class="pill ${(PUB_RISCO[p.risco] || PUB_RISCO.BAIXO)[1]}">${(PUB_RISCO[p.risco] || PUB_RISCO.BAIXO)[0]}</span></td><td class="sm" style="white-space:pre-wrap">${esc(p.comoVoltar || '—')}</td>${ed ? `<td><button class="btn sm sec" data-pbe="${esc(p.id)}">Editar</button></td>` : ''}</tr>`).join('') || '<tr><td colspan="6" class="vazio">Nenhuma publicação registrada ainda.</td></tr>'}</tbody></table></div>`;
+  $('#pbNovo') && ($('#pbNovo').onclick = () => editarPub({}));
+  $$('[data-pbe]').forEach(b => b.onclick = () => editarPub(l.find(p => p.id === b.dataset.pbe)));
+};
+function editarPub(p) {
+  const m = modal(`<h3>${p.id ? 'Editar publicação' : 'Registrar publicação'}</h3>
+    <div class="grid g2"><div><label class="l">Sistema</label><select class="inp" id="pbS"><option value="">Escolha</option>${S.pubSist.map(k => `<option ${p.sistema === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div><div><label class="l">Versão ou nome do pacote (opcional)</label><input class="inp" id="pbV" maxlength="40" value="${esc(p.versao || '')}"></div>
+      <div><label class="l">Publicado em (horário de Brasília)</label><input class="inp" type="datetime-local" id="pbQ" value="${msBr(p.publicadoEm || Date.now())}"></div><div><label class="l">Risco</label><select class="inp" id="pbR">${Object.entries(PUB_RISCO).map(([k, [n]]) => `<option value="${k}" ${(p.risco || 'BAIXO') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <label class="l">O que mudou</label><textarea class="inp" id="pbX" maxlength="2000">${esc(p.resumo || '')}</textarea>
+    <label class="l">Como voltar à versão anterior (obrigatório para risco médio ou alto)</label><textarea class="inp" id="pbB" maxlength="1000">${esc(p.comoVoltar || '')}</textarea>
+    <p class="hint">Publicação de risco alto avisa toda a equipe técnica no sininho.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="pbOk">Salvar</button></div>`, { lg: true });
+  $('#pbOk', m).onclick = e => executar(e.currentTarget, () => api('pubSalvar', { id: p.id || '', sistema: $('#pbS', m).value, versao: $('#pbV', m).value, publicadoEm: brMs($('#pbQ', m).value), risco: $('#pbR', m).value, resumo: $('#pbX', m).value, comoVoltar: $('#pbB', m).value }), 'Publicação registrada.')
+    .then(() => { m.remove(); PAG.publicacoes(); }).catch(() => { });
+}
+PAG.plantao = async () => {
+  carregando(); let r; try { r = await api('plantao'); } catch (e) { return falhaTela(e); }
+  if (S.view !== 'plantao') return; const agora = new Set(r.agora || []), l = r.escala || [], ativos = S.equipe.filter(t => t.situacao === 'ATIVO');
+  const linha = e => `<tr class="plL"><td><select class="inp plU">${ativos.map(t => `<option value="${esc(t.id)}" ${e.uid === t.id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></td>
+    <td><input class="inp plD" type="datetime-local" value="${e.de ? msBr(e.de) : ''}"></td><td><input class="inp plA" type="datetime-local" value="${e.ate ? msBr(e.ate) : ''}"></td>
+    <td><input class="inp plT" inputmode="tel" placeholder="(45) 99999-0000" value="${esc(e.telefone || '')}"></td><td><button class="btn sm sec plX" aria-label="Remover">${I('lixo')}</button></td></tr>`;
+  const ver = `<div class="tw"><table class="t"><thead><tr><th>Técnico</th><th>De</th><th>Até</th><th>Agora</th></tr></thead><tbody>${l.map(e => `<tr><td><b>${esc(e.nome)}</b></td><td>${fdt(e.de)}</td><td>${fdt(e.ate)}</td><td>${agora.has(e.uid) && e.de <= Date.now() && Date.now() < e.ate ? '<span class="pill ok">de plantão</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhum plantão marcado.</td></tr>'}</tbody></table></div>`;
+  const editar = `<div class="tw"><table class="t"><thead><tr><th>Técnico</th><th>De (Brasília)</th><th>Até (Brasília)</th><th>WhatsApp de trabalho</th><th></th></tr></thead><tbody id="plB">${l.map(linha).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:10px"><button class="btn sm sec" id="plMais" ${ativos.length ? '' : 'disabled'}>${I('mais')}Adicionar plantão</button><span class="sp"></span><button class="btn" id="plOk">Salvar escala</button></div>`;
+  $('#main').innerHTML = `<div class="card" style="margin-bottom:12px"><h3>${I('relogio')} Plantão</h3><p class="hint">Quem está de plantão recebe no WhatsApp os mesmos alertas urgentes que já vão por e-mail: chamado crítico, prazo estourado e falha no monitoramento. O mesmo alerta não se repete em 30 minutos. O envio usa a fila de WhatsApp do sistema (a mesma das cobranças), que não é a API oficial do WhatsApp.</p>
+    ${agora.size ? `<p><b>De plantão agora:</b> ${esc(l.filter(e => agora.has(e.uid) && e.de <= Date.now() && Date.now() < e.ate).map(e => e.nome).join(', '))}</p>` : '<p class="hint"><b>Ninguém de plantão agora.</b> Os alertas continuam indo por e-mail.</p>'}</div>
+    ${r.podeEditar ? editar : ver}`;
+  if (!r.podeEditar) return;
+  const ligar = () => $$('.plX').forEach(b => b.onclick = () => b.closest('tr').remove());
+  ligar();
+  $('#plMais').onclick = () => { const de = Date.now(); $('#plB').insertAdjacentHTML('beforeend', linha({ uid: ativos[0]?.id, de, ate: de + 12 * 36e5 })); ligar(); };
+  $('#plOk').onclick = e => executar(e.currentTarget, () => api('plantaoSalvar', { escala: $$('#plB .plL').map(tr => ({ uid: $('.plU', tr).value, de: brMs($('.plD', tr).value), ate: brMs($('.plA', tr).value), telefone: $('.plT', tr).value })) }), 'Escala de plantão salva.')
+    .then(() => PAG.plantao()).catch(() => { });
+};
+
 /* ---------- exportação (Excel e PDF) ---------- */
 const libs = {};
 function carregarLib(url, nome) { return libs[url] || (libs[url] = new Promise((res, rej) => { if (nome && window[nome]) return res(); const s = document.createElement('script'); s.src = url; s.onload = res; s.onerror = () => { delete libs[url]; rej(new Error('Não consegui carregar a biblioteca de exportação. Confira a internet.')); }; document.head.appendChild(s); })); }
@@ -1045,7 +1166,7 @@ PAG.relatorios = () => {
   $('#main').innerHTML = `<div class="row" style="margin-bottom:14px">${seletorPeriodo(S.relPer, 'rPer')}<span class="hint">${pode('relatoriosTodos') ? 'Toda a operação' : 'Só os seus chamados'} · ${l.length} chamado(s)</span><span class="sp"></span>
       <button class="btn sec" id="rXls">${I('xls')}Excel</button><button class="btn sec" id="rPdf">${I('pdf')}PDF</button>${pode('relatoriosTodos') ? `<button class="btn" id="rIa">${I('ia')}Análise da IA</button>` : ''}</div>
     <div id="rIaOut"></div>
-    <div class="kpis">${kpi('Chamados abertos no período', m.novos)}${kpi('Resolvidos', m.resolvidos, '', 'ok')}${kpi('Em aberto agora', m.abertos)}${kpi('Atrasados agora', m.atrasados, '', m.atrasados ? 'bad' : '')}${kpi('1ª resposta (média)', m.tResp ? minFmt(m.tResp) : '—')}${kpi('Resolução (média)', m.tResol ? minFmt(m.tResol) : '—')}${kpi('SLA cumprido', m.pctSla == null ? '—' : m.pctSla + '%', 'dos resolvidos com SLA', m.pctSla != null && m.pctSla < 80 ? 'warn' : '')}${kpi('Satisfação', m.satisf == null ? '—' : m.satisf.toFixed(1) + ' de 5', `${m.nAval} avaliação(ões) · ${m.naoResolveu} disseram que não resolveu`)}</div>
+    <div class="kpis">${kpi('Chamados abertos no período', m.novos)}${kpi('Resolvidos', m.resolvidos, '', 'ok')}${kpi('Em aberto agora', m.abertos)}${kpi('Atrasados agora', m.atrasados, '', m.atrasados ? 'bad' : '')}${(() => { const esp = visiveis.filter(c => aberto(c) && fornAberto(c)).length, ret = visiveis.flatMap(c => c.fornecedoresHist || []).filter(f => f.retornoEm >= desde), med = ret.length ? ret.reduce((a, f) => a + (f.esperaMin || 0), 0) / ret.length : 0; return kpi('Aguardando fornecedor (N4)', esp, '', esp ? 'warn' : '') + kpi('Retorno do fornecedor (média)', ret.length ? minFmt(med) : '—', ret.length ? ret.length + ' retorno(s)' : ''); })()}${kpi('1ª resposta (média)', m.tResp ? minFmt(m.tResp) : '—')}${kpi('Resolução (média)', m.tResol ? minFmt(m.tResol) : '—')}${kpi('SLA cumprido', m.pctSla == null ? '—' : m.pctSla + '%', 'dos resolvidos com SLA', m.pctSla != null && m.pctSla < 80 ? 'warn' : '')}${kpi('Satisfação', m.satisf == null ? '—' : m.satisf.toFixed(1) + ' de 5', `${m.nAval} avaliação(ões) · ${m.naoResolveu} disseram que não resolveu`)}</div>
     <div class="grid g2" style="margin-top:14px"><div class="card"><h3>Chamados por dia</h3><div class="chart"><canvas id="rDia"></canvas></div></div><div class="card"><h3>SLA por prioridade</h3><div class="chart"><canvas id="rSla"></canvas></div></div>
       <div class="card"><h3>Problemas mais frequentes</h3>${recorr.map(([k, n]) => `<div class="row sm" style="padding:5px 0;border-bottom:1px solid var(--line2)"><span style="flex:1">${esc(k)}</span><b>${n}</b></div>`).join('') || '<p class="hint">Sem dados.</p>'}</div>
       <div class="card"><h3>Satisfação (notas de 1 a 5)</h3><div class="chart"><canvas id="rNota"></canvas></div></div></div>

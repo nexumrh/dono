@@ -7,6 +7,13 @@
 <meta name="theme-color" content="#0A1733">
 <link rel="icon" href="../favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>
+
+/* fase 8: ícones no lugar dos emojis (traço, mesma cor do texto) */
+function ic8(n,c){ var P=ic8.P||(ic8.P={"voltar": "<path d=\"M19 20 9 12l10-8z\"/><path d=\"M5 19V5\"/>", "avancar": "<path d=\"m5 4 10 8-10 8z\"/><path d=\"M19 5v14\"/>", "pausar": "<path d=\"M8 5v14M16 5v14\"/>", "tocar": "<path d=\"M7 4v16l13-8z\"/>", "ok": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12 3 3 5-6\"/>", "erro": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m15 9-6 6M9 9l6 6\"/>", "alerta": "<path d=\"M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z\"/><path d=\"M12 9v4M12 17h.01\"/>", "vazio": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\"/>", "ponto": "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\" stroke=\"none\"/>", "medalha": "<circle cx=\"12\" cy=\"15\" r=\"6\"/><path d=\"M8.2 10.4 5 3h4l3 6 3-6h4l-3.2 7.4\"/>", "camera": "<path d=\"M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z\"/><circle cx=\"12\" cy=\"13\" r=\"3.5\"/>", "celular": "<rect x=\"7\" y=\"2\" width=\"10\" height=\"20\" rx=\"2\"/><path d=\"M11 18h2\"/>", "dinheiro": "<rect x=\"2\" y=\"6\" width=\"20\" height=\"12\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/><path d=\"M6 12h.01M18 12h.01\"/>", "dica": "<path d=\"M9 18h6M10 21h4\"/><path d=\"M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z\"/>", "megafone": "<path d=\"M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z\"/><path d=\"M16 9a4 4 0 0 1 0 6\"/>", "mapa": "<path d=\"M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/>", "som": "<path d=\"M11 5 6 9H3v6h3l5 4z\"/><path d=\"M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13\"/>", "mudo": "<path d=\"M11 5 6 9H3v6h3l5 4z\"/><path d=\"m22 9-6 6M16 9l6 6\"/>", "olho": "<path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "robo": "<rect x=\"4\" y=\"8\" width=\"16\" height=\"12\" rx=\"2\"/><path d=\"M12 4v4M9 13h.01M15 13h.01M9 17h6\"/>", "trofeu": "<path d=\"M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z\"/><path d=\"M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3\"/>", "escudo": "<path d=\"M12 3 5 6v6c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9V6z\"/>", "fone": "<path d=\"M4 14v-2a8 8 0 0 1 16 0v2\"/><rect x=\"3\" y=\"14\" width=\"4\" height=\"6\" rx=\"1.5\"/><rect x=\"17\" y=\"14\" width=\"4\" height=\"6\" rx=\"1.5\"/>", "sinal": "<path d=\"M4 20v-3M9 20v-7M14 20V9M19 20V4\"/>", "estrela": "<path d=\"m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z\"/>", "alvo": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>", "mundo": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18\"/>", "cartao": "<rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M2 10h20M6 15h4\"/>", "editar": "<path d=\"M4 20h4L19 9l-4-4L4 16z\"/><path d=\"m13.5 6.5 4 4\"/>", "chat": "<path d=\"M4 5h16v11H9l-5 4z\"/>", "grafico": "<path d=\"M4 20V10M10 20V4M16 20v-7M2 20h20\"/>", "cadeado": "<rect x=\"5\" y=\"11\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M8 11V7a4 4 0 0 1 8 0v4\"/>", "recibo": "<path d=\"M6 3h12v18l-3-2-3 2-3-2-3 2z\"/><path d=\"M9 8h6M9 12h6\"/>", "documento": "<path d=\"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z\"/><path d=\"M14 3v6h6\"/>", "acordo": "<path d=\"m11 17 2 2a1.4 1.4 0 0 0 2-2\"/><path d=\"m14 14 2.5 2.5a1.4 1.4 0 0 0 2-2L15 11l-3 1-3-3 4-4 7 7\"/><path d=\"M3 9l5-5 4 4\"/><path d=\"m7 13 4 4\"/>", "casa": "<path d=\"M3 11 12 4l9 7\"/><path d=\"M5 10v10h14V10\"/>", "email": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 7 9 6 9-6\"/>", "relogio": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "video": "<rect x=\"3\" y=\"6\" width=\"13\" height=\"12\" rx=\"2\"/><path d=\"m16 10 5-3v10l-5-3z\"/>", "raio": "<path d=\"M13 2 4 14h7l-1 8 9-12h-7z\"/>", "lua": "<path d=\"M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z\"/>", "baixar": "<path d=\"M12 4v11M7 10l5 5 5-5M5 20h14\"/>", "clipe": "<path d=\"m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7L10.2 17a1.7 1.7 0 0 1-2.4-2.4L15.5 7\"/>", "bloqueio": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M5.6 5.6l12.8 12.8\"/>", "apagar": "<path d=\"M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z\"/><path d=\"m16 9-5 6M11 9l5 6\"/>", "info": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7.5h.01\"/>", "ferramenta": "<path d=\"M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.8-.7-.7-2.8z\"/>"});
+  var p=String(n).split(' '), k=p.shift(), cl=p.join(' ');
+  return '<span class="ic8'+(cl?' '+cl:'')+(c?' '+c:'')+'" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(P[k]||P.ponto)+'</svg></span>'; }
+</script>
 <script src="../nexumcell-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <style>
@@ -190,6 +197,7 @@ html.embutido .nav .eu button{display:none}
 .nav .eu{position:sticky;bottom:0;z-index:2;background:var(--ink);box-shadow:0 -10px 14px -10px rgba(0,0,0,.35)}
 #nv-sair{display:inline-flex;align-items:center;gap:6px;width:auto!important;padding:6px 10px!important;border-radius:10px;background:rgba(255,255,255,.08)!important}
 #nv-sair .sair-t{font-size:12px;font-weight:700}
+.ic8{display:inline-flex;width:1.1em;height:1.1em;vertical-align:-.18em;margin-right:.3em;flex:none}.ic8 svg{width:100%;height:100%}.ic8.ok{color:#15803D}.ic8.erro,.ic8.bad{color:#B91C1C}.ic8.alerta{color:#B45309}.ic8.ouro{color:#B8901A}.ic8.prata{color:#7C8796}.ic8.bronze{color:#A0612B}.ic8.vazio{color:#9AA3B2}
 </style>
 </head>
 <body>
@@ -386,7 +394,7 @@ async function carregarMsgs(i) {
 }
 async function enviar(i, texto, arquivo) {
   const t = (texto ?? $('#tTxt')?.value ?? '').trim(); if (!t && !arquivo) return;
-  const agora = Date.now(), quem = C.me.nome, linha = arquivo ? `${t ? t + '\n' : ''}📎 ${arquivo.nome}: ${arquivo.url}` : t;
+  const agora = Date.now(), quem = C.me.nome, linha = arquivo ? `${t ? t + '\n' : ''}${arquivo.nome}: ${arquivo.url}` : t;
   try {
     if (i.canal === 'portal') { const a = await DB.get('atendimentos', i.id); await DB.set('atendimentos', i.id, { msgs: [...(a.msgs || []), { de: 'atendente', t: linha.slice(0, 3000), em: agora, por: quem }], naoLidoUser: true, naoLidoSuporte: false, atendente: quem, atualizadoEm: agora, ...(a.status === 'BOT' ? { status: 'HUMANO' } : {}), ...(a.status === 'CONCLUIDO' ? { status: 'HUMANO', reabertoEm: agora, reabertoPor: quem, encerradoAuto: false } : {}) }); }
     else if (i.canal === 'app') { await DB.add(`suporteApp/${i.id}/msgs`, { de: 'suporte', texto: linha.slice(0, 2000), em: agora, porNome: quem.split(' ')[0] }); await DB.set('suporteApp', i.id, { naoLidoCliente: true, atendidoPor: quem, atendidoEm: agora, atualizadoEm: agora, naoLidoSuporte: false, ultimaMsg: t.slice(0, 120) }); }
@@ -396,7 +404,7 @@ async function enviar(i, texto, arquivo) {
       const num = soD(i.tel || i.raw.telefone || i.raw.whatsapp || ''); if (num.length < 10) return toast('Sem WhatsApp neste atendimento', true);
       if (waOn()) { const n55 = i.canal === 'wa' || i.raw?.jid ? i.id : n55De(num); await DB.add('waSaida', { numero: n55, texto: t, arquivo: arquivo || null, status: 'PENDENTE', em: agora, por: quem });
         await DB.add(`waConversas/${n55}/msgs`, { de: 'equipe', t: linha, em: agora, por: quem, arquivo: arquivo || null });
-        await DB.set('waConversas', n55, { numero: n55, nome: i.nome, ultimaMsg: t.slice(0, 120) || '📎 arquivo', ultimaDe: 'equipe', atualizadoEm: agora, respondidoEm: agora, naoLido: false, fim: false, ...(i.canal !== 'wa' ? { fila: i.fila } : {}) }); }
+        await DB.set('waConversas', n55, { numero: n55, nome: i.nome, ultimaMsg: t.slice(0, 120) || 'arquivo', ultimaDe: 'equipe', atualizadoEm: agora, respondidoEm: agora, naoLido: false, fim: false, ...(i.canal !== 'wa' ? { fila: i.fila } : {}) }); }
       else { const n55 = n55De(num); abrirWaWeb(`https://web.whatsapp.com/send?phone=${n55}&text=${encodeURIComponent(linha)}`);
         await DB.add(`waConversas/${n55}/msgs`, { de: 'equipe', t: linha, em: agora, por: quem, via: 'whatsapp-web' }).catch(() => { });
         await DB.set('waConversas', n55, { numero: n55, nome: i.nome, ultimaMsg: t.slice(0, 120), ultimaDe: 'equipe', atualizadoEm: agora, respondidoEm: agora, naoLido: false, fim: false, ...(i.canal !== 'wa' ? { fila: i.fila } : {}) }).catch(() => { });
@@ -1867,6 +1875,70 @@ function vCodigos(el) {
     t.appendChild(b); t.after(box); }
 }; }
 
+/* ---------- CRM 12/12: histórico por e-mail, sala da equipe e saúde das lojas ---------- */
+const HX_CANAIS = ['portal', 'app', 'chamado', 'pedido'];
+async function historicoEmail(i) {
+  if (!HX_CANAIS.includes(i.canal) || i.dc) return toast('Este tipo de conversa não pode ser enviado por e-mail.', true);
+  const m = modal('Enviar o histórico por e-mail', `<p class="hint">Carregando os destinos...</p>`);
+  try {
+    const r = await api('crm-historico', { acao: 'destinos', canal: i.canal, id: i.id });
+    const b = $('.md-b', m);
+    if (!r.ligado) { b.innerHTML = `<p>O envio de e-mail não está ligado no servidor. Peça ao dono para configurar o Brevo.</p>`; return; }
+    b.innerHTML = `<p class="hint" style="margin:0 0 12px">A cópia da conversa (${r.total} mensagem(ns), protocolo ${esc(r.protocolo)}) vai só para o e-mail cadastrado. Notas internas não vão. O endereço não pode ser trocado aqui.</p>
+      ${r.destinos.map(d => `<label class="row" style="gap:8px;margin:0 0 8px;${d.ok ? '' : 'opacity:.55'}"><input type="radio" name="hxD" value="${d.destino}" ${d.ok ? '' : 'disabled'}> <span><b>${esc(d.rotulo)}</b><br><span class="hint">${d.ok ? esc(d.email) : 'sem e-mail cadastrado'}</span></span></label>`).join('')}
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn sec" data-close>Cancelar</button><button class="btn" id="hxEnv" disabled>${I('mail')}Enviar</button></div>`;
+    $$('[data-close]', b).forEach(x => x.onclick = fechar);
+    $$('input[name="hxD"]', b).forEach(x => x.onchange = () => { $('#hxEnv').disabled = false; });
+    $('#hxEnv').onclick = async e => { const bt = e.currentTarget, d = $('input[name="hxD"]:checked', b)?.value; if (!d) return; bt.disabled = true;
+      try { const s = await api('crm-historico', { acao: 'enviar', canal: i.canal, id: i.id, destino: d }); fechar(); toast('Histórico enviado para ' + s.email); }
+      catch (x) { bt.disabled = false; toast(x.message, true); } };
+  } catch (e) { $('.md-b', m).innerHTML = `<p>${esc(e.message)}</p>`; }
+}
+{ const _cph = compositor; compositor = function (i) { _cph(i); const box = $('#cp .cp-mais'); if (!box || $('#tHist') || !HX_CANAIS.includes(i.canal) || i.dc) return;
+  const b = document.createElement('button'); b.className = 'ferr'; b.id = 'tHist'; b.innerHTML = `${I('mail')}Histórico por e-mail`; b.onclick = () => historicoEmail(i); box.appendChild(b); }; }
+
+// sala da equipe: conversa em grupo de quem atende no CRM (o 1:1 com o dono continua no botão de conversa)
+const SALA_PAPEL = { DONO: 'Dono', SUPORTE: 'Suporte', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial' };
+const SALA = { lista: [], parar: null, vista: Number(localStorage.getItem('crmnc:sala') || 0) };
+function salaOuvir() { if (SALA.parar || !C.me) return; SALA.parar = DB.watch('crmSala', [['em', '>=', Date.now() - 14 * 864e5]], l => { SALA.lista = l.sort((a, b) => a.em - b.em).slice(-300); if (C.view === 'sala') vSala($('#kb')); else desenharNav(); }, () => { SALA.parar = null; }); }
+const salaNovas = () => SALA.lista.filter(m => m.em > SALA.vista && m.uid !== C.me?.uid).length;
+function vSala(el) { if (!el) return; SALA.vista = Date.now(); try { localStorage.setItem('crmnc:sala', String(SALA.vista)); } catch (e) { }
+  const rasc = $('#salaT', el)?.value || '';
+  const i = itemSel(); const cita = i ? { key: i.key, nome: String(i.nome || '').slice(0, 80), protocolo: String(i.protocolo || '').slice(0, 40) } : null;
+  el.innerHTML = topoKb('Sala da equipe') + `<div class="cd-pg" style="display:flex;flex-direction:column;height:calc(100% - 64px)"><p class="hint" style="margin:0 0 10px">Conversa de toda a equipe do CRM. As mensagens ficam 14 dias na tela. Não escreva aqui dados de cliente além do necessário: para isso, cite o atendimento.</p>
+    <div id="salaL" style="flex:1;overflow:auto;padding:4px 0">${SALA.lista.length ? SALA.lista.map(m => `<div class="m ${m.uid === C.me.uid ? 'nos' : ''}" style="max-width:80%;margin:0 0 8px ${m.uid === C.me.uid ? 'auto' : '0'}"><b>${esc(m.nome || '')}</b> <span class="hint">${esc(SALA_PAPEL[m.role] || '')} · ${new Date(m.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span><div>${esc(m.t)}</div>${m.cita ? `<button class="btn sec sm" data-cita="${esc(m.cita.key)}" style="margin-top:6px">${I('chat')}${esc(m.cita.nome)} · ${esc(m.cita.protocolo)}</button>` : ''}</div>`).join('') : '<p class="hint">Nenhuma mensagem ainda.</p>'}</div>
+    <div class="row" style="gap:8px;margin-top:8px">${cita ? `<label class="hint" style="white-space:nowrap"><input type="checkbox" id="salaC"> Citar ${esc(cita.nome)}</label>` : ''}<input class="inp" id="salaT" maxlength="1000" placeholder="Escreva para a equipe" style="flex:1"><button class="btn" id="salaE">${I('enviar')}Enviar</button></div></div>`;
+  const l = $('#salaL', el); l.scrollTop = l.scrollHeight; $('#salaT', el).value = rasc;
+  $$('[data-cita]', el).forEach(b => b.onclick = () => { if (!C.itens.some(x => x.key === b.dataset.cita)) return toast('Este atendimento não está na sua lista agora.', true); C.view = 'inbox'; abrir(b.dataset.cita); });
+  const env = async () => { const t = $('#salaT', el).value.trim(); if (!t) return; $('#salaE', el).disabled = true;
+    const d = { uid: C.me.uid, nome: C.me.nome, role: C.me.role, t: t.slice(0, 1000), em: Date.now() }; if (cita && $('#salaC', el)?.checked) d.cita = cita;
+    try { $('#salaT', el).value = ''; await DB.add('crmSala', d); } catch (e) { $('#salaT', el).value = t; toast('Não foi possível enviar: ' + (e.code || e.message), true); } $('#salaE', el).disabled = false; };
+  $('#salaE', el).onclick = env; $('#salaT', el).onkeydown = e => { if (e.key === 'Enter') env(); };
+  $('#kb-menu', el)?.addEventListener('click', () => $('#nav')?.classList.toggle('aberto')); }
+
+// saúde das lojas parceiras: calculada à noite pelo servidor com os contratos, as travas, os chamados e as notas reais
+let SAUDE = null;
+const SL_COR = { OK: ['Saudável', '#1E8E5A'], ATENCAO: ['Atenção', '#B7791F'], ALTO: ['Alto', '#C53030'] };
+const SL_ORD = { ALTO: 0, ATENCAO: 1, OK: 2 };
+async function vSaude(el) { if (!el) return;
+  if (!SAUDE) { el.innerHTML = topoKb('Saúde das lojas') + '<p class="hint" style="padding:16px">Carregando...</p>'; SAUDE = await DB.list('crmSaudeLojas').catch(() => []); }
+  const l = [...SAUDE].filter(x => SL_COR[x.nivel]).sort((a, b) => (SL_ORD[a.nivel] - SL_ORD[b.nivel]) || ((b.atrasoPct || 0) - (a.atrasoPct || 0)));
+  const quando = l.length ? Math.max(...l.map(x => x.calculadoEm || 0)) : 0;
+  el.innerHTML = topoKb('Saúde das lojas', dono() ? `<button class="btn sec" id="slRec">${I('repetir')}Recalcular agora</button>` : '') + `<div class="cd-pg"><p class="hint" style="margin:0 0 12px">${quando ? 'Conta feita em ' + new Date(quando).toLocaleString('pt-BR') + ' com os dados reais de cada loja: contratos ativos em atraso, aparelhos bloqueados, chamados em aberto e notas baixas nos atendimentos dos últimos 30 dias.' : 'A primeira conta é feita na rotina da noite, depois que o servidor novo estiver no ar.'}</p>
+    ${l.length ? `<div class="cd-grid">${l.map(x => `<div class="cd-card"><div class="cd-top"><span class="pill" style="background:${SL_COR[x.nivel][1]}1A;color:${SL_COR[x.nivel][1]}">${SL_COR[x.nivel][0]}</span><b>${esc(x.lojaNome || lojaNome(x.lojaId) || x.lojaId)}</b></div>
+      <p>${x.ativos} contrato(s) ativo(s) · ${x.atrasoPct}% em atraso · ${x.travados} bloqueado(s)<br>${x.chamadosAbertos} chamado(s) aberto(s) · ${x.notasBaixas} nota(s) baixa(s) · ${x.atendimentos30} atendimento(s) em 30 dias</p>
+      ${(x.motivos || []).length ? `<ul class="cd-ol">${x.motivos.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>` : '<p class="hint">Ainda não há conta salva.</p>'}</div>`;
+  $('#kb-menu', el)?.addEventListener('click', () => $('#nav')?.classList.toggle('aberto'));
+  const rb = $('#slRec', el); if (rb) rb.onclick = async () => { rb.disabled = true; try { const r = await api('crm-lojas', { acao: 'recalcular' }); SAUDE = null; toast(`Conta refeita para ${r.lojas} loja(s)`); vSaude(el); } catch (e) { rb.disabled = false; toast(e.message, true); } };
+}
+{ const _dnS = desenharNav; desenharNav = function () { _dnS(); const el = $('#nav'); if (!el || !C.me) return; salaOuvir();
+  const ref = $('[data-vw="codigos"]', el) || $('[data-vw="respostas"]', el); if (!ref || $('[data-vw="sala"]', el)) return;
+  const n = salaNovas();
+  ref.insertAdjacentHTML('afterend', `<button data-vw="sala" class="${C.view === 'sala' ? 'on' : ''}">${I('grupo')}<span>Sala da equipe</span>${n ? `<span class="n r">${n}</span>` : ''}</button><button data-vw="saude" class="${C.view === 'saude' ? 'on' : ''}">${I('predio')}<span>Saúde das lojas</span></button>`);
+  $('[data-vw="sala"]', el).onclick = () => { C.view = 'sala'; el.classList.remove('aberto'); desenhar(); };
+  $('[data-vw="saude"]', el).onclick = () => { C.view = 'saude'; SAUDE = null; el.classList.remove('aberto'); desenhar(); }; }; }
+{ const _dsS = desenhar; desenhar = function () { if (C.me && $('#app') && ['sala', 'saude'].includes(C.view)) { if (!$('#kb')) $('#app').innerHTML = `<nav class="nav" id="nav"></nav><section class="kb" id="kb"></section>`; desenharNav(); return C.view === 'sala' ? vSala($('#kb')) : vSaude($('#kb')); } return _dsS(); }; }
+
 /* ---------- 5) Assistente IA na ficha: resumo, sugestão e códigos ---------- */
 function conversaTexto(i) { const quem = m => m.tipo === 'nota' ? 'Nota interna da equipe' : m.de === 'bot' ? 'Assistente virtual' : m.nos ? `Atendente NexumCell${m.quem ? ' (' + m.quem + ')' : ''}` : `${['portal', 'chamado'].includes(i.canal) ? 'Loja' : 'Cliente'}${m.quem ? ' (' + m.quem + ')' : ''}`;
   return (C._msgs || []).filter(m => m.t && m.tipo !== 'sis').slice(-40).map(m => `${quem(m)}: ${String(m.t).replace(/\s+/g, ' ').slice(0, 900)}`).join('\n').slice(-9000); }
@@ -2359,7 +2431,7 @@ function vTv(el) {
     el.innerHTML = `<div class="tv"><div class="tv-h"><div><b>Atendimento NexumCell</b><span>${new Date().toLocaleString('pt-BR', { weekday: 'long', hour: '2-digit', minute: '2-digit' })}</span></div><div><button class="btn sec sm" id="tvFs">${I('tv')}Tela cheia</button><button class="btn sec sm" id="tvSai">Sair do modo TV</button></div></div>
       <div class="tv-k"><div class="${espera.length > 5 ? 'al' : ''}"><b>${espera.length}</b><span>Esperando resposta</span></div><div class="${espera[0] && Date.now() - espera[0].em > 15 * 60e3 ? 'al' : ''}"><b>${espera[0] ? minEsp(Date.now() - espera[0].em) : '—'}</b><span>Maior espera</span></div><div><b>${C.equipe.filter(u => online(u.id)).length}</b><span>Atendentes disponíveis</span></div><div><b>${fin.length}</b><span>Finalizados hoje</span></div><div><b>${notaDia}</b><span>Nota de hoje (${_tvNotas.length})</span></div><div class="${abertos.filter(prio).length ? 'al' : ''}"><b>${abertos.filter(prio).length}</b><span>Prioridade alta</span></div></div>
       <div class="tv-g"><div class="tv-b"><h3>Ranking de hoje</h3>${rank.map((r, k) => `<div class="tv-r"><span class="tv-p">${k + 1}º</span><div class="tv-n"><b>${esc(r.u.nome)}</b><span>${stTxt(r)} · ${r.ab} aberto(s)</span></div><div class="tv-v"><b>${r.f}</b><span>finalizados</span></div><div class="tv-v"><b>${r.med == null ? '—' : r.med.toFixed(1).replace('.', ',')}</b><span>nota (${r.n})</span></div></div>`).join('') || '<p class="hint">Sem equipe cadastrada.</p>'}</div>
-      <div class="tv-b"><h3>Esperando há mais tempo</h3>${espera.slice(0, 8).map(i => `<div class="tv-r"><div class="tv-n"><b>${prio(i) ? '🔴 ' : ''}${esc(i.nome)}</b><span>${esc(CANAIS[i.canal][0])} · ${esc(i.resp?.nome ? 'com ' + i.resp.nome.split(' ')[0] : 'sem responsável')}</span></div><div class="tv-v ${Date.now() - i.em > 15 * 60e3 ? 'al' : ''}"><b>${minEsp(Date.now() - i.em)}</b><span>esperando</span></div></div>`).join('') || '<p class="hint" style="font-size:18px">Ninguém esperando. Bom trabalho!</p>'}</div></div></div>`;
+      <div class="tv-b"><h3>Esperando há mais tempo</h3>${espera.slice(0, 8).map(i => `<div class="tv-r"><div class="tv-n"><b>${prio(i) ? ic8('ponto bad')+' ' : ''}${esc(i.nome)}</b><span>${esc(CANAIS[i.canal][0])} · ${esc(i.resp?.nome ? 'com ' + i.resp.nome.split(' ')[0] : 'sem responsável')}</span></div><div class="tv-v ${Date.now() - i.em > 15 * 60e3 ? 'al' : ''}"><b>${minEsp(Date.now() - i.em)}</b><span>esperando</span></div></div>`).join('') || '<p class="hint" style="font-size:18px">Ninguém esperando. Bom trabalho!</p>'}</div></div></div>`;
     $('#tvFs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()).catch?.(() => { });
     $('#tvSai').onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); C.view = 'painel'; desenhar(); }; };
   pinta(); _tvT = setInterval(pinta, 15e3);
@@ -3606,7 +3678,7 @@ ofertaVCom = propostaVCom;
 { const _ab = abrirVCom; abrirVCom = async function (id) { await _ab(id); const m = $('#mr .md'); if (!m) return; const v = await DB.get('vendas', id); if (!v) return; const o = v.comercial || {}, pr = o.proposta, es = o.escolha, corpo = $('.md-b', m), pe = $('.md-f', m);
   const cards = [];
   if (es) cards.push(`<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">O cliente escolheu: <b>${esc(es.aparelho)}</b>${(es.acessorios || []).length ? ' + ' + es.acessorios.map(a => esc(a.nome)).join(', ') : ''}${es.seguro ? ' + seguro' : ''}${es.cep ? ' · CEP ' + esc(es.cep) : ''}</div>`);
-  if (pr) cards.push(`<div class="ret" style="margin-bottom:10px;border-color:${pr.resposta === 'CONCORDO' ? '#BBF7D0' : pr.resposta === 'NAO_CONCORDO' ? '#FECACA' : '#BFDBFE'};background:${pr.resposta === 'CONCORDO' ? '#F0FDF4' : pr.resposta === 'NAO_CONCORDO' ? '#FEF2F2' : '#EFF6FF'}">Proposta: ${pr.itens.map(i => esc(i.nome)).join(' + ')} · total <b>${brl(pr.total)}</b> · entrada ${brl(pr.entrada)} + ${pr.n}x ${brl(pr.parcela)} · ${pr.modalidade === 'ENVIO' ? 'envio com a trava' : 'entrega pela loja'}<br><b>${pr.resposta === 'CONCORDO' ? '✅ Cliente concordou' : pr.resposta === 'NAO_CONCORDO' ? '❌ Cliente não concordou' + (pr.motivo ? ': ' + esc(pr.motivo) : '') : 'Aguardando o cliente responder'}</b>${pr.respondidaEm ? ' · ' + fdt(pr.respondidaEm) : ''}</div>`);
+  if (pr) cards.push(`<div class="ret" style="margin-bottom:10px;border-color:${pr.resposta === 'CONCORDO' ? '#BBF7D0' : pr.resposta === 'NAO_CONCORDO' ? '#FECACA' : '#BFDBFE'};background:${pr.resposta === 'CONCORDO' ? '#F0FDF4' : pr.resposta === 'NAO_CONCORDO' ? '#FEF2F2' : '#EFF6FF'}">Proposta: ${pr.itens.map(i => esc(i.nome)).join(' + ')} · total <b>${brl(pr.total)}</b> · entrada ${brl(pr.entrada)} + ${pr.n}x ${brl(pr.parcela)} · ${pr.modalidade === 'ENVIO' ? 'envio com a trava' : 'entrega pela loja'}<br><b>${pr.resposta === 'CONCORDO' ? 'Cliente concordou' : pr.resposta === 'NAO_CONCORDO' ? 'Cliente não concordou' + (pr.motivo ? ': ' + esc(pr.motivo) : '') : 'Aguardando o cliente responder'}</b>${pr.respondidaEm ? ' · ' + fdt(pr.respondidaEm) : ''}</div>`);
   if (o.rastreio) cards.push(`<div class="ret" style="margin-bottom:10px">Enviado · rastreio <b class="mono">${esc(o.rastreio.codigo)}</b>${o.rastreio.transportadora ? ' · ' + esc(o.rastreio.transportadora) : ''}</div>`);
   if (o.datacon) cards.push(`<div class="ret" style="margin-bottom:10px">Lançada no DATACON · protocolo <b class="mono">${esc(o.datacon.protocolo)}</b></div>`);
   if (cards.length && corpo) corpo.insertAdjacentHTML('beforeend', cards.join(''));
@@ -3633,7 +3705,7 @@ ofertaVCom = propostaVCom;
   const v = vs[0], [, t, c] = etapaVCom(v), o = v.comercial || {}, pr = o.proposta;
   el.insertAdjacentHTML('afterbegin', `<div class="pf-sec" style="border-left:4px solid ${c};padding-left:12px"><h4>Venda do comercial nº ${v.numero}</h4><div class="kv"><span>Etapa</span><b style="color:${c}">${esc(t)}</b>
     ${v.motor?.resultado || v.analise?.resultado ? `<span>Crédito</span><b>${esc(v.analise?.resultado || v.motor?.resultado)}${(v.analise?.limite || v.motor?.limite) ? ' · ' + brl(v.analise?.limite || v.motor?.limite) : ''}</b>` : ''}
-    ${o.escolha ? `<span>Escolheu</span><b>${esc(o.escolha.aparelho)}</b>` : ''}${pr ? `<span>Proposta</span><b>${brl(pr.total)} · ${pr.n}x ${brl(pr.parcela)}</b><span>Resposta</span><b>${pr.resposta === 'CONCORDO' ? '✅ Concordou' : pr.resposta === 'NAO_CONCORDO' ? '❌ Não concordou' : 'aguardando'}</b>` : ''}
+    ${o.escolha ? `<span>Escolheu</span><b>${esc(o.escolha.aparelho)}</b>` : ''}${pr ? `<span>Proposta</span><b>${brl(pr.total)} · ${pr.n}x ${brl(pr.parcela)}</b><span>Resposta</span><b>${pr.resposta === 'CONCORDO' ? 'Concordou' : pr.resposta === 'NAO_CONCORDO' ? 'Não concordou' : 'aguardando'}</b>` : ''}
     ${o.rastreio ? `<span>Rastreio</span><b class="mono">${esc(o.rastreio.codigo)}</b>` : ''}</div><button class="btn sm" id="pfVc" style="margin-top:8px">Abrir a venda</button></div>`);
   $('#pfVc').onclick = () => abrirVCom(v.id); } catch (e) { } return r; }; }
 
@@ -3646,8 +3718,8 @@ ofertaVCom = propostaVCom;
 { const _ab2 = abrirVCom; abrirVCom = async function (id) { await _ab2(id); const m = $('#mr .md'); if (!m) return; const v = await DB.get('vendas', id); if (!v) return; const o = v.comercial || {}, pr = o.proposta, corpo = $('.md-b', m), pe = $('.md-f', m);
   if (pr?.fin) corpo?.insertAdjacentHTML('beforeend', `<div class="small muted" style="margin:-4px 0 10px">Financiado ${brl(pr.fin.financiado)} · juros ${String(pr.fin.iam).replace('.', ',')}% a.m. · IOF est. ${brl(pr.fin.iof)} · <b>CET ${String(pr.fin.cetM).replace('.', ',')}% a.m. (${String(pr.fin.cetA).replace('.', ',')}% a.a.)</b></div>`);
   if (!pr || !o.aceiteEm || !(+pr.entrada > 0)) return; const ec = o.entradaCobranca, ep = v.entradaPaga;
-  corpo?.insertAdjacentHTML('beforeend', ep?.valor ? `<div class="ret" style="margin-bottom:10px;border-color:#BBF7D0;background:#F0FDF4">💰 Entrada recebida: <b>${brl(ep.valor)}</b> · ${esc(ep.forma || '')} · ${new Date(ep.em).toLocaleString('pt-BR')} · ${esc(ep.por || '')}</div>`
-    : `<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">⏳ Entrada de <b>${brl(pr.entrada)}</b> ainda não paga. ${ec ? `PIX enviado ao cliente (vale até ${esc(String(ec.venc).split('-').reverse().join('/'))}). Quando cair, o sistema libera o envio sozinho.` : 'O PIX ainda não foi gerado.'} O envio fica bloqueado até a entrada entrar.</div>`);
+  corpo?.insertAdjacentHTML('beforeend', ep?.valor ? `<div class="ret" style="margin-bottom:10px;border-color:#BBF7D0;background:#F0FDF4">${ic8('dinheiro')}Entrada recebida: <b>${brl(ep.valor)}</b> · ${esc(ep.forma || '')} · ${new Date(ep.em).toLocaleString('pt-BR')} · ${esc(ep.por || '')}</div>`
+    : `<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">${ic8('relogio')}Entrada de <b>${brl(pr.entrada)}</b> ainda não paga. ${ec ? `PIX enviado ao cliente (vale até ${esc(String(ec.venc).split('-').reverse().join('/'))}). Quando cair, o sistema libera o envio sozinho.` : 'O PIX ainda não foi gerado.'} O envio fica bloqueado até a entrada entrar.</div>`);
   if (ep?.valor || !pe) return; const bts = [`<button class="btn sec" id="vcPix">${ec ? 'Gerar o PIX de novo' : 'Gerar o PIX da entrada'}</button>`];
   if (ec?.copiaECola) bts.push('<button class="btn sec" id="vcPixC">Copiar PIX</button>');
   if (['DONO', 'FINANCEIRO'].includes(C.me.role)) bts.push('<button class="btn sec" id="vcEntM">Registrar entrada recebida</button>');
@@ -4308,6 +4380,148 @@ async function etiquetaVD(v) {
     if (x.ligado) api('envio', { acao: 'saldo' }).then(y => { st.insertAdjacentHTML('beforeend', ` · saldo da carteira: <b>${brl(y.saldo)}</b>`); }).catch(() => {}); }).catch(e => { const st = $('#cfMeSt', el); if (st) st.textContent = 'Não foi possível conferir o Melhor Envio: ' + e.message; });
   $('#cfMeOk', el).onclick = async () => { const o = {}; $$('[data-me]', el).forEach(i => o[i.dataset.me] = i.value.trim()); o.uf = o.uf.toUpperCase().slice(0, 2);
     try { await DB.set('config', 'sistema', { freteRemetente: o, fretePacote: $('#cfMePac', el).value.trim() || '18x12x8x0.6' }); VCOM.cfg = null; toast('Remetente do Melhor Envio salvo'); } catch (e) { toast('Não foi possível salvar: ' + (e.code || e.message), 'err'); } }; }; }
+
+/* ---------- fase 10: visão 360 por CPF, reclamações formais com prazo, indicadores de clientes e campanha de inativos ---------- */
+const ccPode = () => dono() || ['financeiro', 'suporte'].includes(C.papel);
+const CC_TRAVA = { ROUBO: ['Roubo ou perda', 'var(--bad)', 'var(--bad-s)'], QUITADO: ['Quitado', 'var(--ok)', 'var(--ok-s)'], LIBERADO: ['Liberado temporário', 'var(--pri)', 'var(--pri-s)'], TRAVADO: ['Travado', 'var(--bad)', 'var(--bad-s)'] };
+const ccPill = (t, c, s) => `<span class="pill" style="background:${s};color:${c}">${esc(t)}</span>`;
+const ccTab = (cab, linhas) => `<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:var(--mut)">${cab.map(c => `<th style="padding:4px 6px 4px 0">${c}</th>`).join('')}</tr>${linhas.map(l => `<tr style="border-top:1px solid var(--line)">${l.map(c => `<td style="padding:6px 6px 6px 0;vertical-align:top">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+const ccSec = (t, n, corpo) => `<div class="pf-sec" style="border:1px solid var(--line);border-radius:12px;margin:10px 0;padding:12px"><h4 style="margin:0 0 8px">${t}${n != null ? ` <span class="hint">(${n})</span>` : ''}</h4>${corpo}</div>`;
+async function visao360(cpf) {
+  cpf = soD(cpf); if (cpf.length !== 11) return toast('Informe os 11 números do CPF', true);
+  const m = modal('Visão 360 do cliente', `<div class="rs-load">${I('relogio')}Juntando tudo deste CPF…</div>`, '', true);
+  let r; try { r = await api('crm-clientes', { acao: 'visao360', cpf }); } catch (e) { const b = $('.rs-load', m); if (b) b.outerHTML = `<p>${esc(e.message)}</p>`; return; }
+  const s = r.resumo, h = hoje();
+  const kp = (t, v, cor) => `<div style="flex:1 1 110px;border:1px solid var(--line);border-radius:12px;padding:10px"><div class="hint">${t}</div><b style="font-size:18px${cor ? ';color:' + cor : ''}">${v}</b></div>`;
+  const contratos = r.contratos.map(c => { const tv = CC_TRAVA[c.trava]; const sit = tv ? ccPill(tv[0], tv[1], tv[2]) : c.status === 'QUITADA' ? ccPill('Quitado', 'var(--ok)', 'var(--ok-s)') : c.emAtraso ? ccPill('Em atraso', 'var(--warn)', 'var(--warn-s)') : ccPill(c.status === 'ATIVA' ? 'Em dia' : c.status, 'var(--mut)', 'var(--line)');
+    return [`<b>${esc(String(c.numero ?? '—'))}</b><br><span class="hint">${c.criadoEm ? fd(new Date(c.criadoEm - 3 * 36e5).toISOString()) : '—'}</span>`, esc(c.aparelho || '—'), esc(c.lojaNome || '—'), sit, `${c.pagas} de ${c.parcelas}`, c.emAtraso ? `<b style="color:var(--bad)">${brl(c.valorAtraso)} · ${c.diasAtraso} dia(s)</b>` : c.proxima ? `${fd(c.proxima.venc)} · ${brl(c.proxima.valor)}` : '—']; });
+  const corpo = `<div class="row" style="gap:12px;align-items:center;margin-bottom:12px"><div><b style="font-size:17px">${esc(r.nome || 'Cliente sem nome cadastrado')}</b><div class="hint">CPF ${esc(r.cpf)}${r.telefones.length ? ' · ' + r.telefones.map(fmtTel).map(esc).join(' · ') : ''}${r.cidade ? ' · ' + esc(r.cidade) : ''}${s.clienteDesde ? ' · cliente desde ' + new Date(s.clienteDesde).toLocaleDateString('pt-BR') : ''}</div></div></div>
+    ${r.falhas.length ? `<div class="pf-sec" style="background:var(--warn-s);color:var(--warn);border-radius:10px;padding:8px 10px">Não consegui ler agora: ${esc(r.falhas.join(', '))}. O resto está completo.</div>` : ''}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0">${kp('Contratos', s.contratos)}${kp('Ativos', s.ativos)}${kp('Em atraso', s.emAtraso ? `${s.emAtraso} · ${brl(s.valorAtraso)}` : '0', s.emAtraso ? 'var(--bad)' : '')}${kp('Quitados', s.quitados, s.quitados ? 'var(--ok)' : '')}${kp('Reclamações abertas', s.reclamacoesAbertas + s.ouvidoriaAbertos, s.reclamacoesAbertas + s.ouvidoriaAbertos ? 'var(--warn)' : '')}${kp('Consultas de crédito (90 dias)', s.consultas90)}</div>
+    ${ccSec('Contratos', r.contratos.length, r.contratos.length ? ccTab(['Nº', 'Aparelho', 'Loja', 'Situação', 'Parcelas pagas', 'Atraso ou próxima'], contratos) : '<p class="hint" style="margin:0">Nenhum contrato neste CPF.</p>')}
+    ${r.reclamacoes.length ? ccSec('Reclamações formais', r.reclamacoes.length, ccTab(['Protocolo', 'Origem', 'Situação', 'Prazo'], r.reclamacoes.map(x => [esc(x.id), esc((RF_NOMES[x.origem] || x.origem) + (x.protocoloExterno ? ' ' + x.protocoloExterno : '')), esc(RF_ST[x.status] || x.status), x.prazoEm ? fd(x.prazoEm) : '—']))) : ''}
+    ${r.ouvidoria.length ? ccSec('Ouvidoria', r.ouvidoria.length, ccTab(['Protocolo', 'Tipo', 'Assunto', 'Situação', 'Prazo'], r.ouvidoria.map(o => [esc(o.protocolo), esc(o.tipo), esc(o.assunto || '—'), esc(o.status), o.prazo ? fd(String(o.prazo)) : '—']))) : ''}
+    ${r.promessas.length ? ccSec('Promessas de pagamento', r.promessas.length, ccTab(['Para', 'Valor', 'Contrato', 'Situação', 'Por'], r.promessas.slice(0, 10).map(p => [fd(p.data), brl(p.valor), esc(String(p.numero ?? '—')), esc(p.status), esc(p.por || '—')]))) : ''}
+    ${r.emprestimos.length ? ccSec('Empréstimos', r.emprestimos.length, ccTab(['Pedido em', 'Produto', 'Valor', 'Situação'], r.emprestimos.slice(0, 10).map(e => [fdt(e.criadoEm), esc(EMP_NOME?.[e.produto] || e.produto || '—'), brl(e.valor), esc(EMP_ST?.[e.status] || e.status)]))) : ''}
+    ${r.preanalises.length ? ccSec('Pré-análises de crédito', r.preanalises.length, ccTab(['Em', 'Situação', 'Limite'], r.preanalises.slice(0, 10).map(p => [fdt(p.criadoEm), esc(p.status), p.limite ? brl(p.limite) : '—']))) : ''}
+    ${r.consultas.length ? ccSec('Consultas de crédito', r.consultas.length, ccTab(['Em', 'Tipo', 'Fonte', 'Resultado', 'Por'], r.consultas.map(c => [fdt(c.em), esc(c.tipo), esc(c.fonte), esc(c.resultado || '—'), esc(c.porNome || '—')]))) : ''}
+    ${ccSec('Linha do tempo', null, r.linhaDoTempo.length ? `<div class="hist">${r.linhaDoTempo.map(e => `<div><b>${fdt(e.em)}</b> <span class="hint">·</span> ${esc(e.texto)}</div>`).join('')}</div>` : '<p class="hint" style="margin:0">Nada registrado.</p>')}
+    <p class="hint">Montado agora com os dados do banco. Cada abertura fica registrada no histórico de atividades.</p>`;
+  const b = $('.rs-load', m); if (b) b.outerHTML = corpo;
+}
+{ const _sc = secCliente; secCliente = function (r) { const html = _sc(r); const cpf = soD(r.cpf || r.vs?.[0]?.clienteCpf || ''); if (!ccPode() || cpf.length !== 11) return html;
+  return html.replace('<h4>Cliente NexumCell</h4>', `<h4 style="display:flex;align-items:center;gap:8px">Cliente NexumCell<button class="btn sec sm" data-v360="${cpf}" style="margin-left:auto">${I('camadas')}Visão 360</button></h4>`); }; }
+{ const _fi = ficha; ficha = async function (i) { await _fi(i); $$('#pf [data-v360]').forEach(b => b.onclick = () => visao360(b.dataset.v360)); }; }
+
+// reclamações formais
+const RF_NOMES = { PROCON: 'Procon', CONSUMIDOR_GOV: 'consumidor.gov.br', RECLAME_AQUI: 'Reclame Aqui', BACEN: 'Banco Central', JUDICIAL: 'Juizado ou ação judicial', OUTRO: 'Outro' };
+const RF_ST = { ABERTA: 'Aberta', EM_ANALISE: 'Em análise', RESPONDIDA: 'Respondida', RESOLVIDA: 'Encerrada: resolvida', NAO_RESOLVIDA: 'Encerrada: não resolvida' };
+const RF = { aba: 'abertas', lista: null, origens: null };
+const rfPrazoPill = x => x.vencida ? ccPill('Prazo vencido em ' + fd(x.prazoEm), 'var(--bad)', 'var(--bad-s)') : x.diasParaPrazo != null ? (x.diasParaPrazo <= 2 ? ccPill(x.diasParaPrazo === 0 ? 'Vence hoje' : `Vence em ${x.diasParaPrazo} dia(s)`, 'var(--warn)', 'var(--warn-s)') : ccPill('Prazo ' + fd(x.prazoEm), 'var(--mut)', 'var(--line)')) : x.respondidaEm ? ccPill(x.noPrazo === false ? 'Respondida fora do prazo' : 'Respondida no prazo', x.noPrazo === false ? 'var(--warn)' : 'var(--ok)', x.noPrazo === false ? 'var(--warn-s)' : 'var(--ok-s)') : '';
+async function vReclamacoes(el) { if (!el) return;
+  if (!RF.lista) { el.innerHTML = topoKb('Reclamações formais') + `<p class="hint" style="padding:16px">Carregando...</p>`; ligaMenu(el);
+    try { RF.lista = (await api('crm-reclamacoes', { acao: 'listar', aba: RF.aba })).lista; } catch (e) { el.innerHTML = topoKb('Reclamações formais') + `<p class="hint" style="padding:16px">${esc(e.message)}</p>`; ligaMenu(el); return; } }
+  const l = RF.lista, venc = l.filter(x => x.vencida).length, perto = l.filter(x => !x.vencida && x.diasParaPrazo != null && x.diasParaPrazo <= 2).length;
+  el.innerHTML = topoKb('Reclamações formais', `<button class="btn" id="rfNova">${I('mais')}Registrar reclamação</button>`) + `<div class="cd-pg"><p class="hint" style="margin:0 0 10px">Reclamações recebidas pelo Procon, consumidor.gov.br, Reclame Aqui, Banco Central ou Justiça. A resposta é dada na própria plataforma; aqui fica o registro, o prazo e quem está cuidando. O dono recebe e-mail quando faltam 2 dias e quando o prazo vence.</p>
+    ${venc || perto ? `<div class="pf-sec" style="background:var(--bad-s);color:var(--bad);border-radius:10px;padding:8px 10px;margin-bottom:10px">${venc ? `${venc} com prazo vencido` : ''}${venc && perto ? ' · ' : ''}${perto ? `${perto} vencendo em até 2 dias` : ''}</div>` : ''}
+    <div class="tabs" style="margin-bottom:10px"><button data-rfa="abertas" class="${RF.aba === 'abertas' ? 'on' : ''}">Em aberto</button><button data-rfa="todas" class="${RF.aba === 'todas' ? 'on' : ''}">Todas</button></div>
+    ${l.length ? `<div class="cd-grid">${l.map(x => `<div class="cd-card" data-rf="${esc(x.id)}" style="cursor:pointer"><div class="cd-top">${rfPrazoPill(x)}<b>${esc(RF_NOMES[x.origem] || x.origem)}${x.protocoloExterno ? ' ' + esc(x.protocoloExterno) : ''}</b></div><p><b>${esc(x.nome)}</b>${x.cpf ? ' · ' + esc(x.cpf) : ''}<br>${esc(x.assunto)}<br><span class="hint">${esc(x.id)} · ${esc(RF_ST[x.status] || x.status)} · com ${esc(x.responsavelNome || 'ninguém')}</span></p></div>`).join('')}</div>` : `<div class="vazio">${I('escudo')}<div>${RF.aba === 'abertas' ? 'Nenhuma reclamação formal em aberto.' : 'Nenhuma reclamação formal registrada.'}</div></div>`}</div>`;
+  ligaMenu(el);
+  $$('[data-rfa]', el).forEach(b => b.onclick = () => { RF.aba = b.dataset.rfa; RF.lista = null; vReclamacoes(el); });
+  $$('[data-rf]', el).forEach(c => c.onclick = () => rfVer(c.dataset.rf, el));
+  $('#rfNova', el).onclick = () => rfNova(el);
+}
+async function rfNova(el) {
+  if (!RF.origens) { try { RF.origens = (await api('crm-reclamacoes', { acao: 'origens' })).origens; } catch (e) { return toast(e.message, true); } }
+  const h = hoje(), soma = (d, n) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
+  const lb = t => `<label class="small" style="font-weight:600;color:var(--mut);display:block;margin-top:8px">${t}</label>`;
+  const m = modal('Registrar reclamação formal', `${lb('De onde veio')}<select id="rfO">${RF.origens.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select>
+    ${lb('Número do protocolo na plataforma')}<input id="rfP" maxlength="60">
+    ${lb('Nome do consumidor')}<input id="rfN" maxlength="120">
+    <div class="row" style="gap:8px"><div style="flex:1">${lb('CPF (se tiver)')}<input id="rfC" inputmode="numeric" maxlength="14"></div><div style="flex:1">${lb('Contrato nº (se tiver)')}<input id="rfV" inputmode="numeric" maxlength="10"></div></div>
+    ${lb('Telefone (se tiver)')}<input id="rfT" inputmode="tel" maxlength="20">
+    ${lb('Assunto')}<input id="rfA" maxlength="160">
+    ${lb('O que o consumidor reclamou')}<textarea id="rfR" rows="4" maxlength="6000"></textarea>
+    <div class="row" style="gap:8px"><div style="flex:1">${lb('Recebida em')}<input id="rfRe" type="date" value="${h}" max="${h}"></div><div style="flex:1">${lb('Prazo para responder')}<input id="rfPz" type="date"></div></div>
+    <p class="hint" id="rfDica"></p>`, `<button class="btn sec" id="rfX">Cancelar</button><button class="btn" id="rfOk">Registrar</button>`);
+  const sug = () => { const o = RF.origens.find(x => x.id === $('#rfO', m).value); $('#rfPz', m).value = soma($('#rfRe', m).value || h, o.prazoSugerido); $('#rfDica', m).textContent = `Prazo sugerido para ${o.nome}: ${o.prazoSugerido} dias corridos. Confira e ajuste para o prazo escrito na notificação.${o.exigeProtocolo ? '' : ' O protocolo é opcional aqui.'}`; };
+  $('#rfO', m).onchange = sug; $('#rfRe', m).onchange = sug; sug();
+  $('#rfX', m).onclick = fechar;
+  $('#rfOk', m).onclick = async e => { const b = e.currentTarget; b.disabled = true;
+    try { const r = await api('crm-reclamacoes', { acao: 'criar', origem: $('#rfO', m).value, protocoloExterno: $('#rfP', m).value, nome: $('#rfN', m).value, cpf: $('#rfC', m).value, vendaNumero: $('#rfV', m).value ? +soD($('#rfV', m).value) : null, telefone: $('#rfT', m).value, assunto: $('#rfA', m).value, relato: $('#rfR', m).value, recebidaEm: $('#rfRe', m).value, prazoEm: $('#rfPz', m).value });
+      fechar(); toast('Reclamação registrada: ' + r.id); RF.lista = null; vReclamacoes(el || $('#kb')); } catch (x) { b.disabled = false; toast(x.message, true); } };
+}
+async function rfVer(id, el) {
+  const m = modal('Reclamação formal', `<div class="rs-load">${I('relogio')}Abrindo…</div>`, '', true);
+  let r; try { r = (await api('crm-reclamacoes', { acao: 'ver', id })).reclamacao; } catch (e) { const b = $('.rs-load', m); if (b) b.outerHTML = `<p>${esc(e.message)}</p>`; return; }
+  const aguardando = ['ABERTA', 'EM_ANALISE'].includes(r.status), aberta = r.aberta;
+  const bt = (a, t, cls = 'sec') => `<button class="btn ${cls} sm" data-rfac="${a}">${t}</button>`;
+  const b = $('.rs-load', m); if (!b) return;
+  b.outerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">${rfPrazoPill(r)}${ccPill(RF_ST[r.status] || r.status, 'var(--mut)', 'var(--line)')}</div>
+    <div class="kv"><span>Protocolo interno</span><b>${esc(r.id)}</b><span>Origem</span><b>${esc(RF_NOMES[r.origem] || r.origem)}${r.protocoloExterno ? ' · ' + esc(r.protocoloExterno) : ''}</b><span>Consumidor</span><b>${esc(r.nome)}${r.cpf ? ' · ' + esc(r.cpf) : ''}${r.telefone ? ' · ' + esc(fmtTel(r.telefone)) : ''}</b>${r.vendaNumero != null ? `<span>Contrato</span><b>nº ${esc(String(r.vendaNumero))}</b>` : ''}<span>Recebida em</span><b>${fd(r.recebidaEm)}</b><span>Prazo</span><b>${fd(r.prazoEm)}</b><span>Responsável</span><b>${esc(r.responsavelNome || '—')}</b></div>
+    ${ccSec('Assunto: ' + esc(r.assunto), null, `<div style="white-space:pre-wrap">${esc(r.relato)}</div>`)}
+    ${r.resposta ? ccSec('Resposta registrada', null, `<div style="white-space:pre-wrap">${esc(r.resposta)}</div><p class="hint" style="margin:6px 0 0">${r.respondidaEm ? fdt(r.respondidaEm) : ''}</p>`) : ''}
+    ${r.resultado ? ccSec('Resultado', null, `<div style="white-space:pre-wrap">${esc(r.resultado)}</div>`) : ''}
+    ${ccSec('Histórico', r.historico.length, `<div class="hist">${[...r.historico].reverse().map(x => `<div><b>${fdt(x.em)}</b> · ${esc(x.por)} · ${esc(x.acao)}${x.texto ? `<br><span class="hint">${esc(x.texto)}</span>` : ''}</div>`).join('')}</div>`)}
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${aberta ? bt('assumir', 'Assumir') + bt('anotar', 'Registrar andamento') : ''}${aguardando ? bt('prazo', 'Mudar prazo') + bt('responder', 'Registrar resposta enviada', '') : ''}${aberta ? bt('encerrar', 'Encerrar') : ''}${!aberta && dono() ? bt('reabrir', 'Reabrir') : ''}</div>`;
+  const pedir = (titulo, html, fn) => { const m2 = modal(titulo, html, `<button class="btn sec" id="rf2X">Voltar</button><button class="btn" id="rf2Ok">Salvar</button>`);
+    $('#rf2X', m2).onclick = () => rfVer(id, el); $('#rf2Ok', m2).onclick = async e => { const b2 = e.currentTarget; b2.disabled = true; try { await fn(m2); toast('Salvo'); RF.lista = null; rfVer(id, el); if (C.view === 'reclamacoes') vReclamacoes($('#kb')); } catch (x) { b2.disabled = false; toast(x.message, true); } }; };
+  const ac = (acao, corpo) => api('crm-reclamacoes', { acao, id, ...corpo });
+  $$('[data-rfac]', m).forEach(x => x.onclick = () => { const a = x.dataset.rfac;
+    if (a === 'assumir') return ac('assumir').then(() => { toast('Agora a reclamação está com você'); RF.lista = null; rfVer(id, el); }).catch(e => toast(e.message, true));
+    if (a === 'anotar') return pedir('Registrar andamento', `<textarea id="rfTx" rows="4" maxlength="2000" placeholder="Ex.: pedi o comprovante à loja; liguei para o consumidor"></textarea>`, m2 => ac('anotar', { texto: $('#rfTx', m2).value }));
+    if (a === 'prazo') return pedir('Mudar prazo', `<input id="rfPz2" type="date" value="${esc(r.prazoEm)}"><label class="small" style="display:block;margin-top:8px">Motivo</label><input id="rfMo" maxlength="300" placeholder="Ex.: prorrogação concedida pelo Procon">`, m2 => ac('prazo', { prazoEm: $('#rfPz2', m2).value, motivo: $('#rfMo', m2).value }));
+    if (a === 'responder') return pedir('Registrar resposta enviada', `<p class="hint" style="margin-top:0">Cole a resposta que você enviou na plataforma (${esc(RF_NOMES[r.origem] || r.origem)}). Nada é enviado daqui.</p><textarea id="rfTx" rows="6" maxlength="6000"></textarea>`, m2 => ac('responder', { texto: $('#rfTx', m2).value }));
+    if (a === 'encerrar') return pedir('Encerrar reclamação', `<select id="rfRs"><option value="RESOLVIDA">Resolvida</option><option value="NAO_RESOLVIDA">Não resolvida</option></select><label class="small" style="display:block;margin-top:8px">Observação (opcional)</label><textarea id="rfTx" rows="3" maxlength="2000" placeholder="Ex.: consumidor avaliou como resolvida no consumidor.gov.br"></textarea>`, m2 => ac('encerrar', { resultado: $('#rfRs', m2).value, texto: $('#rfTx', m2).value }));
+    if (a === 'reabrir') return pedir('Reabrir reclamação', `<input id="rfTx" maxlength="1000" placeholder="Motivo">`, m2 => ac('reabrir', { texto: $('#rfTx', m2).value }));
+  });
+}
+
+// indicadores de clientes (conta feita à noite pelo servidor) e busca da visão 360
+async function vIndicadores(el) { if (!el) return;
+  el.innerHTML = topoKb('Indicadores de clientes') + `<p class="hint" style="padding:16px">Carregando...</p>`; ligaMenu(el);
+  let d = null; try { d = (await api('crm-clientes', { acao: 'indicadores' })).indicadores; } catch (e) { el.innerHTML = topoKb('Indicadores de clientes') + `<p class="hint" style="padding:16px">${esc(e.message)}</p>`; ligaMenu(el); return; }
+  if (C.view !== 'indicadores') return;
+  const busca = `<div class="row" style="gap:8px;margin:0 0 14px"><input class="inp" id="ccCpf" inputmode="numeric" maxlength="14" placeholder="CPF do cliente" style="max-width:220px"><button class="btn sec" id="ccVer">${I('camadas')}Abrir visão 360</button></div>`;
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+  const card = (t, v, x) => `<div class="cd-card"><div class="cd-top"><b>${t}</b></div><p style="font-size:22px;margin:4px 0"><b>${v}</b></p><p class="hint" style="margin:0">${x}</p></div>`;
+  const s = d?.segmentos || {};
+  el.innerHTML = topoKb('Indicadores de clientes', dono() ? `<button class="btn sec" id="ccRec">${I('repetir')}Recalcular agora</button>` : '') + `<div class="cd-pg">${busca}
+    ${!d ? '<p class="hint">A primeira conta é feita na rotina da noite, depois que o servidor novo estiver no ar.</p>' : `<p class="hint" style="margin:0 0 12px">Conta feita em ${new Date(d.calculadoEm).toLocaleString('pt-BR')} com todos os contratos ativos e quitados. Cada CPF conta uma vez. Inativo: quitou há mais de ${d.inativoDias} dias e não fez contrato novo.</p>
+    <div class="cd-grid">${card('Clientes', d.clientes, 'CPFs com pelo menos um contrato')}${card('Em dia', s.emDia, 'contrato ativo sem parcela vencida')}${card('Em atraso', s.emAtraso, 'contrato ativo com parcela vencida')}${card('Novos (90 dias)', s.novos, 'primeiro contrato nos últimos 90 dias')}${card('Podem comprar de novo', s.podemRecomprar, `quitaram há menos de ${d.inativoDias} dias`)}${card('Inativos', s.inativos, `${d.taxaInativos}% de quem já quitou`)}${card('Recorrentes', s.recorrentes, `2 ou mais contratos · recompra de ${d.taxaRecompra}% de quem já quitou`)}</div>
+    ${ccSec('Clientes por mês do primeiro contrato (coortes)', null, ccTab(['Mês', 'Clientes', 'Ainda ativos', 'Quitaram', 'Compraram de novo', 'Em atraso', 'Inativos'], (d.coortes || []).map(c => [c.mes.split('-').reverse().join('/'), c.clientes, `${c.ativos} (${pct(c.ativos, c.clientes)})`, `${c.quitaram} (${pct(c.quitaram, c.clientes)})`, `${c.recompraram} (${pct(c.recompraram, c.clientes)})`, `${c.emAtraso} (${pct(c.emAtraso, c.clientes)})`, c.inativos])))}
+    <p class="hint">Para falar com os inativos, use Mensagens em massa, aba "Sem comprar há 6 meses". O resultado mostra quem fez contrato novo depois da mensagem.</p>`}</div>`;
+  ligaMenu(el);
+  $('#ccVer', el).onclick = () => visao360($('#ccCpf', el).value); $('#ccCpf', el).onkeydown = e => { if (e.key === 'Enter') visao360($('#ccCpf', el).value); };
+  const rb = $('#ccRec', el); if (rb) rb.onclick = async () => { rb.disabled = true; try { const r = await api('crm-clientes', { acao: 'recalcular' }); toast(`Conta refeita: ${r.clientes} cliente(s)`); vIndicadores(el); } catch (e) { rb.disabled = false; toast(e.message, true); } };
+}
+{ const _dnF = desenharNav; desenharNav = function () { _dnF(); const el = $('#nav'); if (!el || !C.me || !ccPode()) return;
+  const ref = $('[data-vw="saude"]', el) || $('[data-vw="sala"]', el) || $('[data-vw="codigos"]', el) || $('[data-vw="respostas"]', el); if (!ref || $('[data-vw="reclamacoes"]', el)) return;
+  ref.insertAdjacentHTML('afterend', `<button data-vw="reclamacoes" class="${C.view === 'reclamacoes' ? 'on' : ''}">${I('escudo')}<span>Reclamações formais</span></button><button data-vw="indicadores" class="${C.view === 'indicadores' ? 'on' : ''}">${I('grafico')}<span>Clientes e visão 360</span></button>`);
+  $('[data-vw="reclamacoes"]', el).onclick = () => { C.view = 'reclamacoes'; RF.lista = null; el.classList.remove('aberto'); desenhar(); };
+  $('[data-vw="indicadores"]', el).onclick = () => { C.view = 'indicadores'; el.classList.remove('aberto'); desenhar(); }; }; }
+{ const _dsF = desenhar; desenhar = function () { if (C.me && $('#app') && ['reclamacoes', 'indicadores'].includes(C.view)) { if (!ccPode()) { C.view = 'inbox'; return _dsF(); } if (!$('#kb')) $('#app').innerHTML = `<nav class="nav" id="nav"></nav><section class="kb" id="kb"></section>`; desenharNav(); return C.view === 'reclamacoes' ? vReclamacoes($('#kb')) : vIndicadores($('#kb')); } return _dsF(); }; }
+
+// campanha "Sem comprar há 6 meses" e resultado de recompra (contrato novo depois da mensagem)
+CAMP_NOVAS.push(['inativos', 'Sem comprar há 6 meses']);
+{ const _md2 = msgDe; msgDe = function (t) { if (t !== 'inativos') return _md2(t); return (C.cfg.msgs || {}).inativos || 'Oi, {nome}! Faz um tempo que você quitou o seu celular com a NexumCell. Como você pagou tudo certinho, tem condição especial para o próximo aparelho. Passe numa loja NexumCell e fale que veio por esta mensagem.'; }; }
+const ccQuitEm = v => v.quitadoEm ? (+v.quitadoEm || new Date(v.quitadoEm).getTime() || 0) : Math.max(0, ...(v.parcelas || []).map(p => p.pagoEm ? new Date(p.pagoEm).getTime() : 0)) || +v.atualizadoEm || +v.criadoEm || 0;
+function ccInativos(quitadas, ativas, agora = Date.now(), dias = 180) {
+  const comAtiva = new Set((ativas || []).map(v => soD(v.clienteCpf))), por = {};
+  for (const v of quitadas || []) { const cpf = soD(v.clienteCpf); if (cpf.length !== 11 || comAtiva.has(cpf)) continue; const q = Math.max(ccQuitEm(v), +v.criadoEm || 0); if (!por[cpf] || q > por[cpf].q) por[cpf] = { v, q }; }
+  return Object.values(por).filter(x => x.q && x.q < agora - dias * 864e5).sort((a, b) => b.q - a.q).map(x => x.v);
+}
+{ const _lc2 = listaCampanha; listaCampanha = function (tipo) { if (tipo !== 'inativos') return _lc2(tipo); const h = hoje(), out = [];
+  for (const v of ccInativos(C.cob.quitTodas, C.cob.vendas)) { const tel = (v.cliente?.telefones || [])[0] || v.clienteTel1; if (tel) out.push({ v, p: null, tel, id: `inativos_${soD(v.clienteCpf)}_${h.slice(0, 7)}` }); }
+  return out.slice(0, 400); }; }
+{ const _vca2 = vCampanhas; vCampanhas = async function (el) { if (C.campT === 'inativos' && !C.cob.quitTodas) { if (!C.cob.vendas) await carregarCob(true); C.cob.quitTodas = await DB.list('vendas', [['status', '==', 'QUITADA']]).catch(() => []); } return _vca2(el); }; }
+{ const _rc = resultadoCampanhas; resultadoCampanhas = async function () { await _rc(); const m = $('#mr .md-b') || $('#mr'); if (!m) return;
+  m.insertAdjacentHTML('beforeend', `<div id="ccRec60"><h4 style="margin:14px 0 6px">Recompra (60 dias)</h4><div class="rs-load">${I('relogio')}Conferindo contratos novos…</div></div>`);
+  const env = (await DB.list('crmEnvios', [['em', '>=', Date.now() - 60 * 864e5]]).catch(() => [])).filter(e => ['quitados', 'inativos'].includes(e.tipo)).slice(0, 150), por = {};
+  await Promise.all(env.map(async e => { const t = por[e.tipo] = por[e.tipo] || { env: 0, comprou: 0 }; t.env++; const v = e.vendaId ? await DB.get('vendas', e.vendaId).catch(() => null) : null; const cpf = soD(v?.clienteCpf || '');
+    if (cpf.length === 11) { const l = await DB.list('vendas', [['clienteCpf', '==', cpf]]).catch(() => []); if (l.some(x => x.id !== e.vendaId && +x.criadoEm > e.em && x.status !== 'REPROVADA')) t.comprou++; } }));
+  const box = $('#ccRec60 .rs-load'); if (!box) return;
+  box.outerHTML = Object.keys(por).length ? ccTab(['Campanha', 'Enviadas', 'Fizeram contrato novo'], Object.entries(por).map(([k, t]) => [esc(CAMP_NOVAS.find(x => x[0] === k)?.[1] || k), t.env, `${t.comprou} (${Math.round(t.comprou / t.env * 100)}%)`])) + '<p class="hint">Contrato novo no mesmo CPF depois da mensagem, nos últimos 60 dias.</p>' : '<p class="hint">Nenhuma mensagem de recompra nos últimos 60 dias.</p>'; }; }
 </script>
 </body>
 </html>
