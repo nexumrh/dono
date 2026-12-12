@@ -154,6 +154,9 @@ nav button.navg:hover{background:none;color:rgba(255,255,255,.8)}
 nav button.navg i{margin-left:auto;font-style:normal;font-size:14px;transition:transform .15s}
 nav button.navg .cnt+i{margin-left:6px}
 nav button.navg.ab i{transform:rotate(90deg)}
+nav button.navg>svg{width:15px;height:15px;flex:none;opacity:.8}
+nav button.navg.ab{color:rgba(255,255,255,.72)}
+nav button.navg+button.navg{margin-top:2px}
 nav svg{width:19px;height:19px;flex:none}
 nav .cnt{min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:#FF5C7A;color:#fff;font-size:11.5px;font-weight:700;display:inline-grid;place-items:center;margin-left:auto}
 .side-foot{margin-top:auto;padding:14px 8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:13px}
@@ -1168,15 +1171,16 @@ async function renderNav(){
     return `<button data-act="go" data-tab="${t.id}" class="${S.tab===t.id?'on':''}">${svg(IC[t.id])}<span>${t.label}</span>${c?`<span class="cnt">${c}</span>`:''}</button>`; };
   const abas=minhasAbas();
   if(abas.length<10){ $('#nav').innerHTML=abas.map(btn).join(''); return; }   // portais pequenos: lista simples
-  let fech={}; try{ fech=JSON.parse(localStorage.getItem('nx_nav_'+PORTAL)||'{}'); }catch(e){}
+  const st=navEstado();
+  if(S._navUlt!==S.tab){ S._navUlt=S.tab; const ga=(NAV_GRUPOS.find(([n,ids])=>n&&ids.includes(S.tab))||[])[0]; if(ga&&st[ga]===0){ delete st[ga]; navSalvar(st); } }
+  const grupo=(g,its)=>{ const ativo=its.some(t=>t.id===S.tab), aberto=st[g]===1||(st[g]!==0&&ativo), tot=its.reduce((s,t)=>s+(pend[t.id]||0),0);
+    return `<button class="navg${aberto?' ab':''}" data-act="navGrupo" data-g="${esc(g)}" aria-expanded="${aberto}">${svg(NAV_ICONES[g]||NAV_ICONES._)}<span>${esc(g)}</span>${!aberto&&tot?`<span class="cnt">${tot}</span>`:''}<i>›</i></button>${aberto?its.map(btn).join(''):''}`; };
   const usados=new Set(); let h='';
   for(const [g,ids] of NAV_GRUPOS){
-    const its=ids.map(id=>abas.find(t=>t.id===id)).filter(Boolean); if(!its.length) continue; its.forEach(t=>usados.add(t.id));
-    if(!g){ h+=its.map(btn).join(''); continue; }
-    const ativo=its.some(t=>t.id===S.tab), aberto=ativo||!fech[g], tot=its.reduce((s,t)=>s+(pend[t.id]||0),0);
-    h+=`<button class="navg${aberto?' ab':''}" data-act="navGrupo" data-g="${g}"><span>${g}</span>${!aberto&&tot?`<span class="cnt">${tot}</span>`:''}<i>›</i></button>${aberto?its.map(btn).join(''):''}`;
+    const its=ids.map(id=>abas.find(t=>t.id===id)).filter(t=>t&&!usados.has(t.id)); if(!its.length) continue; its.forEach(t=>usados.add(t.id));
+    h+=g?grupo(g,its):its.map(btn).join('');
   }
-  h+=abas.filter(t=>!usados.has(t.id)).map(btn).join('');
+  const resto=abas.filter(t=>!usados.has(t.id)); if(resto.length) h+=grupo('Outras telas',resto);
   $('#nav').innerHTML=h;
 }
 /* Menu lateral agrupado (Dono e Gerente). A ordem aqui é a ordem na tela. */
@@ -1190,7 +1194,27 @@ const NAV_GRUPOS=[
   ['Lojas e equipe',['aprovacoes','lojas','comercial','equipe','escala','treinamento','tv']],
   ['Sistema',['auditoria','saas','config','ajuda']],
 ];
-function navGrupo(g){ let f={}; try{ f=JSON.parse(localStorage.getItem('nx_nav_'+PORTAL)||'{}'); }catch(e){} f[g]=!f[g]; try{ localStorage.setItem('nx_nav_'+PORTAL,JSON.stringify(f)); }catch(e){} renderNav(); }
+function navEstado(){ try{ return JSON.parse(localStorage.getItem('nx_menu_'+PORTAL)||'{}')||{}; }catch(e){ return {}; } }
+function navSalvar(st){ try{ localStorage.setItem('nx_menu_'+PORTAL,JSON.stringify(st)); }catch(e){} }
+function navGrupo(g){ const st=navEstado(), b=[...document.querySelectorAll('#nav .navg')].find(x=>x.dataset.g===g);
+  const aberto=b?b.classList.contains('ab'):st[g]===1; st[g]=aberto?0:1; navSalvar(st); renderNav(); }
+/* ícones dos títulos dos grupos do menu (sem emoji) */
+const NAV_ICONES={
+  _:'<circle cx="12" cy="12" r="8"/>',
+  'Vendas':'<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  'Cobrança':'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
+  'Aparelhos':'<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  'Travas':'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  'Atendimento':'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  'Suporte técnico':'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  'Financeiro':'<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>',
+  'Relatórios':'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  'Lojas parceiras':'<path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>',
+  'Equipes':'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+  'Equipe':'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+  'Sistema':'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  'Outras telas':'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+};
 async function render(){
   const t=TABS.find(x=>x.id===S.tab);
   try{ pararCamera(); }catch(e){} if(typeof unwatch==='function'){ unwatch(); unwatch=null; } clearInterval(guiaT);
@@ -13045,7 +13069,8 @@ Object.assign(ACT,{ fcAbrir:d=>fcAbrir(d.id), fcSeq:()=>{ const id=(S._fcLista||
     try{ const side=$('#side')||$('#nav');
       if(PORTAL==='vendedor') document.querySelectorAll('#nav [data-act="abrirMetasApp"], #nav a[href*="/metas"]').forEach(x=>x.remove());
       if(nbExige()&&_nbCache&&['PENDENTE','APROVADO'].includes(_nbCache.r.st)) side?.querySelector('[data-tab="meuNotebook"]')?.remove();
-      side?.querySelectorAll('.nav-grp,.navg').forEach(g=>{ if(!g.querySelector('[data-tab]')&&!g.querySelector('a')) g.remove(); });
+      side?.querySelectorAll('.nav-grp').forEach(g=>{ if(!g.querySelector('[data-tab]')&&!g.querySelector('a')) g.remove(); });
+      side?.querySelectorAll('.navg.ab').forEach(g=>{ const n=g.nextElementSibling; if(!n||!n.matches('[data-tab]')) g.remove(); });
     }catch(e){}
     return r; };
   const _rd=render;
@@ -14696,6 +14721,38 @@ async function stxChecar(){
 }
 setInterval(stxChecar,30000); setTimeout(stxChecar,6000);
 { const _rd=render; render=async function(...a){ const r=await _rd.apply(this,a); try{ stxDesenharAvisos(); }catch(e){} return r; }; }
+
+/* ======================= MENU EM GRUPOS POR ASSUNTO (dez/2026) =======================
+   Só organiza o menu: as telas, os nomes e quem vê cada uma continuam iguais (o menu mostra só as abas do perfil).
+   Tela que não estiver aqui aparece em "Outras telas". */
+if(PORTAL==='dono'||PORTAL==='gerente'){
+  const MENU=PORTAL==='dono'?[
+    ['',['inicio','painel','assistente']],
+    ['Vendas',['linksVenda','nova','distancia','meuNotebook','simulador','analise','preanalises','confirmacoes','vendas','trocas','recompra','emprestimos','indicacoes','segurancaVendas']],
+    ['Cobrança',['cobranca','fila','recolher','listanegra']],
+    ['Aparelhos',['catalogo','estoque','seminovos']],
+    ['Travas',['aparelhos','suporteTrava','liberacoes']],
+    ['Atendimento',['crm','localizar','protocolo','crmWhats','emailSac','crmSistema','ouvidoria','desempenhoSol','suporteApp','pedidos','atendimentos','chamados']],
+    ['Suporte técnico',['suporteTec','stxCentral','caixaSuporte']],
+    ['Financeiro',['conciliacao','conciliaAsaas','repasses','equipeNexum','resultado','caixa','despesas','licLoja','comissoes']],
+    ['Relatórios',['relDono','relatorios','inadimplencia','risco','safras']],
+    ['Lojas parceiras',['lojas','licencasLojas','aprovacoes','notebooks','comercial']],
+    ['Equipes',['equipe','metas','escala','treinamento','centralTreino','tv']],
+    ['Sistema',['links','auditoria','saas','config','ajuda']],
+  ]:[
+    ['',['inicio','painel','assistente']],
+    ['Vendas',['linksVenda','nova','distancia','simulador','analise','preanalises','confirmacoes','vendas','carteira','trocas','recompra','emprestimos','meuNotebook']],
+    ['Cobrança',['cobranca','fila','recolher','listanegra','risco']],
+    ['Aparelhos',['estoque','seminovos','catalogo','aparelhos']],
+    ['Atendimento',['protocolo','suporteApp','pedidos','atendimentos','chamados']],
+    ['Suporte técnico',['caixaSuporte']],
+    ['Financeiro',['repasses','licLoja','conciliacao','resultado']],
+    ['Relatórios',['relatorios','inadimplencia','relDono']],
+    ['Equipe',['equipe','treinamento','metas','escala']],
+    ['Sistema',['segurancaVendas','notebooks','aprovacoes','lojas','licencasLojas','auditoria','saas','config']],
+  ];
+  NAV_GRUPOS.splice(0,NAV_GRUPOS.length,...MENU.map(([g,ids])=>[g,ids.slice()]));
+}
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>
