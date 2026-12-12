@@ -1,6 +1,9 @@
 # Cloudflare Workers — servidor da NexumCell (veja GUIA-CLOUDFLARE.md)
 name = "nexumcell-servidor"
-main = "worker/index.js"
+# A publicação automática (Workers Builds, a cada mudança neste repositório) usa o servidor completo
+# servidor-colar.js, o mesmo arquivo que se cola no painel. As pastas worker/ e api/ ficam como estavam,
+# só para consulta: o servidor-colar.js já traz tudo delas e as mudanças de segurança mais novas.
+main = "servidor-colar.js"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
 
@@ -33,6 +36,13 @@ BREVO_SMS_REMETENTE = "NexumCell"
 # Mensagens por rodada da rotina da manhã. Plano grátis do Cloudflare: 10 (limite de 50 chamadas por execução).
 # Se assinar o Workers Paid (US$ 5/mês), troque para "1000".
 ROTINA_MAX = "10"
+
+# Cópia de segurança no Cloudflare R2: depois de criar o bucket nexumcell-copias no painel, tire o "#" das
+# 3 linhas abaixo. Ligar o bucket só pelo painel não basta, porque cada publicação automática apaga ligações
+# que não estão neste arquivo. Enquanto o bucket não existir, deixe com "#", senão a publicação falha.
+# [[r2_buckets]]
+# binding = "BACKUP"
+# bucket_name = "nexumcell-copias"
 
 [observability]
 enabled = true
