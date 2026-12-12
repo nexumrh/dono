@@ -10256,11 +10256,20 @@ async function cancelar(b, eu) {
   if (motivo.length < 3) throw erro22("Escreva o motivo do cancelamento");
   if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw erro22(`A venda n\xBA ${v.numero} j\xE1 est\xE1 ${String(v.status).toLowerCase()}`);
   const entrada = +(v.entradaPaga?.valor || 0);
+  // 12/12: entrada guardada de uma venda desfeita ou usado dado na troca: só a equipe cancela (cuida da devolução)
+  const credito = +(v.entradaCredito?.valor || 0);
+  if (!EQUIPE.includes(eu.role) && ANTES.includes(v.status) && !entrada && (credito > 0 || v.usado))
+    throw erro22(credito > 0 ? "O cliente tem uma entrada guardada de antes: o suporte cancela e cuida da devolu\xE7\xE3o do valor." : "O cliente deu um usado na troca: o suporte cancela e cuida da devolu\xE7\xE3o do usado.", 409, { suporte: true });
   if (!EQUIPE.includes(eu.role) && (!ANTES.includes(v.status) || entrada > 0))
     throw erro22(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
   const agora = Date.now(), batch = db.batch();
-  batch.update(ref, { status: "CANCELADA", canceladoEm: agora, canceladoPor: eu.nome + (b.atendimentoId ? " (chat)" : ""), motivoCancelamento: motivo });
+  const via = b.via === "nova-venda" ? "NOVA_VENDA" : b.atendimentoId ? "CHAT" : "CRM";
+  batch.update(ref, { status: "CANCELADA", canceladoEm: agora, canceladoPor: eu.nome + (b.atendimentoId ? " (chat)" : ""), canceladoPorUid: eu.uid, canceladoVia: via, motivoCancelamento: motivo,
+    ...v.assinadoEm ? { contratoCancelado: { em: agora, por: eu.nome, motivo } } : {} });
   if (v.aparelhoToken) batch.set(db.collection("aparelhos").doc(v.aparelhoToken), { status: "CANCELADO" }, { merge: true });
+  // 12/12: o contrato assinado desta venda fica marcado como cancelado
+  const ct = v.aparelhoToken && v.assinadoEm ? await db.collection("contratos").doc(v.aparelhoToken).get().catch(() => null) : null;
+  if (ct?.exists) batch.set(ct.ref, { cancelado: true, canceladoEm: agora, motivoCancelamento: motivo }, { merge: true });
   let estoque2 = null;
   const eid = v.aparelho?.estoqueId || v.aparelho?.imei;
   let e = eid ? await db.collection("estoque").doc(String(eid)).get() : null;
@@ -10289,8 +10298,8 @@ async function cancelar(b, eu) {
     if (apagadas) await ref.update({ parcelas }).catch(() => {
     });
   }
-  await log3(eu, "Venda cancelada" + (b.atendimentoId ? " pelo chat" : " pelo CRM"), ref.id, `n\xBA ${v.numero} \xB7 ${motivo}${estoque2 ? ` \xB7 IMEI ${estoque2} voltou ao estoque` : ""}${entrada ? ` \xB7 entrada de R$ ${entrada.toFixed(2)} a devolver` : ""}`);
-  return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada };
+  await log3(eu, "Venda cancelada" + (via === "NOVA_VENDA" ? " na Nova venda" : b.atendimentoId ? " pelo chat" : " pelo CRM"), ref.id, `n\xBA ${v.numero} \xB7 ${motivo}${estoque2 ? ` \xB7 IMEI ${estoque2} voltou ao estoque` : ""}${entrada ? ` \xB7 entrada de R$ ${entrada.toFixed(2)} a devolver` : ""}`);
+  return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada, contrato: !!v.assinadoEm };
 }
 async function cadastro(b, eu) {
   if (!EQUIPE.includes(eu.role)) throw erro22("S\xF3 o suporte, o financeiro ou o dono alteram o cadastro", 403);

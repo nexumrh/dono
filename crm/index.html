@@ -4522,6 +4522,71 @@ function ccInativos(quitadas, ativas, agora = Date.now(), dias = 180) {
     if (cpf.length === 11) { const l = await DB.list('vendas', [['clienteCpf', '==', cpf]]).catch(() => []); if (l.some(x => x.id !== e.vendaId && +x.criadoEm > e.em && x.status !== 'REPROVADA')) t.comprou++; } }));
   const box = $('#ccRec60 .rs-load'); if (!box) return;
   box.outerHTML = Object.keys(por).length ? ccTab(['Campanha', 'Enviadas', 'Fizeram contrato novo'], Object.entries(por).map(([k, t]) => [esc(CAMP_NOVAS.find(x => x[0] === k)?.[1] || k), t.env, `${t.comprou} (${Math.round(t.comprou / t.env * 100)}%)`])) + '<p class="hint">Contrato novo no mesmo CPF depois da mensagem, nos últimos 60 dias.</p>' : '<p class="hint">Nenhuma mensagem de recompra nos últimos 60 dias.</p>'; }; }
+
+/* ---------- CRM 12/12: tela do atendimento em seções que abrem e fecham ----------
+   Embaixo da conversa: Sugestões da IA (copiloto), Retenção (cliente quer cancelar ou devolver) e Ferramentas (botões).
+   Cada seção mostra um resumo de uma linha quando está fechada e lembra, neste computador, se ficou aberta ou fechada.
+   Na coluna da direita, cada quadro da ficha abre e fecha tocando no título. Nenhum botão ou função foi tirado. */
+const SEC_K = 'crmnc:sec:';
+const secAberta = (k, pad) => { try { const v = localStorage.getItem(SEC_K + k); return v == null ? pad : v === '1'; } catch (e) { return pad; } };
+const secGuardar = (k, on) => { try { localStorage.setItem(SEC_K + k, on ? '1' : '0'); } catch (e) { } };
+function secCasca(k, titulo, cls) {
+  const s = document.createElement('div'); s.className = 'cps ' + cls; s.dataset.sec = k;
+  s.innerHTML = `<button type="button" class="cps-h"><span class="cps-sv">${I('chev')}</span><b>${titulo}</b><span class="cps-r"></span></button><div class="cps-c"></div>`;
+  const h = s.firstElementChild, pinta = (on) => { s.classList.toggle('on', on); h.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+  pinta(secAberta(k, false));
+  h.onclick = () => { const on = !s.classList.contains('on'); pinta(on); secGuardar(k, on); };
+  return s;
+}
+function secResumo(s, t, cls) { const r = s.querySelector('.cps-r'); if (r.textContent !== t) r.textContent = t; if (r.className !== 'cps-r ' + (cls || '')) r.className = 'cps-r ' + (cls || ''); }
+function secIa() {
+  const copi = $('#copi'); if (!copi || copi.closest('.cps')) return;
+  const s = secCasca('ia', 'Sugestões da IA', 'cps-ia'); copi.before(s); s.lastElementChild.appendChild(copi);
+  const upd = () => { const c = s.querySelector('#copi'); if (!c) { ob.disconnect(); s.remove(); return; }
+    if (s.hidden !== c.hidden) s.hidden = c.hidden;
+    const al = c.querySelector('.al'), px = c.querySelector('.px b'), pensando = /pensando/i.test(c.textContent || '');
+    secResumo(s, al ? 'Atenção no rascunho' : px ? 'Próximo passo: ' + px.textContent : pensando ? 'Pensando…' : '', al ? 'cps-mau' : ''); };
+  const ob = new MutationObserver(upd); ob.observe(s, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] }); upd();
+}
+function secRet() {
+  const ret = $('#ret'); if (!ret || ret.closest('.cps')) return;
+  const s = secCasca('ret', 'Retenção', 'cps-ret'); ret.before(s); s.lastElementChild.appendChild(ret); secResumo(s, 'Cliente quer cancelar ou devolver');
+  const ob = new MutationObserver(() => { if (!s.querySelector('#ret')) { ob.disconnect(); s.remove(); } }); ob.observe(s, { childList: true, subtree: true });
+}
+function secTexto(e) { return [...e.childNodes].filter(n => n.nodeType === 3 || (n.nodeType === 1 && !/^(select|input|svg|option)$/i.test(n.tagName))).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim(); }
+function secFerr() {
+  const cp = $('#cp'), t = cp && $('.cp-t', cp); if (!t || t.closest('.cps')) return;
+  const s = secCasca('ferr', 'Ferramentas', 'cps-ferr'); t.before(s); const c = s.lastElementChild; c.appendChild(t); const m = $('.cp-mais', cp); if (m && !m.closest('.cps')) c.appendChild(m);
+  const nomes = [...t.children].map(e => e.matches('.ferr') ? e : e.querySelector('.ferr')).filter(Boolean).map(secTexto).filter(Boolean);
+  secResumo(s, nomes.slice(0, 4).join(', ') + (nomes.length > 4 ? ` e mais ${nomes.length - 4}` : ''));
+}
+{ const _cpSec = compositor; compositor = function (...a) { const r = _cpSec.apply(this, a); try { secFerr(); secIa(); secRet(); } catch (e) { console.error('secoes', e); } return r; }; }
+
+/* coluna da direita: cada quadro abre e fecha pelo título (começa aberto) */
+const secPfKey = h => 'pf:' + String(h.textContent || '').replace(/\(.*?\)/g, '').replace(/n[ºo°]\s*\d+/gi, '').replace(/\d+/g, '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 40);
+const secPfTitulo = s => { const h = s.firstElementChild; return h && h.tagName === 'H4' ? h : null; };
+function secPfAplicar() { const pf = $('#pf'); if (!pf) return;
+  pf.querySelectorAll('.pf-sec').forEach(s => { if (s.dataset.secPf) return; const h = secPfTitulo(s); if (!h) return; s.dataset.secPf = '1'; if (!secAberta(secPfKey(h), true)) s.classList.add('sec-fechada'); }); }
+let _secPfEl = null, _secPfOb = null, _secPfRaf = 0;
+function secPfVigiar() { const pf = $('#pf'); if (!pf) return;
+  if (pf !== _secPfEl) { _secPfOb?.disconnect(); _secPfEl = pf; _secPfOb = new MutationObserver(() => { if (!_secPfRaf) _secPfRaf = requestAnimationFrame(() => { _secPfRaf = 0; secPfAplicar(); }); }); _secPfOb.observe(pf, { childList: true, subtree: true }); }
+  secPfAplicar(); }
+{ const _fiSec = ficha; ficha = function (...a) { const r = _fiSec.apply(this, a); try { secPfVigiar(); } catch (e) { } return r; }; }
+document.addEventListener('click', e => { const h = e.target.closest?.('#pf .pf-sec > h4:first-child'); if (!h || e.target.closest('button,a,select,input,label,textarea')) return;
+  const s = h.parentNode, fechar = !s.classList.contains('sec-fechada'); s.classList.toggle('sec-fechada', fechar); secGuardar(secPfKey(h), !fechar); });
+document.head.insertAdjacentHTML('beforeend', `<style id="crm-secoes">
+.cps{margin:0 14px 6px;border:1px solid var(--line);border-radius:12px;background:#fff}.cps[hidden]{display:none!important}
+.cps-h{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:7px 12px;font:inherit;font-size:12.5px;color:var(--txt);cursor:pointer;text-align:left;border-radius:12px}.cps-h:hover{background:var(--hover)}
+.cps-h b{flex:none;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.cps-r{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--txt)}.cps-r.cps-mau{color:var(--bad);font-weight:600}
+.cps-sv{display:inline-flex;flex:none}.cps-sv .i{width:14px;height:14px;transform:rotate(-90deg);transition:transform .15s}.cps.on .cps-sv .i{transform:none}
+.cps:not(.on)>.cps-c{display:none}.cps-c{padding:0 8px 8px}
+.cps-ia .cps-h b{color:#6D28D9}.cps-ia .copi{margin:0}
+.cps-ret{border-color:#FCD34D;background:#FFFBEB}.cps-ret .cps-h b{color:#92400E}.cps-ret .cps-r{color:#92400E;font-weight:600}.cps-ret .ret{margin:0}
+.cp .cps-ferr{margin:0 0 8px}.cps-ferr .cps-c{padding:0 8px 8px}.cps-ferr .cp-t{margin-bottom:0}.cps-ferr .cp-mais{margin:8px 0 0}
+#pf .pf-sec>h4:first-child{cursor:pointer;user-select:none}#pf .pf-sec>h4:first-child::after{content:'';display:inline-block;width:6px;height:6px;margin-left:8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-2px);opacity:.6;transition:transform .15s}
+#pf .pf-sec.sec-fechada>h4:first-child::after{transform:rotate(-45deg)}#pf .pf-sec.sec-fechada>*:not(h4:first-child){display:none!important}#pf .pf-sec.sec-fechada>h4:first-child{margin-bottom:0}
+</style>`);
 </script>
 </body>
 </html>
