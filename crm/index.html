@@ -3768,6 +3768,130 @@ function waSaidaErros(l) {
   if (h) el.insertAdjacentHTML('beforeend', h);
 }; }
 
+
+/* ===================== RODADA DEZ/2026 (8): VENDA DIRETA DA NEXUMCELL + MELHOR ENVIO =====================
+   O comercial pode fechar a venda sem loja parceira: a equipe da NexumCell (loja da venda direta) separa o aparelho,
+   instala a trava pelo fluxo normal (QR ou USB; a venda só conclui com a trava confirmada) e envia pelo Melhor Envio.
+   A etiqueta é comprada aqui, só depois da trava confirmada e da entrada paga; o rastreio vai sozinho ao cliente pelo
+   WhatsApp. O fluxo da loja parceira continua igual. */
+Object.assign(ICN, {
+  caixa: ICN.caixa || '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/>',
+  caminhao: ICN.caminhao || '<path d="M3 6h11v10H3z"/><path d="M14 9h4l3 3v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>'
+});
+const VD = { central: null };
+const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const cepFmt = c => String(c || '').replace(/\D/g, '').replace(/^(\d{5})(\d{3})$/, '$1-$2');
+const linkRast = c => 'https://www.melhorrastreio.com.br/rastreio/' + encodeURIComponent(c);
+async function lojaCentralCrm() {
+  if (VD.central) return VD.central;
+  const ls = LOC.lojas || await DB.list('lojas').catch(() => []); LOC.lojas = LOC.lojas || ls;
+  VD.central = ls.find(l => l.central) || { id: 'nexumcell-direta', nome: 'NexumCell · Venda direta', novo: true };
+  return VD.central;
+}
+const ENV_ST = { AGUARDANDO_TRAVA: 'Aguardando a trava', PRONTA_ETIQUETA: 'Pronta para a etiqueta', CARRINHO: 'Etiqueta em geração', PAGA: 'Etiqueta paga, em geração', GERADA: 'Etiqueta pronta: embalar e postar', POSTADA: 'Postado: a caminho do cliente', ENTREGUE: 'Entregue ao cliente', CANCELADA: 'Etiqueta cancelada', NAO_ENTREGUE: 'Não entregue', EXPIRADA: 'Etiqueta vencida' };
+{ const _et8 = etapaVCom; etapaVCom = function (v) { const o = v.comercial || {}, s = o.envio?.status;
+  if (!o.direta || v.status === 'CANCELADA') return _et8(v);
+  if (['ATIVA', 'QUITADA'].includes(v.status)) {
+    if (s === 'ENTREGUE') return ['fim', 'Entregue ao cliente', '#15803D'];
+    if (s === 'POSTADA') return ['inst', 'A caminho do cliente', '#1D4ED8'];
+    if (s === 'GERADA') return ['inst', 'Etiqueta pronta: embalar e postar', '#1D4ED8'];
+    if (['CARRINHO', 'PAGA'].includes(s)) return ['inst', 'Etiqueta em geração: tente de novo', '#B45309'];
+    if (['CANCELADA', 'NAO_ENTREGUE', 'EXPIRADA'].includes(s)) return ['inst', ENV_ST[s] + ': conferir o envio', '#B91C1C'];
+    if (o.etapa === 'INSTALACAO') return ['inst', 'Trava confirmada: comprar a etiqueta', '#B45309'];
+  }
+  if (o.etapa === 'INSTALACAO') return ['inst', 'NexumCell: instalar a trava e enviar', '#1D4ED8'];
+  return _et8(v); }; }
+{ const _pv8 = pintarVCom; pintarVCom = function () { _pv8(); const p = $('#vcC .hint'); if (p) p.textContent = 'Venda a distância para cliente negativado ou que quer facilitar o crédito. O robô manda o link de dados, documento e biometria; a análise é do sistema ou do dono; aprovada, você monta a proposta e transfere: para uma loja parceira entregar e instalar, ou para a venda direta da NexumCell, que instala a trava e envia pelo Melhor Envio.'; }; }
+// nova venda: opção da venda direta (primeira da lista)
+{ const _nv8 = novaVendaCom; novaVendaCom = async function (pre = {}) { await _nv8(pre); const sel = $('#ncL'); if (!sel) return; const lc = await lojaCentralCrm();
+  [...sel.options].forEach(op => { if (op.value === lc.id) op.remove(); });
+  sel.insertAdjacentHTML('afterbegin', `<option value="DIRETA">NexumCell · venda direta (instala a trava e envia pelo Melhor Envio)</option>`); sel.value = 'DIRETA';
+  const lb = sel.closest('label'); if (lb && lb.firstChild && lb.firstChild.nodeType === 3) lb.firstChild.textContent = 'Quem entrega e instala a trava';
+  const inst = async () => { const lid = sel.value === 'DIRETA' ? lc.id : sel.value, us = (await DB.list('users', [['lojaId', '==', lid]]).catch(() => [])).filter(u => ['VENDEDOR', 'GERENTE'].includes(u.role) && u.ativo !== false);
+    $('#ncI').innerHTML = `<option value="">${sel.value === 'DIRETA' ? 'A equipe da NexumCell define' : 'A loja define'}</option>` + us.map(u => `<option value="${u.id}">${esc(u.nome)} (${u.role === 'GERENTE' ? 'gerente' : 'vendedor'})</option>`).join(''); };
+  sel.onchange = inst; inst(); }; }
+// proposta: na venda direta a modalidade é sempre envio
+{ const _pp8 = propostaVCom; propostaVCom = ofertaVCom = async function (v) { await _pp8(v); if (!v.comercial?.direta) return; const s = $('#pvM'); if (!s) return;
+  s.innerHTML = '<option value="ENVIO">Envio pelo Melhor Envio com a trava instalada pela NexumCell</option>'; s.disabled = true; }; }
+// transferir: venda direta pede o endereço completo do envio
+{ const _tr8 = transferirVCom; transferirVCom = function (v) { if (!v.comercial?.direta) return _tr8(v);
+  const c = v.cliente || {}, es = v.comercial?.escolha || {}, pr = v.comercial?.proposta || {}, h = hojeSP();
+  const m = modal('Transferir para a NexumCell instalar e enviar', `<p class="hint" style="margin:0 0 10px">A equipe da NexumCell separa o aparelho, instala a trava (QR ou USB, em Continuar venda), manda o contrato para o cliente assinar pelo link e compra a etiqueta do Melhor Envio aqui no CRM depois que a trava confirmar. O código de rastreio vai sozinho para o cliente pelo WhatsApp.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="hint">CEP<div style="display:flex;gap:6px"><input class="inp" id="tdCep" inputmode="numeric" value="${esc(cepFmt(pr.frete?.cep || es.cep || c.cep || ''))}"><button class="btn sec sm" type="button" id="tdBusca">${I('busca')}Buscar</button></div></label><label class="hint">UF<input class="inp" id="tdUf" maxlength="2" value="${esc(c.uf || '')}"></label>
+    <label class="hint" style="grid-column:1/-1">Rua<input class="inp" id="tdE" value="${esc(String(c.endereco || '').replace(/,\s*\d+.*$/, ''))}"></label><label class="hint">Número<input class="inp" id="tdN" value="${esc((String(c.endereco || '').match(/,\s*(\d+)/) || [])[1] || '')}"></label><label class="hint">Complemento<input class="inp" id="tdCo"></label>
+    <label class="hint">Bairro<input class="inp" id="tdB" value="${esc(c.bairro || '')}"></label><label class="hint">Cidade<input class="inp" id="tdC" value="${esc(c.cidade || '')}"></label>
+    <label class="hint" style="grid-column:1/-1">Ponto de referência<input class="inp" id="tdR"></label><label class="hint">Previsão de postagem<input class="inp" id="tdD" type="date" min="${h}" value="${h}"></label>
+    <label class="hint">Entrada<select class="inp" id="tdF">${['PIX antes do envio', 'Já paga'].map(p => `<option>${p}</option>`).join('')}</select></label></div>
+    ${pr.frete ? `<p class="hint" style="margin:10px 0 0">Frete da proposta: ${esc(pr.frete.nome)} · ${brl(pr.frete.valor)}. A cotação é feita de novo na hora de comprar a etiqueta.</p>` : ''}`,
+    `<button class="btn sec" data-x>Cancelar</button><button class="btn" id="tdOk">${I('caminhao')}Transferir e avisar o cliente</button>`, true);
+  $('[data-x]', m).onclick = fechar;
+  $('#tdBusca').onclick = async () => { const cep = $('#tdCep').value.replace(/\D/g, ''); if (cep.length !== 8) return toast('CEP com 8 números', 'err');
+    try { const j = await (await fetch('https://viacep.com.br/ws/' + cep + '/json/')).json(); if (j.erro) return toast('CEP não encontrado', 'err');
+      if (j.logradouro) $('#tdE').value = j.logradouro; if (j.bairro) $('#tdB').value = j.bairro; $('#tdC').value = j.localidade || ''; $('#tdUf').value = j.uf || ''; $('#tdN').focus(); } catch (e) { toast('Não foi possível buscar o CEP agora', 'err'); } };
+  $('#tdOk').onclick = async () => { const b = $('#tdOk'); b.disabled = true;
+    try { await api('comercial', { acao: 'transferir', vendaId: v.id, entrega: { cep: $('#tdCep').value, endereco: $('#tdE').value, numero: $('#tdN').value, complemento: $('#tdCo').value, bairro: $('#tdB').value, cidade: $('#tdC').value, uf: $('#tdUf').value, referencia: $('#tdR').value, data: $('#tdD').value, formaEntrada: $('#tdF').value } });
+      fechar(); toast('Transferida: a equipe da NexumCell instala a trava e envia. O cliente foi avisado.'); await carregarVCom(); pintarVCom(); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; } };
+}; }
+// compra da etiqueta: cota, mostra o preço e só compra com a confirmação
+async function etiquetaVD(v) {
+  const m = modal('Comprar a etiqueta do Melhor Envio', `<div class="rs-load">${I('relogio')}Cotando o frete…</div>`, `<button class="btn sec" data-x>Cancelar</button>`, true); $('[data-x]', m).onclick = fechar;
+  let r, saldo = null;
+  try { [r, saldo] = await Promise.all([api('envio', { acao: 'cotar', vendaId: v.id }), api('envio', { acao: 'saldo' }).catch(() => null)]); }
+  catch (e) { $('.md-b', m).innerHTML = `<p class="hint" style="color:#B91C1C">${esc(e.message)}</p>`; return; }
+  const ops = r.opcoes || [], pre = +(v.comercial?.envio?.servico || v.comercial?.proposta?.frete?.servico) || 0;
+  if (!ops.length) { $('.md-b', m).innerHTML = '<p class="hint">O Melhor Envio não tem opção de frete para este CEP agora.</p>'; return; }
+  const sel = ops.some(o => +o.servico === pre) ? pre : +ops[0].servico, pago = v.comercial?.proposta?.frete;
+  $('.md-b', m).innerHTML = `${r.sandbox ? `<div class="ret" style="margin-bottom:10px;border-color:#FDE68A;background:#FFFBEB">${I('alerta')}Ambiente de teste (sandbox): a etiqueta não vale para postar e nenhum dinheiro de verdade sai.</div>` : ''}
+    <p class="hint" style="margin:0 0 8px">Venda nº ${v.numero} · ${esc(v.clienteNome || '')}${pago ? ` · o cliente pagou ${brl(pago.valor)} de frete (${esc(pago.nome)})` : ''}${saldo ? ` · saldo da carteira: <b>${brl(saldo.saldo)}</b>` : ''}</p>
+    <div style="display:grid;gap:6px">${ops.map(o => `<label style="display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 12px"><input type="radio" name="vdS" value="${o.servico}" data-val="${o.valor}" ${+o.servico === sel ? 'checked' : ''}><span style="flex:1">${esc(o.nome)}${o.prazo ? ` <span class="hint">· ${o.prazo} dia(s) úteis</span>` : ''}</span><b>${brl(o.valor)}</b></label>`).join('')}</div>
+    <label class="hint" style="display:block;margin-top:10px">Chave da nota fiscal (opcional, 44 números; sem ela vai como declaração de conteúdo)<input class="inp" id="vdNf" inputmode="numeric" maxlength="60"></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13px"><input type="checkbox" id="vdOkC"><span id="vdTxt"></span></label>`;
+  const val = () => +($('[name="vdS"]:checked', m)?.dataset.val || 0), txt = () => { $('#vdTxt').textContent = `Confirmo a compra desta etiqueta por ${brl(val())}, debitada da carteira do Melhor Envio da NexumCell.`; $('#vdOkC').checked = false; };
+  $$('[name="vdS"]', m).forEach(x => x.onchange = txt); txt();
+  $('.md-f', m).insertAdjacentHTML('beforeend', `<button class="btn" id="vdComprar">${I('etiqueta')}Comprar etiqueta</button>`);
+  $('#vdComprar').onclick = async () => { if (!$('#vdOkC').checked) return toast('Marque a confirmação do valor', 'err'); const b = $('#vdComprar'); b.disabled = true;
+    try { const x = await api('envio', { acao: 'etiqueta', vendaId: v.id, servico: +$('[name="vdS"]:checked', m).value, valorVisto: val(), confirmar: true, nfe: $('#vdNf').value });
+      fechar(); toast('Etiqueta gerada. Imprima, embale e poste: o rastreio vai sozinho ao cliente.'); if (x.etiquetaUrl) window.open(x.etiquetaUrl, '_blank', 'noopener'); await carregarVCom(); pintarVCom(); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; } };
+}
+// ficha da venda: bloco "Envio pelo Melhor Envio" com os passos e as ações
+{ const _ab8 = abrirVCom; abrirVCom = async function (id) { await _ab8(id); const m = $('#mr .md'); if (!m) return; const v = await DB.get('vendas', id); if (!v || !v.comercial?.direta) return;
+  const o = v.comercial, env = o.envio || {}, corpo = $('.md-b', m), pe = $('.md-f', m), ent = await DB.get('entregas', id).catch(() => null), ativa = ['ATIVA', 'QUITADA'].includes(v.status);
+  const passo = (ok, t) => `<span style="display:inline-flex;gap:6px;align-items:center;margin-right:14px;color:${ok ? '#15803D' : '#6B7280'}">${I(ok ? 'okc' : 'relogio')}${t}</span>`;
+  const entradaOk = !(+o.proposta?.entrada > 0) || !!v.entradaPaga?.valor, etq = ['GERADA', 'POSTADA', 'ENTREGUE'].includes(env.status);
+  const end = ent?.endereco ? `${esc(ent.endereco)}, ${esc(ent.numeroEndereco || '')}${ent.complemento ? ' - ' + esc(ent.complemento) : ''}, ${esc(ent.bairro || '')}, ${esc(ent.cidade || '')}/${esc(ent.uf || '')} · CEP ${esc(cepFmt(ent.cep))}` : '';
+  corpo?.insertAdjacentHTML('beforeend', `<div class="ret" style="margin-bottom:10px;border-color:#BFDBFE;background:#F8FAFF"><b style="display:flex;gap:6px;align-items:center">${I('caminhao')}Venda direta da NexumCell · envio pelo Melhor Envio</b>
+    <div style="margin:8px 0;font-size:13px">${passo(entradaOk, 'Entrada')}${passo(ativa, 'Trava confirmada')}${passo(etq, 'Etiqueta')}${passo(['POSTADA', 'ENTREGUE'].includes(env.status), 'Postado')}${passo(env.status === 'ENTREGUE', 'Entregue')}</div>
+    ${env.status ? `<div class="hint">Situação: <b>${esc(ENV_ST[env.status] || env.status)}</b>${env.nome ? ' · ' + esc(env.nome) : ''}${env.valor ? ' · ' + brl(env.valor) : ''}${env.ambiente === 'SANDBOX' ? ' · <b style="color:#B45309">teste (sandbox)</b>' : ''}</div>` : ''}
+    ${env.codigo ? `<div class="hint">Rastreio: <a href="${linkRast(env.codigo)}" target="_blank" rel="noopener" class="mono">${esc(env.codigo)}</a>${env.avisoCodigoEm ? ' · enviado ao cliente' : ''}</div>` : ''}
+    ${end ? `<div class="hint">Enviar para: ${end}</div>` : ''}${env.erro ? `<div class="hint" style="color:#B91C1C">Último erro do Melhor Envio: ${esc(env.erro)}</div>` : ''}
+    ${!ativa && o.etapa === 'INSTALACAO' ? '<div class="hint">A etiqueta libera quando a trava confirmar no aparelho.</div>' : ''}</div>`);
+  if (!pe) return; const bts = [];
+  if (ativa && o.etapa === 'INSTALACAO' && !etq) bts.push(`<button class="btn" id="vdEtq">${I('etiqueta')}${['CARRINHO', 'PAGA'].includes(env.status) ? 'Terminar a etiqueta' : 'Comprar etiqueta'}</button>`);
+  if (etq && env.status !== 'ENTREGUE') bts.push(`<button class="btn sec" id="vdImp">${I('externo')}Imprimir etiqueta</button>`);
+  if (env.orderId && !['ENTREGUE', 'CANCELADA'].includes(env.status)) bts.push(`<button class="btn sec" id="vdRas">${I('reabrir')}Atualizar rastreio</button>`);
+  if (dono() && env.orderId && ['CARRINHO', 'PAGA', 'GERADA'].includes(env.status)) bts.push(`<button class="btn sec" id="vdCan" style="color:#B91C1C">Cancelar etiqueta</button>`);
+  if (env.orderId) $('#vcRas', pe)?.remove();
+  $('[data-x]', pe)?.insertAdjacentHTML('afterend', bts.join(''));
+  $('#vdEtq') && ($('#vdEtq').onclick = () => etiquetaVD(v));
+  $('#vdImp') && ($('#vdImp').onclick = async () => { try { const r = await api('envio', { acao: 'imprimir', vendaId: id }); if (r.url) window.open(r.url, '_blank', 'noopener'); else toast('O Melhor Envio não devolveu o link de impressão', 'err'); } catch (e) { toast(e.message, 'err'); } });
+  $('#vdRas') && ($('#vdRas').onclick = async () => { try { const r = await api('envio', { acao: 'rastrear', vendaId: id }); toast('Rastreio: ' + (ENV_ST[r.envio?.status] || r.envio?.status || 'sem novidade')); fechar(); abrirVCom(id); } catch (e) { toast(e.message, 'err'); } });
+  $('#vdCan') && ($('#vdCan').onclick = async () => { const mo = prompt('Motivo do cancelamento da etiqueta (o valor volta para a carteira do Melhor Envio, conforme as regras dele):', ''); if (mo === null) return;
+    try { await api('envio', { acao: 'cancelar', vendaId: id, motivo: mo }); toast('Etiqueta cancelada'); fechar(); await carregarVCom(); pintarVCom(); } catch (e) { toast(e.message, 'err'); } });
+}; }
+// Ajustes (dono): remetente e pacote do Melhor Envio
+{ const _vc8 = vConfig; vConfig = function (el) { _vc8(el); if (!dono()) return; const g = el.querySelector('div[style*="grid-template-columns"]'); if (!g || $('#cfMe', el)) return;
+  const s = (VCOM.cfg || {}), r = s.freteRemetente || {}, f = (k, t, w) => `<label class="hint" style="margin:0${w ? ';grid-column:1/-1' : ''}">${t}<input class="inp" data-me="${k}" value="${esc(r[k] || '')}" style="margin-top:4px"></label>`;
+  g.insertAdjacentHTML('afterbegin', `<section class="cfg-c" id="cfMe" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--sh)"><h3 style="margin:0 0 4px;font-size:15px;display:flex;gap:6px;align-items:center">${I('caminhao')}Envio pelo Melhor Envio (venda direta)</h3>
+    <p class="hint" style="margin:0 0 10px" id="cfMeSt">Conferindo o Melhor Envio…</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${f('nome', 'Remetente (razão social ou nome)', 1)}${f('documento', 'CNPJ ou CPF')}${f('ie', 'Inscrição estadual (se tiver)')}${f('telefone', 'Telefone')}${f('email', 'E-mail')}${f('cep', 'CEP de origem')}${f('uf', 'UF')}${f('endereco', 'Rua', 1)}${f('numero', 'Número')}${f('complemento', 'Complemento')}${f('bairro', 'Bairro')}${f('cidade', 'Cidade')}
+    <label class="hint" style="margin:0;grid-column:1/-1">Caixa padrão (comprimento x largura x altura em cm x peso em kg)<input class="inp" id="cfMePac" value="${esc(s.fretePacote || '18x12x8x0.6')}" style="margin-top:4px"></label></div>
+    <button class="btn sm" id="cfMeOk" style="margin-top:8px">${I('ok')}Salvar</button></section>`);
+  api('envio', { acao: 'status' }).then(x => { const st = $('#cfMeSt', el); if (!st) return; st.innerHTML = !x.ligado ? 'O servidor ainda não tem o token do Melhor Envio (variável MELHOR_ENVIO_TOKEN).' : `Ligado${x.sandbox ? ' em <b>teste (sandbox)</b>' : ' em <b>produção</b>'} · loja da venda direta: ${x.loja ? esc(x.loja.nome) : 'é criada na primeira venda direta'}${x.faltaRemetente ? `<br><span style="color:#B45309">${esc(x.faltaRemetente)}</span>` : ''}`;
+    if (x.ligado) api('envio', { acao: 'saldo' }).then(y => { st.insertAdjacentHTML('beforeend', ` · saldo da carteira: <b>${brl(y.saldo)}</b>`); }).catch(() => {}); }).catch(e => { const st = $('#cfMeSt', el); if (st) st.textContent = 'Não foi possível conferir o Melhor Envio: ' + e.message; });
+  $('#cfMeOk', el).onclick = async () => { const o = {}; $$('[data-me]', el).forEach(i => o[i.dataset.me] = i.value.trim()); o.uf = o.uf.toUpperCase().slice(0, 2);
+    try { await DB.set('config', 'sistema', { freteRemetente: o, fretePacote: $('#cfMePac', el).value.trim() || '18x12x8x0.6' }); VCOM.cfg = null; toast('Remetente do Melhor Envio salvo'); } catch (e) { toast('Não foi possível salvar: ' + (e.code || e.message), 'err'); } }; }; }
 </script>
 </body>
 </html>
