@@ -351,7 +351,7 @@ function ouvir() {
   if (pode('comercial') || pode('financeiro')) { fonte('preanalise', 'preanalises', [['criadoEm', '>=', desde]]); }
   if (pode('comercial')) fonte('lead', 'leads', [['criadoEm', '>=', desde]]);
   if (pode('financeiro') || pode('comercial')) fonte('emprestimo', 'emprestimos', [['criadoEm', '>=', desde]]);
-  C.un.push(DB.watch('crmRetornos', [['feito', '==', false]], l => { C.retornos = l.filter(r => dono() || r.uid === C.me.uid); desenharNav(); if (C.view === 'retornos' && $('#kb')) vRetornos($('#kb')); avisarRetornos(); }));
+  C.un.push(DB.watch('crmRetornos', [['feito', '==', false]], l => { C.retornos = l.filter(r => dono() || r.uid === C.me.uid || (r.supervisor && supervisor())); desenharNav(); if (C.view === 'retornos' && $('#kb')) vRetornos($('#kb')); avisarRetornos(); }));
   fonte('wa', 'waConversas', [['atualizadoEm', '>=', desde]]);
   C.un.push(DB.watch('crmAtrib', [['em', '>=', desde]], l => { C.atrib = Object.fromEntries(l.map(a => [a.key, a])); montarItens(); desenhar(); }));
   C.un.push(DB.watch('users', [['role', 'in', ['SUPORTE', 'FINANCEIRO', 'COMERCIAL']]], l => { C.equipe = l.map(u => ({ ...u, fila: u.crmFila || PAPEL[u.role] })); desenhar(); }));
@@ -861,7 +861,7 @@ function vRetornos(el) {
   $$('[data-rok]', el).forEach(b => b.onclick = () => DB.set('crmRetornos', b.dataset.rok, { feito: true, feitoEm: Date.now(), feitoPor: C.me.nome }).then(() => toast('Retorno concluído')));
 }
 function avisarRetornos() {
-  const vencidos = C.retornos.filter(r => r.uid === C.me.uid && r.quando <= Date.now() && !C.avisados.has(r.id)); if (!vencidos.length) return;
+  const vencidos = C.retornos.filter(r => (r.uid === C.me.uid || (r.supervisor && supervisor())) && r.quando <= Date.now() && !C.avisados.has(r.id)); if (!vencidos.length) return;
   let box = $('#lbr'); if (!box) { document.body.insertAdjacentHTML('beforeend', '<div class="lbr" id="lbr"></div>'); box = $('#lbr'); }
   for (const r of vencidos.slice(0, 3)) { C.avisados.add(r.id); box.insertAdjacentHTML('beforeend', `<div class="lbr-c" data-lb="${r.id}"><button class="lbr-x" aria-label="Fechar">${I('x')}</button><h5>${I('sino')}Hora do retorno</h5><b>${esc(r.nome)}</b><p>${esc(r.nota || 'Retornar o contato')}</p><div class="row"><button class="btn sm" data-lab="${esc(r.key)}">Abrir conversa</button><button class="btn ok sm" data-lok="${r.id}">Feito</button></div></div>`); }
   beep();
@@ -3003,6 +3003,48 @@ async function vMotivos(el) {
     <div style="background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);padding:12px 16px;margin-top:10px">${Object.entries(ofs).map(([k, t]) => `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)"><span>${esc(NOF[k] || k)}</span><span class="hint" style="margin:0">oferecida ${t.n}x · ficou ${t.ok} (${Math.round(t.ok / t.n * 100)}%)</span></div>`).join('') || '<p class="hint" style="margin:0">Nenhuma oferta registrada ainda.</p>'}</div></div>`;
   ligaMenu(el);
 }
+
+/* ===================== Saída das mensagens em massa e retorno da nota baixa (dez/2026) =====================
+   1) O cliente responde SAIR no WhatsApp (programa 1.9) e deixa de entrar nas mensagens em massa; responde VOLTAR para receber de novo.
+      A equipe também para ou volta pela ficha do cliente. Os avisos automáticos de vencimento do contrato continuam.
+   2) Nota 1 ou 2 na pesquisa de satisfação abre sozinha um retorno para o supervisor (e o dono), no mesmo dia. */
+const telChave = t => { const d = soD(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : d; };
+C.optOut = C.optOut || new Map();
+const naoRecebe = tel => !!tel && C.optOut.has(telChave(tel));
+const _notaFeita = new Set();
+async function retornoNotaBaixa(a) {
+  const id = 'nota_' + String(a.id).replace(/[^\w-]/g, '_');
+  if (_notaFeita.has(id)) return; _notaFeita.add(id);
+  try {
+    if (await DB.get('crmRetornos', id)) return;
+    const key = a.key || (a.numero ? 'wa:' + a.numero : ''), it = C.itens.find(x => x.key === key);
+    const nome = it?.nome || a.avaliador || (a.numero ? fmtTel(a.numero) : 'Cliente');
+    const txt = `Nota ${a.nota} de 5 na pesquisa de satisfação${a.nome ? ` (atendimento de ${a.nome})` : ''}.${a.comentario ? ` Comentário: "${String(a.comentario).slice(0, 200)}".` : ''} Fale com o cliente hoje para entender o que aconteceu e resolver.`;
+    await DB.set('crmRetornos', id, { key, nome, canal: CANAIS[a.canal] ? a.canal : (it?.canal || 'portal'), quando: (+a.em || Date.now()) + 30 * 6e4, nota: txt, uid: '', supervisor: true, tipo: 'nota_baixa', avaliacaoId: a.id, notaPesquisa: +a.nota, atendente: a.nome || '', fila: a.fila || '', por: 'Pesquisa de satisfação', feito: false, em: Date.now() });
+  } catch (e) { _notaFeita.delete(id); console.warn('retorno da nota baixa', e.message); }
+}
+{ const _ou = ouvir; ouvir = function (...a) { const r = _ou(...a);
+  C.un.push(DB.watch('waConversas', [['optOut', '==', true]], l => { C.optOut = new Map(l.map(c => [telChave(c.numero || c.id), c])); }));
+  C.un.push(DB.watch('crmAvaliacoes', [['em', '>=', Date.now() - 2 * 864e5]], l => l.filter(x => +x.nota >= 1 && +x.nota <= 2).forEach(retornoNotaBaixa)));
+  return r; }; }
+// mensagens em massa: quem pediu para sair fica de fora de todas as listas
+{ const _lcO = listaCampanha; listaCampanha = function (tipo) { const l = _lcO(tipo); C.campFora = l.filter(x => naoRecebe(x.tel)).length; return l.filter(x => !naoRecebe(x.tel)); }; }
+{ const _vcaO = vCampanhas; vCampanhas = async function (el) { const r = await _vcaO(el); try { const box = $('#cpTx', el)?.parentElement; if (!box || $('#cpFora', el)) return r;
+  const ver = parseFloat(C.wa?.versao || '0'), velho = C.wa?.vivoEm && ver && ver < 1.9;
+  box.insertAdjacentHTML('beforeend', `<p class="hint" id="cpFora" style="margin:10px 0 0;display:flex;gap:6px;align-items:flex-start">${I('cadeado')}<span>${C.campFora ? `<b>${C.campFora} cliente(s) pediram para não receber mensagens em massa</b> e ficaram de fora desta lista. ` : ''}O cliente pode responder <b>SAIR</b> para parar e <b>VOLTAR</b> para receber de novo.${velho ? ' Para o programa do WhatsApp entender o SAIR, atualize-o para a versão 1.9.' : ''}</span></p>`); } catch (e) { console.warn('saída das mensagens', e); } return r; }; }
+// ficha do WhatsApp: ver se o cliente recebe as mensagens em massa, parar ou voltar
+{ const _fiO = ficha; ficha = async function (i) { const r = await _fiO(i); try { if (i.canal !== 'wa') return r; const el = $('#pf'); if (!el || C.sel !== i.key) return r; $('#pfOpt', el)?.remove();
+  const c = C.optOut.get(telChave(i.tel || i.id)) || (i.raw?.optOut ? { id: i.id, ...i.raw } : null);
+  el.insertAdjacentHTML('beforeend', `<div class="pf-sec" id="pfOpt"><h4>Mensagens em massa</h4>${c
+    ? `<p class="hint" style="margin:0 0 8px">Não recebe desde ${fdt(c.optOutEm)}${c.optOutPor ? ` (parado por ${esc(c.optOutPor)})` : ' (o cliente respondeu SAIR)'}. Os avisos automáticos de vencimento continuam.</p><button class="btn sec sm" id="optVolta">${I('reabrir')}Voltar a receber</button>`
+    : `<p class="hint" style="margin:0 0 8px">Recebe as mensagens em massa. O cliente pode responder SAIR para parar; se ele pedir de outro jeito, use o botão.</p><button class="btn sec sm" id="optPara">${I('xis')}Parar mensagens em massa</button>`}</div>`);
+  const nota = t => DB.add('crmNotas', { key: i.key, t, em: Date.now(), por: C.me.nome, uid: C.me.uid }).catch(() => { });
+  const b1 = $('#optPara', el); if (b1) b1.onclick = async () => { b1.disabled = true; try { await DB.set('waConversas', i.id, { optOut: true, optOutEm: Date.now(), optOutPor: C.me.nome }); await nota('Cliente tirado das mensagens em massa a pedido dele'); C.optOut.set(telChave(i.tel || i.id), { id: i.id, optOut: true, optOutEm: Date.now(), optOutPor: C.me.nome }); toast('Não recebe mais mensagens em massa'); ficha(i); } catch (e) { b1.disabled = false; toast(e.message, true); } };
+  const b2 = $('#optVolta', el); if (b2) b2.onclick = async () => { if (!confirm('Só volte a mandar mensagens em massa se o próprio cliente pediu. Continuar?')) return; b2.disabled = true;
+    try { for (const id of new Set([c.id, i.id].filter(Boolean))) await DB.set('waConversas', id, { optOut: false, optOutVoltouEm: Date.now(), optOutVoltouPor: C.me.nome }); await nota('Cliente voltou a receber as mensagens em massa'); C.optOut.delete(telChave(i.tel || i.id)); if (i.raw) i.raw.optOut = false; toast('Voltou a receber'); ficha(i); } catch (e) { b2.disabled = false; toast(e.message, true); } };
+  } catch (e) { console.warn('ficha: mensagens em massa', e); } return r; }; }
+// retornos: marca o que veio de nota baixa
+{ const _vrO = vRetornos; vRetornos = function (el) { _vrO(el); try { for (const r of C.retornos.filter(x => x.tipo === 'nota_baixa')) { const t = $(`[data-rok="${CSS.escape(r.id)}"]`, el)?.closest('.rt-c')?.querySelector('.rt-t b'); if (t && !t.nextElementSibling?.classList?.contains('rt-nb')) t.insertAdjacentHTML('afterend', ` <span class="pill risco rt-nb">Nota ${esc(String(r.notaPesquisa || ''))}</span>`); } } catch (e) { } }; }
 
 /* ===================== CRM v11 (nov/2026): curso do CRM em vídeo (print + destaque + narração da Ana) e teste =====================
    Os módulos ficam no Treinamento do CRM. A narração vem dos áudios gerados pelo GitHub (audio/roteiro.json → audio/<id>.mp3);
