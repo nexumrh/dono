@@ -6694,12 +6694,428 @@ async function limitar(chave, max = 6) {
   if (n >= max) throw erro11("Muitas tentativas. Espere 15 minutos e tente de novo.", 429);
   await ref.set({ n: n + 1, desde: n ? d.desde : agora }, { merge: true });
 }
+// Fase 12: motor unico do Minhas Metas. O mesmo texto vai no app (metas-index.html) e no servidor NexumCell,
+// para a conta do painel, do bonus, do ranking, dos alertas e do fechamento ser sempre a mesma.
+var MOTOR_METAS = (function () {
+  var PADRAO = {
+    LOJA: [{ id: "aparelhos_rs", nome: "Aparelhos", tipo: "rs", fonte: "sis_rs" }, { id: "aparelhos", nome: "Aparelhos (qtd)", tipo: "qtd", fonte: "sis_qtd" }, { id: "peliculas", nome: "Películas", tipo: "qtd", fonte: "manual" }, { id: "capas", nome: "Capas", tipo: "qtd", fonte: "manual" }, { id: "acessorios", nome: "Acessórios", tipo: "rs", fonte: "manual" }, { id: "seguros", nome: "Seguros", tipo: "rs", fonte: "manual" }],
+    DC: [{ id: "aparelhos_rs", nome: "Aparelhos", tipo: "rs", fonte: "sis_rs" }, { id: "aparelhos", nome: "Aparelhos (qtd)", tipo: "qtd", fonte: "sis_qtd" }, { id: "peliculas", nome: "Películas", tipo: "qtd", fonte: "sis_pel" }, { id: "capas", nome: "Capas", tipo: "qtd", fonte: "sis_capas" }, { id: "acessorios", nome: "Acessórios", tipo: "rs", fonte: "sis_acess" }],
+    NEXUM: [{ id: "vendas_int", nome: "Vendas internas", tipo: "qtd", fonte: "manual" }, { id: "cobranca", nome: "Cobrança recuperada", tipo: "rs", fonte: "manual" }, { id: "atend", nome: "Atendimentos resolvidos", tipo: "qtd", fonte: "manual" }, { id: "preanal", nome: "Pré-análises convertidas", tipo: "qtd", fonte: "manual" }]
+  };
+  // campo do envio (auto) que cada fonte usa; sis_conv e sat_media sao taxas e tem conta propria
+  var CAMPO = { sat_bons: "satBons", atend_qtd: "atendidos", sis_qtd: "aparelhos", sis_rs: "faturamento", sis_capas: "capas", sis_pel: "peliculas", sis_acess: "acessorios", sis_fat: "fatTotal" };
+  var ehDc = function (e) { return /^dc\d+_./.test(String(e || "")); };
+  var ehMedia = function (cat) { return cat.fonte === "sat_media"; };
+  var ehTaxa = function (cat) { return cat.fonte === "sis_conv"; };
+  function categorias(plano, planoAnt, escopo) {
+    var c = plano && plano.categorias && plano.categorias.length ? plano.categorias : planoAnt && planoAnt.categorias && planoAnt.categorias.length ? planoAnt.categorias : escopo === "nexum" ? PADRAO.NEXUM : ehDc(escopo) ? PADRAO.DC : PADRAO.LOJA;
+    return c.map(function (x) { var o = { bonus: [] }; for (var k in x) o[k] = x[k]; return o; });
+  }
+  // sabado vale 1, 0,5 ou 0; "pas" sao os dias uteis ate hoje (hojeISO no formato AAAA-MM-DD, hora de Brasilia)
+  function diasUteis(m, sab, hojeISO) {
+    var p = m.split("-").map(Number), y = p[0], mm = p[1], n = new Date(y, mm, 0).getDate(), ini = m + "-01", fim = m + "-" + String(n).padStart(2, "0"), tot = 0, pas = 0;
+    for (var d = 1; d <= n; d++) { var w = new Date(y, mm - 1, d).getDay(), v = w === 0 ? 0 : w === 6 ? sab : 1, iso = m + "-" + String(d).padStart(2, "0"); tot += v; if (iso <= hojeISO) pas += v; }
+    var diaAt = hojeISO < ini ? 0 : hojeISO > fim ? n : +hojeISO.slice(8, 10);
+    return { tot: tot, pas: Math.min(pas, tot), n: n, dia: diaAt };
+  }
+  function conversao(a) { var v = +(a && a.vendas) || 0, p = +(a && a.perdidas) || 0; return v + p ? v / (v + p) * 100 : 0; }
+  // valor de uma pessoa numa fonte automatica; null quando a categoria nao tem fonte automatica (lancamento a mao)
+  function valorFonte(cat, a) {
+    if (cat.fonte === "sat_media") return +(a && a.satMedia) || 0;
+    if (cat.fonte === "sis_conv") return conversao(a);
+    var k = CAMPO[cat.fonte];
+    return k ? +(a && a[k]) || 0 : null;
+  }
+  function bonusFaixa(cat, p) { var v = 0; (cat.bonus || []).forEach(function (f) { if (p >= +f.pct && +f.valor > v) v = +f.valor; }); return v; }
+  // ctx = { escopo, plano, planoAnt, pessoas: [{cpf, cargo}], metas, du, lanc, lancAnt }
+  function ehGer(ctx, cpf) { if (ctx.escopo === "nexum") return false; var p = ctx.pessoas.find(function (x) { return x.cpf === cpf; }); return !!p && p.cargo === "GERENTE"; }
+  function equipe(ctx) { return ctx.pessoas.filter(function (p) { return p.cargo !== "GERENTE"; }).map(function (p) { return p.cpf; }); }
+  function metaP(ctx, cpf, id) { return +(ctx.metas[cpf] && ctx.metas[cpf][id]) || 0; }
+  function metaDe(ctx, cpf, id) { return ehGer(ctx, cpf) ? equipe(ctx).reduce(function (s, c) { return s + metaP(ctx, c, id); }, 0) : metaP(ctx, cpf, id); }
+  function realizP(ctx, cpf, cat, ant) {
+    var pl = (ant ? ctx.planoAnt : ctx.plano) || {}, v = valorFonte(cat, pl.auto && pl.auto[cpf]);
+    if (v !== null) return v;
+    return ((ant ? ctx.lancAnt : ctx.lanc) || []).filter(function (x) { return x.cpf === cpf && x.cat === cat.id; }).reduce(function (s, x) { return s + (cat.tipo === "rs" ? +x.valor || 0 : +x.qtd || 0); }, 0);
+  }
+  function realiz(ctx, cpf, cat, ant) { return ehGer(ctx, cpf) ? equipe(ctx).reduce(function (s, c) { return s + realizP(ctx, c, cat, ant); }, 0) + realizP(ctx, cpf, cat, ant) : realizP(ctx, cpf, cat, ant); }
+  function media(l) { var v = l.filter(function (x) { return x > 0; }); return v.length ? v.reduce(function (s, x) { return s + x; }, 0) / v.length : 0; }
+  function indicadorMedia(ctx, cat, cpfs) {
+    var real = media(cpfs.map(function (c) { return realizP(ctx, c, cat); })), meta = media(cpfs.map(function (c) { return metaP(ctx, c, cat.id); })), ant = media(cpfs.map(function (c) { return realizP(ctx, c, cat, true); }));
+    var at = meta ? real / meta * 100 : 0;
+    return { cat: cat, real: real, meta: meta, ant: ant, tend: real, at: at, tp: at, mom: ant ? (real - ant) / ant * 100 : null, gap: Math.max(0, meta - real), nec: 0, qtd: 0 };
+  }
+  // conversao de um grupo: soma das vendas sobre a soma de vendas e orcamentos perdidos (nao a media das taxas)
+  function indicadorTaxa(ctx, cat, cpfs) {
+    var grupo = function (ant) {
+      var pl = (ant ? ctx.planoAnt : ctx.plano) || {}, au = pl.auto || {}, lista = cpfs.length === 1 && ehGer(ctx, cpfs[0]) ? equipe(ctx).concat(cpfs) : cpfs, v = 0, p = 0;
+      lista.forEach(function (c) { var a = au[c] || {}; v += +a.vendas || 0; p += +a.perdidas || 0; });
+      return conversao({ vendas: v, perdidas: p });
+    };
+    var real = grupo(false), ant = grupo(true), meta = cpfs.length === 1 && !ehGer(ctx, cpfs[0]) ? metaP(ctx, cpfs[0], cat.id) : media((cpfs.length === 1 ? equipe(ctx) : cpfs).map(function (c) { return metaP(ctx, c, cat.id); }));
+    var at = meta ? real / meta * 100 : 0;
+    return { cat: cat, real: real, meta: meta, ant: ant, tend: real, at: at, tp: at, mom: ant ? (real - ant) / ant * 100 : null, gap: Math.max(0, meta - real), nec: 0, qtd: 0 };
+  }
+  function indicador(ctx, cat, cpfs) {
+    if (ehMedia(cat)) return indicadorMedia(ctx, cat, cpfs);
+    if (ehTaxa(cat)) return indicadorTaxa(ctx, cat, cpfs);
+    var um = cpfs.length === 1, du = ctx.du;
+    var real = um ? realiz(ctx, cpfs[0], cat) : cpfs.reduce(function (s, c) { return s + realizP(ctx, c, cat); }, 0);
+    var meta = um ? metaDe(ctx, cpfs[0], cat.id) : cpfs.filter(function (c) { return !ehGer(ctx, c); }).reduce(function (s, c) { return s + metaP(ctx, c, cat.id); }, 0);
+    var ant = um ? realiz(ctx, cpfs[0], cat, true) : cpfs.reduce(function (s, c) { return s + realizP(ctx, c, cat, true); }, 0);
+    var tend = du.pas > 0 ? real / du.pas * du.tot : 0, at = meta ? real / meta * 100 : 0, tp = meta ? tend / meta * 100 : 0, mom = ant ? (real - ant) / ant * 100 : null, gap = Math.max(0, meta - real), rest = Math.max(0, du.tot - du.pas);
+    var qtd = cpfs.reduce(function (s, c) { return s + (ctx.lanc || []).filter(function (x) { return x.cpf === c && x.cat === cat.id; }).length; }, 0);
+    return { cat: cat, real: real, meta: meta, ant: ant, tend: tend, at: at, tp: tp, mom: mom, gap: gap, nec: rest ? gap / rest : gap, qtd: qtd };
+  }
+  // resultado de uma pessoa: bonus por faixa (atual e projetado), bonus extra de quem bate todas, pontos do ranking
+  function resultadoPessoa(ctx, cats, cpf, extra) {
+    var ind = cats.map(function (c) { return indicador(ctx, c, [cpf]); });
+    var bAt = ind.reduce(function (s, x) { return s + bonusFaixa(x.cat, x.at); }, 0), bPr = ind.reduce(function (s, x) { return s + bonusFaixa(x.cat, x.tp); }, 0);
+    var comMeta = ind.filter(function (x) { return x.meta > 0; }), ex = +(extra && extra.valor) || 0;
+    var todasAt = comMeta.length > 0 && comMeta.every(function (x) { return x.at >= 100; }), todasPr = comMeta.length > 0 && comMeta.every(function (x) { return x.tp >= 100; });
+    var pontos = comMeta.length ? comMeta.reduce(function (s, x) { return s + Math.min(150, x.at); }, 0) / comMeta.length : 0;
+    return { cpf: cpf, ind: ind, bAt: bAt, bPr: bPr, exAt: todasAt ? ex : 0, exPr: todasPr ? ex : 0, nAt: comMeta.filter(function (x) { return x.at >= 100; }).length, nPr: comMeta.filter(function (x) { return x.tp >= 100; }).length, nTot: comMeta.length, pontos: Math.round(pontos * 10) / 10 };
+  }
+  // ranking pelo percentual atingido de verdade (media das categorias com meta, cada uma limitada a 150%); desempate pelo bonus atual e pelo nome
+  function ranking(lista) {
+    var l = lista.slice().sort(function (a, b) { return b.pontos - a.pontos || (b.bAt + b.exAt) - (a.bAt + a.exAt) || String(a.nome || "").localeCompare(String(b.nome || "")); });
+    var pos = 0, ult = null;
+    l.forEach(function (x, i) { var k = x.pontos + "|" + (x.bAt + x.exAt); if (k !== ult) { pos = i + 1; ult = k; } x.posicao = pos; });
+    return l;
+  }
+  // alertas do mes em andamento: tendencia abaixo de 80% ou a necessidade diaria passou do dobro do ritmo de hoje
+  function alertas(ctx, r) {
+    var du = ctx.du, out = [];
+    if (!(du.pas >= Math.max(3, du.tot * 0.25)) || du.pas >= du.tot) return out;
+    r.ind.forEach(function (x) {
+      if (!(x.meta > 0) || ehMedia(x.cat) || ehTaxa(x.cat) || x.at >= 100) return;
+      var ritmo = du.pas > 0 ? x.real / du.pas : 0;
+      if (x.tp < 80) out.push({ tipo: "TENDENCIA", categoria: x.cat.nome, catId: x.cat.id, tendenciaPct: Math.round(x.tp), porDia: x.nec });
+      else if (x.nec > 2 * ritmo && x.gap > 0) out.push({ tipo: "RITMO", categoria: x.cat.nome, catId: x.cat.id, tendenciaPct: Math.round(x.tp), porDia: x.nec, ritmo: ritmo });
+    });
+    return out;
+  }
+  return { PADRAO: PADRAO, CAMPO: CAMPO, ehDc: ehDc, ehMedia: ehMedia, ehTaxa: ehTaxa, categorias: categorias, diasUteis: diasUteis, conversao: conversao, valorFonte: valorFonte, bonusFaixa: bonusFaixa, ehGer: ehGer, equipe: equipe, metaP: metaP, metaDe: metaDe, realizP: realizP, realiz: realiz, indicador: indicador, resultadoPessoa: resultadoPessoa, ranking: ranking, alertas: alertas };
+})();
+
+// Fase 12 (auditoria 12/12): Minhas Metas completo. Ranking, campanhas, fechamento do mês com ajustes registrados,
+// conquistas, conversão e alertas, todos calculados pelo mesmo motor do app (MOTOR_METAS).
+// Coleções novas, só o servidor lê e grava: metasFechamento, metasCampanhas, metasDiario (foto diária das vendas, para as campanhas).
+var MM_FONTES_CAMPANHA = { sis_qtd: "aparelhos", sis_rs: "faturamento", sis_capas: "capas", sis_pel: "peliculas", sis_acess: "acessorios", sis_fat: "fatTotal" };
+var MM_CAMPOS_FOTO = ["aparelhos", "faturamento", "capas", "peliculas", "acessorios", "fatTotal", "vendas", "perdidas"];
+var mmErro = (m, s = 400) => Object.assign(new Error(m), { status: s });
+var mmMesOk = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ""));
+var mmDiaOk = (d) => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(d || "")) && new Date(d + "T12:00:00Z").toISOString().slice(0, 10) === d;
+var mmR2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+function mmPrevMes(m) { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm - 2, 1)).toISOString().slice(0, 7); }
+function mmUltimoDia(m) { const [y, mm] = m.split("-").map(Number); return m + "-" + String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, "0"); }
+var mmTexto = (s, n) => String(s ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
+// quem está pedindo: gestor (dono ou gerente que configura as metas), leitor (gestor ou gerente da equipe) ou a própria pessoa (cpf)
+async function mmQuem(req, escopo) {
+  let u;
+  try {
+    u = await auth.verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+  } catch (_) {
+    throw mmErro("Entre de novo e tente outra vez.", 401);
+  }
+  if (!/^[\w-]{1,120}$/.test(String(escopo || ""))) throw mmErro("Loja inv\xE1lida.");
+  await limitar("mm_" + String(u.uid).replace(/[^\w-]/g, "_").slice(0, 100), 240);
+  const dc = /^dc\d+_./.test(escopo);
+  let gestor = false, nome = "", cpf = "";
+  const ac = (await db.collection("metasAcesso").doc(u.uid).get()).data();
+  if (ac && ac.ativo !== false && (ac.escopo === escopo || (ac.escopos || []).includes(escopo))) {
+    nome = String(ac.nome || "");
+    cpf = String(ac.cpf || "");
+    if (dc && ac.gestor === true) gestor = true;
+  }
+  if (!gestor && !dc) {
+    const { role, me } = await perfilDe(u);
+    if ((role === "DONO" || me.ativo === true) && (role === "DONO" || role === "GERENTE" && me.lojaId === escopo)) {
+      if (role === "DONO" && process.env.MFA_DESLIGADO !== "1") {
+        const m = (await db.collection("mfa").doc(u.uid).get()).data() || {};
+        if (!(m.sessoes || []).includes(Number(u.auth_time))) throw mmErro("Confirme o c\xF3digo de acesso enviado ao seu e-mail (verifica\xE7\xE3o em duas etapas). Recarregue a p\xE1gina.", 401);
+      }
+      gestor = true;
+      nome = nome || (role === "DONO" ? "Dono" : String(me.nome || "Gerente"));
+    }
+  }
+  if (!/^\d{11}$/.test(cpf)) {
+    const p = (await db.collection("metasPessoas").where("vendedorUid", "==", u.uid).get()).docs.map((d) => d.data()).find((x) => x.escopo === escopo && x.ativo !== false);
+    cpf = p ? String(p.cpf || "") : "";
+  }
+  let gerFunc = false;
+  if (!gestor && /^\d{11}$/.test(cpf) && escopo !== "nexum") {
+    const p = (await db.collection("metasPessoas").doc(`${escopo}_${cpf}`).get()).data();
+    gerFunc = !!p && p.cargo === "GERENTE" && p.ativo !== false;
+    nome = nome || String(p?.nome || "");
+  }
+  if (!gestor && !/^\d{11}$/.test(cpf)) throw mmErro("Voc\xEA n\xE3o est\xE1 nas metas desta loja.", 403);
+  return { uid: u.uid, nome: nome || "Gestor", gestor, leitor: gestor || gerFunc, cpf: /^\d{11}$/.test(cpf) ? cpf : "" };
+}
+function mmExigirGestor(q) { if (!q.gestor) throw mmErro("S\xF3 o dono ou o gerente da loja pode fazer isso.", 403); }
+async function mmContexto(escopo, mes, hj) {
+  const [pl, pa, ps] = await Promise.all([db.collection("metasPlano").doc(`${escopo}_${mes}`).get(), db.collection("metasPlano").doc(`${escopo}_${mmPrevMes(mes)}`).get(), db.collection("metasPessoas").where("escopo", "==", escopo).get()]);
+  const plano = pl.data() || {}, planoAnt = pa.data() || {};
+  const pessoas = ps.docs.map((d) => d.data()).filter((p) => p.ativo !== false).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+  const cats = MOTOR_METAS.categorias(plano, planoAnt, escopo), sab = plano.sabado ?? planoAnt.sabado ?? 0.5;
+  const ctx = { escopo, plano, planoAnt, pessoas, metas: plano.metas || {}, du: MOTOR_METAS.diasUteis(mes, sab, hj), lanc: [], lancAnt: [] };
+  return { ctx, cats, extra: plano.extra || planoAnt.extra || {}, plano, sab };
+}
+// resultado de cada pessoa e ranking (o gerente fica fora do ranking: o realizado dele é o total da loja)
+function mmResultados(ctx, cats, extra) {
+  const todos = ctx.pessoas.map((p) => {
+    const r = MOTOR_METAS.resultadoPessoa(ctx, cats, p.cpf, extra), a = ctx.plano.auto?.[p.cpf] || {};
+    return { ...r, nome: String(p.nome || ""), cargo: p.cargo || "VENDEDOR", conversao: a.vendas !== void 0 || a.perdidas !== void 0 ? Math.round(MOTOR_METAS.conversao(a) * 10) / 10 : null };
+  });
+  const rank = MOTOR_METAS.ranking(todos.filter((x) => !MOTOR_METAS.ehGer(ctx, x.cpf)));
+  return { todos, rank };
+}
+var mmLinhaInd = (x) => ({ catId: x.cat.id, nome: x.cat.nome, tipo: x.cat.tipo, fonte: x.cat.fonte, real: mmR2(x.real), meta: mmR2(x.meta), at: Math.round(x.at * 10) / 10, tp: Math.round(x.tp * 10) / 10 });
+async function mmFechamentoDoc(escopo, mes) { return (await db.collection("metasFechamento").doc(`${escopo}_${mes}`).get()).data() || null; }
+// ---------- fotos diárias das vendas (base das campanhas e do aviso de dias sem venda)
+async function mmFoto(escopo, mes, auto, agora = Date.now()) {
+  const dia = hoje();
+  if (mes !== dia.slice(0, 7) || !auto) return 0;
+  const a = {};
+  for (const [cpf, v] of Object.entries(auto)) {
+    if (!/^\d{11}$/.test(cpf)) continue;
+    a[cpf] = {};
+    for (const k of MM_CAMPOS_FOTO) if (v && v[k] !== void 0) a[cpf][k] = Number(v[k]) || 0;
+  }
+  await db.collection("metasDiario").doc(`${escopo}_${dia}`).set({ escopo, mes, dia, auto: a, em: agora, expiraEm: new Date(agora + 150 * 864e5) });
+  return 1;
+}
+async function mmFotos(escopo, mes) { return (await db.collection("metasDiario").where("escopo", "==", escopo).get()).docs.map((d) => d.data()).filter((f) => f.mes === mes).sort((a, b) => a.dia < b.dia ? -1 : 1); }
+// ---------- ranking
+async function mmRanking(req, b) {
+  const escopo = String(b.escopo || ""), mes = String(b.mes || hoje().slice(0, 7));
+  if (!mmMesOk(mes)) throw mmErro("M\xEAs inv\xE1lido.");
+  const q = await mmQuem(req, escopo), fech = await mmFechamentoDoc(escopo, mes);
+  let rank, visibilidade;
+  if (fech) {
+    rank = (fech.pessoas || []).filter((p) => p.posicao).map((p) => ({ posicao: p.posicao, cpf: p.cpf, nome: p.nome, pontos: p.pontos, nAt: p.nAt, nTot: p.nTot, bonus: p.bonus + p.extra, conversao: p.conversao ?? null })).sort((a, b2) => a.posicao - b2.posicao);
+    visibilidade = fech.ranking || "posicao";
+  } else {
+    const { ctx, cats, extra, plano } = await mmContexto(escopo, mes, hoje());
+    rank = mmResultados(ctx, cats, extra).rank.map((x) => ({ posicao: x.posicao, cpf: x.cpf, nome: x.nome, pontos: x.pontos, nAt: x.nAt, nTot: x.nTot, bonus: mmR2(x.bAt + x.exAt), conversao: x.conversao }));
+    visibilidade = plano.ranking === "top3" ? "top3" : "posicao";
+  }
+  if (q.leitor) return { ok: true, fechado: !!fech, lista: rank.map(({ cpf, ...r }) => ({ ...r, final: String(cpf).slice(-2) })) };
+  const meu = rank.find((x) => x.cpf === q.cpf);
+  return { ok: true, fechado: !!fech, total: rank.length, eu: meu ? { posicao: meu.posicao, pontos: meu.pontos, nAt: meu.nAt, nTot: meu.nTot } : null, topo: visibilidade === "top3" ? rank.filter((x) => x.posicao <= 3).map((x) => ({ posicao: x.posicao, nome: String(x.nome).split(" ")[0] })) : [] };
+}
+// ---------- campanhas
+function mmSituacaoCampanha(c, hj) { return c.situacao === "CANCELADA" ? "CANCELADA" : hj < c.inicio ? "AGENDADA" : hj > c.fim ? "ENCERRADA" : "EM_ANDAMENTO"; }
+async function mmProgressoCampanha(ref, c, hj) {
+  const sit = mmSituacaoCampanha(c, hj), campo = MM_FONTES_CAMPANHA[c.fonte];
+  if (sit === "AGENDADA" || sit === "CANCELADA") return { situacao: sit, valores: {} };
+  if (sit === "ENCERRADA" && c.resultado) return { situacao: sit, valores: c.resultado.valores || {}, semBase: !!c.resultado.semBase, semDados: !!c.resultado.semDados };
+  const fotos = await mmFotos(c.escopo, c.mes);
+  let base = {};
+  if (c.inicio.slice(8) !== "01") {
+    const fb = fotos.filter((f) => f.dia < c.inicio).pop();
+    if (!fb) return { situacao: sit, valores: {}, semBase: true };
+    base = fb.auto || {};
+  }
+  let atual;
+  if (sit === "ENCERRADA") {
+    const ff = fotos.filter((f) => f.dia <= c.fim).pop();
+    if (!ff) return { situacao: sit, valores: {}, semDados: true };
+    atual = ff.auto || {};
+  } else atual = (await db.collection("metasPlano").doc(`${c.escopo}_${c.mes}`).get()).data()?.auto || {};
+  const valores = {};
+  for (const [cpf, a] of Object.entries(atual)) {
+    const v = (Number(a?.[campo]) || 0) - (Number(base[cpf]?.[campo]) || 0);
+    valores[cpf] = c.fonte === "sis_qtd" || c.fonte === "sis_capas" || c.fonte === "sis_pel" ? Math.max(0, Math.round(v)) : Math.max(0, mmR2(v));
+  }
+  if (sit === "ENCERRADA" && ref) await ref.set({ resultado: { valores, calculadoEm: Date.now() } }, { merge: true });
+  return { situacao: sit, valores };
+}
+async function mmCampanhasDe(escopo) { return (await db.collection("metasCampanhas").where("escopo", "==", escopo).get()).docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() })); }
+async function mmCampanhas(req, b) {
+  const escopo = String(b.escopo || ""), mes = String(b.mes || hoje().slice(0, 7)), hj = hoje();
+  if (!mmMesOk(mes)) throw mmErro("M\xEAs inv\xE1lido.");
+  const q = await mmQuem(req, escopo);
+  const lista = (await mmCampanhasDe(escopo)).filter((c) => c.mes === mes).sort((a, b2) => a.inicio < b2.inicio ? -1 : 1);
+  const pessoas = q.leitor ? (await db.collection("metasPessoas").where("escopo", "==", escopo).get()).docs.map((d) => d.data()).filter((p) => p.ativo !== false && p.cargo !== "GERENTE") : [];
+  const out = [];
+  for (const c of lista) {
+    const pr = await mmProgressoCampanha(c.ref, c, hj), base = { id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: pr.situacao, semBase: !!pr.semBase, semDados: !!pr.semDados, motivoCancelamento: c.motivoCancelamento || "" };
+    if (q.leitor) base.pessoas = pessoas.map((p) => { const v = Number(pr.valores[p.cpf]) || 0; return { nome: p.nome, valor: v, atingiu: !pr.semBase && !pr.semDados && v >= c.alvo }; }).sort((a, b2) => b2.valor - a.valor || String(a.nome).localeCompare(String(b2.nome)));
+    else { const v = Number(pr.valores[q.cpf]) || 0; base.eu = { valor: v, atingiu: !pr.semBase && !pr.semDados && pr.situacao !== "AGENDADA" && v >= c.alvo, falta: Math.max(0, mmR2(c.alvo - v)) }; }
+    out.push(base);
+  }
+  return { ok: true, gestor: q.gestor, campanhas: out };
+}
+async function mmCampanhaSalvar(req, b) {
+  const escopo = String(b.escopo || ""), hj = hoje(), q = await mmQuem(req, escopo);
+  mmExigirGestor(q);
+  const nome = mmTexto(b.nome, 60), fonte = String(b.fonte || ""), inicio = String(b.inicio || ""), fim = String(b.fim || ""), alvo = Number(b.alvo), premio = Number(b.premio);
+  if (nome.length < 3) throw mmErro("D\xEA um nome para a campanha.");
+  if (!MM_FONTES_CAMPANHA[fonte]) throw mmErro("Escolha o que a campanha conta.");
+  if (!mmDiaOk(inicio) || !mmDiaOk(fim)) throw mmErro("Datas inv\xE1lidas.");
+  if (inicio.slice(0, 7) !== fim.slice(0, 7)) throw mmErro("A campanha precisa come\xE7ar e terminar no mesmo m\xEAs.");
+  if (fim < inicio) throw mmErro("O fim precisa ser depois do in\xEDcio.");
+  if (fim < hj) throw mmErro("O fim da campanha j\xE1 passou.");
+  // o progresso é a diferença entre as vendas de agora e as do dia anterior ao início, guardadas uma vez por dia;
+  // por isso a campanha começa hoje ou depois, ou no dia 1º do mês (base zero)
+  if (inicio < hj && inicio.slice(8) !== "01") throw mmErro("A campanha come\xE7a hoje ou depois. Para contar desde o come\xE7o do m\xEAs, escolha o dia 1\xBA.");
+  if (inicio.slice(8) === "01" && inicio.slice(0, 7) < hj.slice(0, 7)) throw mmErro("Esse m\xEAs j\xE1 passou.");
+  if (!(alvo > 0 && alvo <= 1e7)) throw mmErro("Informe o alvo da campanha (maior que zero).");
+  if (!(premio >= 0 && premio <= 1e5)) throw mmErro("Pr\xEAmio inv\xE1lido.");
+  const abertas = (await mmCampanhasDe(escopo)).filter((c) => c.situacao !== "CANCELADA" && c.fim >= hj);
+  if (abertas.length >= 10) throw mmErro("J\xE1 h\xE1 10 campanhas abertas nesta loja.");
+  const ref = db.collection("metasCampanhas").doc(), agora = Date.now();
+  const mes = inicio.slice(0, 7), unidade = fonte === "sis_rs" || fonte === "sis_acess" || fonte === "sis_fat" ? "rs" : "qtd";
+  await ref.set({ escopo, mes, nome, fonte, unidade, inicio, fim, alvo: unidade === "rs" ? mmR2(alvo) : Math.round(alvo), premio: mmR2(premio), situacao: "ATIVA", criadoPor: { uid: q.uid, nome: q.nome }, criadoEm: agora });
+  return { ok: true, id: ref.id };
+}
+async function mmCampanhaCancelar(req, b) {
+  const escopo = String(b.escopo || ""), q = await mmQuem(req, escopo);
+  mmExigirGestor(q);
+  const ref = db.collection("metasCampanhas").doc(String(b.id || "x").replace(/[^\w-]/g, "").slice(0, 60) || "x"), c = (await ref.get()).data();
+  if (!c || c.escopo !== escopo) throw mmErro("Campanha n\xE3o encontrada.", 404);
+  if (c.situacao === "CANCELADA") throw mmErro("A campanha j\xE1 foi cancelada.");
+  if (hoje() > c.fim) throw mmErro("A campanha j\xE1 terminou; o resultado fica no hist\xF3rico.");
+  const motivo = mmTexto(b.motivo, 200);
+  if (motivo.length < 10) throw mmErro("Escreva o motivo do cancelamento (pelo menos 10 letras).");
+  await ref.set({ situacao: "CANCELADA", motivoCancelamento: motivo, canceladoPor: { uid: q.uid, nome: q.nome }, canceladoEm: Date.now() }, { merge: true });
+  return { ok: true };
+}
+// ---------- fechamento do mês e ajustes
+async function mmFechar(req, b) {
+  const escopo = String(b.escopo || ""), mes = String(b.mes || ""), hj = hoje(), q = await mmQuem(req, escopo);
+  mmExigirGestor(q);
+  if (!mmMesOk(mes)) throw mmErro("M\xEAs inv\xE1lido.");
+  if (mes >= hj.slice(0, 7)) throw mmErro("S\xF3 d\xE1 para fechar um m\xEAs que j\xE1 terminou.");
+  const ultimo = mmUltimoDia(mes), { ctx, cats, extra, plano, sab } = await mmContexto(escopo, mes, ultimo);
+  if (!ctx.pessoas.length) throw mmErro("Esta loja n\xE3o tem equipe nas metas.");
+  const fimMs = (/* @__PURE__ */ new Date(ultimo + "T23:59:59-03:00")).getTime();
+  if (MOTOR_METAS.ehDc(escopo) && !(Number(plano.autoEm) > fimMs) && b.confirmar !== true)
+    return { ok: false, precisaConfirmar: true, aviso: plano.autoEm ? `As vendas deste m\xEAs chegaram do DATACON pela \xFAltima vez em ${new Date(Number(plano.autoEm) - 3 * 36e5).toISOString().slice(0, 16).replace("T", " \xE0s ")}, antes de o m\xEAs terminar. Feche assim mesmo s\xF3 se tiver certeza.` : "Nenhuma venda deste m\xEAs chegou do DATACON. Feche assim mesmo s\xF3 se tiver certeza." };
+  const { todos, rank } = mmResultados(ctx, cats, extra), pos = Object.fromEntries(rank.map((x) => [x.cpf, x.posicao]));
+  const camps = [];
+  for (const c of (await mmCampanhasDe(escopo)).filter((c2) => c2.mes === mes && c2.situacao !== "CANCELADA")) {
+    const pr = await mmProgressoCampanha(c.ref, c, hj);
+    camps.push({ id: c.id, nome: c.nome, alvo: c.alvo, premio: c.premio, semBase: !!pr.semBase, semDados: !!pr.semDados, valores: pr.valores });
+  }
+  const pessoas = todos.map((r) => {
+    const ganhou = camps.filter((c) => !c.semBase && !c.semDados && (Number(c.valores[r.cpf]) || 0) >= c.alvo && r.cargo !== "GERENTE").map((c) => ({ id: c.id, nome: c.nome, premio: c.premio }));
+    const bonus = mmR2(r.bAt), ex = mmR2(r.exAt), camp = mmR2(ganhou.reduce((s, c) => s + c.premio, 0));
+    return { cpf: r.cpf, nome: r.nome, cargo: r.cargo, ind: r.ind.map(mmLinhaInd), nAt: r.nAt, nTot: r.nTot, pontos: r.pontos, posicao: pos[r.cpf] || null, conversao: r.conversao, bonus, extra: ex, campanhas: ganhou, campanhasValor: camp, ajustes: 0, total: mmR2(bonus + ex + camp) };
+  });
+  const ref = db.collection("metasFechamento").doc(`${escopo}_${mes}`), agora = Date.now();
+  const doc = { escopo, mes, fechadoEm: agora, fechadoPor: { uid: q.uid, nome: q.nome }, categorias: cats.map((c) => ({ id: c.id, nome: c.nome, tipo: c.tipo, fonte: c.fonte, bonus: c.bonus || [] })), extra: { valor: Number(extra.valor) || 0 }, sabado: sab, ranking: plano.ranking === "top3" ? "top3" : "posicao", autoNoFechamento: plano.auto || {}, autoEm: Number(plano.autoEm) || null, campanhas: camps.map(({ valores, ...c }) => c), pessoas, ajustes: [], totalGeral: mmR2(pessoas.reduce((s, p) => s + p.total, 0)) };
+  const ja = await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return true;
+    tx.set(ref, doc);
+    return false;
+  });
+  if (ja) throw mmErro("Este m\xEAs j\xE1 foi fechado.", 409);
+  return { ok: true, pessoas: pessoas.length, totalGeral: doc.totalGeral };
+}
+// o que mudou nas vendas do DATACON depois do fechamento (cancelamento ou devolução tardia), para o gestor decidir um ajuste
+function mmMudancas(fech, autoAgora) {
+  const out = [];
+  for (const p of fech.pessoas || []) {
+    const a = fech.autoNoFechamento?.[p.cpf] || {}, b = autoAgora?.[p.cpf] || {}, campos = [];
+    for (const k of MM_CAMPOS_FOTO) { const x = Number(a[k]) || 0, y = Number(b[k]) || 0; if (mmR2(x) !== mmR2(y)) campos.push({ campo: k, antes: mmR2(x), agora: mmR2(y) }); }
+    if (campos.length) out.push({ nome: p.nome, final: String(p.cpf).slice(-2), campos });
+  }
+  return out;
+}
+async function mmFechamento(req, b) {
+  const escopo = String(b.escopo || ""), mes = String(b.mes || "");
+  if (!mmMesOk(mes)) throw mmErro("M\xEAs inv\xE1lido.");
+  const q = await mmQuem(req, escopo), f = await mmFechamentoDoc(escopo, mes);
+  if (!f) return { ok: true, fechado: false, podeFechar: q.gestor && mes < hoje().slice(0, 7) };
+  const base = { ok: true, fechado: true, fechadoEm: f.fechadoEm, fechadoPor: f.fechadoPor?.nome || "", categorias: f.categorias };
+  if (!q.leitor) {
+    const p = (f.pessoas || []).find((x) => x.cpf === q.cpf);
+    return { ...base, eu: p ? { ...p, cpf: void 0 } : null, ajustes: (f.ajustes || []).filter((a) => a.cpf === q.cpf).map(({ cpf, ...a }) => a) };
+  }
+  // a chave (CPF) vai só para quem pode registrar ajuste; o gerente da equipe vê o final do CPF, como no ranking
+  const auto = (await db.collection("metasPlano").doc(`${escopo}_${mes}`).get()).data()?.auto || {};
+  return { ...base, gestor: q.gestor, pessoas: (f.pessoas || []).map(({ cpf, ...p }) => ({ ...p, final: String(cpf).slice(-2), chave: q.gestor ? cpf : void 0 })), campanhas: f.campanhas || [], ajustes: (f.ajustes || []).map(({ cpf, ...a }) => ({ ...a, final: String(cpf).slice(-2), chave: q.gestor ? cpf : void 0 })), totalGeral: f.totalGeral, mudancas: mmMudancas(f, auto) };
+}
+async function mmAjuste(req, b) {
+  const escopo = String(b.escopo || ""), mes = String(b.mes || ""), q = await mmQuem(req, escopo);
+  mmExigirGestor(q);
+  if (!mmMesOk(mes)) throw mmErro("M\xEAs inv\xE1lido.");
+  const cpf = String(b.chave || "").replace(/\D/g, ""), valor = mmR2(b.valor), motivo = mmTexto(b.motivo, 300);
+  if (!valor || Math.abs(valor) > 1e5) throw mmErro("Informe o valor do ajuste (positivo para somar, negativo para descontar).");
+  if (motivo.length < 10) throw mmErro("Escreva o motivo do ajuste (pelo menos 10 letras). A pessoa v\xEA esse motivo.");
+  const ref = db.collection("metasFechamento").doc(`${escopo}_${mes}`), agora = Date.now();
+  const r = await db.runTransaction(async (tx) => {
+    const f = (await tx.get(ref)).data();
+    if (!f) throw mmErro("O m\xEAs ainda n\xE3o foi fechado. Antes do fechamento, mude as metas ou o b\xF4nus em Metas e b\xF4nus.", 409);
+    const i = (f.pessoas || []).findIndex((p) => p.cpf === cpf);
+    if (i < 0) throw mmErro("Pessoa n\xE3o encontrada neste fechamento.", 404);
+    const p = f.pessoas[i], aj = { id: agora.toString(36) + Math.random().toString(36).slice(2, 6), cpf, nome: p.nome, valor, motivo, por: { uid: q.uid, nome: q.nome }, em: agora };
+    const pessoas = f.pessoas.slice();
+    pessoas[i] = { ...p, ajustes: mmR2((Number(p.ajustes) || 0) + valor), total: mmR2(p.total + valor) };
+    tx.set(ref, { ajustes: [...f.ajustes || [], aj], pessoas, totalGeral: mmR2((Number(f.totalGeral) || 0) + valor), atualizadoEm: agora }, { merge: true });
+    return pessoas[i];
+  });
+  return { ok: true, total: r.total };
+}
+// ---------- conquistas (medalhas), a partir dos meses fechados
+var MM_MEDALHAS = { TODAS: ["Todas as metas", "Bateu todas as metas do m\xEAs"], SUPERMETA: ["Supermeta", "Chegou a 120% ou mais em alguma categoria"], TOP1: ["Primeiro lugar", "Terminou o m\xEAs em 1\xBA no ranking"], SEQUENCIA: ["Tr\xEAs seguidos", "Bateu todas as metas tr\xEAs meses seguidos"], CAMPANHA: ["Campanha", "Bateu o alvo de uma campanha"] };
+function mmConquistas(fechs, cpf) {
+  const meses = fechs.map((f) => ({ mes: f.mes, p: (f.pessoas || []).find((x) => x.cpf === cpf) })).filter((x) => x.p).sort((a, b) => a.mes < b.mes ? -1 : 1);
+  const vezes = { TODAS: [], SUPERMETA: [], TOP1: [], SEQUENCIA: [], CAMPANHA: [] };
+  let seq = 0, prev = "";
+  for (const { mes, p } of meses) {
+    const todas = p.nTot > 0 && p.nAt === p.nTot;
+    if (todas) vezes.TODAS.push(mes);
+    if ((p.ind || []).some((x) => x.meta > 0 && x.at >= 120)) vezes.SUPERMETA.push(mes);
+    if (p.posicao === 1) vezes.TOP1.push(mes);
+    (p.campanhas || []).forEach(() => vezes.CAMPANHA.push(mes));
+    seq = todas ? (prev && mmPrevMes(mes) === prev && seq > 0 ? seq + 1 : 1) : 0;
+    if (seq >= 3) vezes.SEQUENCIA.push(mes);
+    prev = mes;
+  }
+  return { sequenciaAtual: seq, medalhas: Object.entries(MM_MEDALHAS).map(([id, [nome, descricao]]) => ({ id, nome, descricao, vezes: vezes[id].length, ultimo: vezes[id].at(-1) || null })) };
+}
+async function mmMedalhas(req, b) {
+  const escopo = String(b.escopo || ""), q = await mmQuem(req, escopo);
+  const fechs = (await db.collection("metasFechamento").where("escopo", "==", escopo).get()).docs.map((d) => d.data()).sort((a, b2) => a.mes < b2.mes ? -1 : 1).slice(-24);
+  if (!q.leitor) return { ok: true, meses: fechs.length, ...mmConquistas(fechs, q.cpf) };
+  const pessoas = (await db.collection("metasPessoas").where("escopo", "==", escopo).get()).docs.map((d) => d.data()).filter((p) => p.ativo !== false && p.cargo !== "GERENTE");
+  return { ok: true, meses: fechs.length, pessoas: pessoas.map((p) => ({ nome: p.nome, final: String(p.cpf).slice(-2), ...mmConquistas(fechs, p.cpf) })) };
+}
+// ---------- alertas do mês em andamento
+function mmDiasUteisAtras(hj, n, sab) {
+  let d = new Date(hj + "T12:00:00Z"), conta = 0;
+  while (conta < n) { d = new Date(d.getTime() - 864e5); const w = d.getUTCDay(); if (w !== 0 && !(w === 6 && !(sab > 0))) conta++; }
+  return d.toISOString().slice(0, 10);
+}
+async function mmAlertas(req, b) {
+  const escopo = String(b.escopo || ""), hj = hoje(), mes = hj.slice(0, 7), q = await mmQuem(req, escopo);
+  const { ctx, cats, extra, sab } = await mmContexto(escopo, mes, hj);
+  const quem = q.leitor ? ctx.pessoas : ctx.pessoas.filter((p) => p.cpf === q.cpf);
+  const fotos = MOTOR_METAS.ehDc(escopo) || escopo !== "nexum" ? await mmFotos(escopo, mes) : [], tresAtras = mmDiasUteisAtras(hj, 3, sab);
+  const fAgora = fotos.filter((f) => f.dia <= hj).pop(), fAntes = fotos.filter((f) => f.dia <= tresAtras).pop();
+  const out = [];
+  for (const p of quem) {
+    const r = MOTOR_METAS.resultadoPessoa(ctx, cats, p.cpf, extra), l = MOTOR_METAS.alertas(ctx, r).map((a) => ({ ...a, porDia: mmR2(a.porDia), ritmo: a.ritmo !== void 0 ? mmR2(a.ritmo) : void 0 }));
+    if (p.cargo !== "GERENTE" && fAgora && fAntes && fAgora.dia > fAntes.dia) {
+      const x = fAgora.auto?.[p.cpf], y = fAntes.auto?.[p.cpf];
+      if (x && y && (Number(x.aparelhos) || 0) === (Number(y.aparelhos) || 0) && (Number(x.fatTotal ?? x.faturamento) || 0) === (Number(y.fatTotal ?? y.faturamento) || 0)) l.push({ tipo: "SEM_VENDA", desde: fAntes.dia });
+    }
+    if (l.length) out.push(q.leitor ? { nome: p.nome, final: String(p.cpf).slice(-2), alertas: l } : { alertas: l });
+  }
+  return { ok: true, mes, alertas: q.leitor ? out : (out[0]?.alertas || []) };
+}
+var MM_ACOES = { ranking: mmRanking, campanhas: mmCampanhas, campanhaSalvar: mmCampanhaSalvar, campanhaCancelar: mmCampanhaCancelar, fechar: mmFechar, fechamento: mmFechamento, ajuste: mmAjuste, medalhas: mmMedalhas, alertas: mmAlertas };
+
 async function handler19(req, res) {
   if (cors(req, res)) return;
   try {
     const b = req.body || {};
     if (b.acao === "datacon") return res.json(await entrarPeloDatacon(req, b));
     if (b.acao === "meuPlano") return res.json(await meuPlanoMetas(req, b));
+    // Fase 12: ranking, campanhas, fechamento do m\xEAs com ajustes, conquistas e alertas
+    if (Object.prototype.hasOwnProperty.call(MM_ACOES, b.acao)) return res.json(await MM_ACOES[b.acao](req, b));
     // Fase 2 (auditoria 12/12): o primeiro acesso antigo por CPF com a senha 123456 foi desligado.
     // O app Minhas Metas entra s\xF3 pelo login do DATACON (acao "datacon"). "status" e "preparar" n\xE3o respondem mais.
     if (b.acao === "status" || b.acao === "preparar") throw erro11("O Minhas Metas agora entra com o login do DATACON. Use o CPF, a matr\xEDcula ou o e-mail e a senha do DATACON.", 410);
@@ -6866,7 +7282,14 @@ async function metasRotina() {
       n++;
     }
   }
-  for (const [esc, auto] of Object.entries(porEsc)) await db.collection("metasPlano").doc(`${esc}_${mes}`).set({ escopo: esc, mes, auto }, { merge: true });
+  for (const [esc, auto] of Object.entries(porEsc)) {
+    await db.collection("metasPlano").doc(`${esc}_${mes}`).set({ escopo: esc, mes, auto }, { merge: true });
+    try {
+      await mmFoto(esc, mes, auto);
+    } catch (e) {
+      console.error("metas-foto", e.message);
+    }
+  }
   return { metasAuto: n };
 }
 
@@ -9377,8 +9800,9 @@ async function handler34(req, res) {
           peliculas: Math.round(Number(p.peliculas) || 0),
           acessorios: n2(p.acessoriosValor),
           fatTotal: n2(p.faturamento),
+          ...p.vendasQtd !== void 0 || p.perdidas !== void 0 ? { vendas: Math.max(0, Math.round(Number(p.vendasQtd) || 0)), perdidas: Math.max(0, Math.round(Number(p.perdidas) || 0)) } : {},
           em: agora
-        } : { aparelhos: 0, faturamento: 0, capas: 0, peliculas: 0, acessorios: 0, fatTotal: 0, em: agora };
+        } : { aparelhos: 0, faturamento: 0, capas: 0, peliculas: 0, acessorios: 0, fatTotal: 0, ...p.vendasQtd !== void 0 || p.perdidas !== void 0 ? { vendas: 0, perdidas: 0 } : {}, em: agora };
       });
       gravados++;
     }
@@ -9415,6 +9839,12 @@ async function handler34(req, res) {
         }
       }
       await db.collection("metasPlano").doc(`${esc}_${mes}`).set({ escopo: esc, mes, auto: auto[esc], origem: "DATACON", autoEm: agora }, { merge: true });
+      // Fase 12: foto do dia das vendas, base das campanhas e do aviso de dias sem venda
+      try {
+        await mmFoto(esc, mes, auto[esc], agora);
+      } catch (e) {
+        console.error("metas-foto", e.message);
+      }
     }
     return res.json({ ok: true, gravados, escopos: lojas.length });
   } catch (e) {
@@ -12543,6 +12973,13 @@ async function lgpdRotina(cfg) {
   for (const d of velhas) {
     await d.ref.delete();
     r.consultasApagadas++;
+  }
+  try {
+    const fotos = (await db.collection("metasDiario").where("expiraEm", "<", /* @__PURE__ */ new Date()).limit(300).get()).docs;
+    for (const d of fotos) await d.ref.delete();
+    r.metasFotosApagadas = fotos.length;
+  } catch (e) {
+    console.error("metas-fotos", e.message);
   }
   const L = { ...LGPD_PADRAO, ...cfg.lgpd || {} }, dias = Number(L.biometriaDias) || 0;
   if (dias > 0) {
