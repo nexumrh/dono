@@ -7234,6 +7234,10 @@ async function entrarPeloDatacon(req, b) {
   if (!dcUid || dcUid.startsWith("mm_")) throw erro11("Login do DATACON inv\xE1lido.", 401);
   let l = (await db.collection("metasDcLogin").doc(dcUid).get()).data();
   if (master && (!l || l.ativo === false || !(l.escopos || []).length)) l = await masterDatacon(t, dcUid);
+  // 12/12 (2): o dono (ADMIN no DATACON) liberado entra mesmo que a lista de logins da empresa ainda não tenha chegado:
+  // o token do DATACON diz a empresa, e as lojas dela já estão no Minhas Metas. Quem o DATACON tirou (ativo false) continua fora.
+  if (!master && metasDe && t.metasPapel === "ADMIN" && (!l || l.ativo !== false && !(l.escopos || []).length)) l = await donoDatacon(t, dcUid) || l;
+  if (l && l.ativo === false) throw erro11("O seu acesso ao Minhas Metas foi tirado no DATACON. Fale com o administrador da sua empresa.", 403);
   if (!l || l.ativo === false || !(l.escopos || []).length)
     throw erro11("O seu acesso ao Minhas Metas ainda n\xE3o est\xE1 liberado ou ainda n\xE3o chegou do DATACON. Tente de novo em alguns minutos ou fale com o administrador.", 404);
   const papel = DC_PAPEL[l.papel] ? l.papel : "VENDEDOR", escopos = (l.escopos || []).map(String).slice(0, 200), escopo = escopos[0];
@@ -7245,6 +7249,17 @@ async function entrarPeloDatacon(req, b) {
   });
   const token = await auth.createCustomToken(nxUid, { metasDc: true });
   return { ok: true, token, papel, nome: String(l.nome || "").split(" ")[0] };
+}
+// Dono de empresa do DATACON (ADMIN liberado): as lojas da empresa que já chegaram ao Minhas Metas
+async function donoDatacon(t, dcUid) {
+  const tid = String(t.metasTid || "");
+  if (!/^[\w-]{1,60}$/.test(tid)) return null;
+  const escs = (await db.collection("metasEscopos").where("empresa", "==", tid).get()).docs.map((d) => d.data()).filter((e) => e.origem === "DATACON" && e.ativo !== false);
+  if (!escs.length)
+    throw erro11("A sua empresa ainda n\xE3o chegou ao Minhas Metas. No DATACON, em Configura\xE7\xF5es, aba Integra\xE7\xF5es, toque em Enviar agora (ou espere at\xE9 1 hora) e entre de novo aqui.", 404);
+  const l = { papel: "DONO", escopos: escs.map((e) => String(e.escopo)).slice(0, 200), nome: "", cpf: "", matricula: "", empresa: tid, empresaCodigo: String(escs[0].empresaCodigo || ""), empresaNome: String(escs[0].empresaNome || ""), ativo: true, origem: "TOKEN_DATACON", atualizadoEm: Date.now() };
+  await db.collection("metasDcLogin").doc(dcUid).set(l, { merge: true });
+  return l;
 }
 // O Admin Master do DATACON entra como dono, para teste, igual entra nos outros sistemas: na Empresa de teste dele (DEMO-...).
 // Empresas de clientes continuam fechadas para a conta da plataforma, como no próprio DATACON.
@@ -9773,17 +9788,17 @@ async function handler34(req, res) {
     const lojas = (Array.isArray(b.lojas) ? b.lojas : []).slice(0, 200).map((l) => ({ id: String(l.id || ""), codigo: idSeguro(l.codigo || l.id), nome: limpa(l.nome, 60) || "Loja" })).filter((l) => l.id && l.codigo);
     if (!lojas.length) return res.json({ ok: true, gravados: 0, escopos: 0 });
     const porId = Object.fromEntries(lojas.map((l) => [l.id, l]));
-    const agora = Date.now(), auto = {}, pessoasPorEscopo = {};
+    const agora = Date.now(), auto = {}, pessoasPorEscopo = {}, lote = db.batch();
     for (const l of lojas) {
       const esc = escopoDatacon(cod, l.codigo);
       auto[esc] = {};
       pessoasPorEscopo[esc] = [];
-      await db.collection("metasEscopos").doc(esc).set({ escopo: esc, origem: "DATACON", empresa: String(b.empresa || ""), empresaCodigo: cod, empresaNome, lojaId: l.id, lojaCodigo: l.codigo, lojaNome: l.nome, nome: `${empresaNome} \xB7 ${l.nome}`, atualizadoEm: agora }, { merge: true });
+      lote.set(db.collection("metasEscopos").doc(esc), { escopo: esc, origem: "DATACON", empresa: String(b.empresa || ""), empresaCodigo: cod, empresaNome, lojaId: l.id, lojaCodigo: l.codigo, lojaNome: l.nome, nome: `${empresaNome} \xB7 ${l.nome}`, atualizadoEm: agora }, { merge: true });
     }
     let gravados = 0;
     const todosEscopos = lojas.map((l) => escopoDatacon(cod, l.codigo)), logins = {};
     const donos = (Array.isArray(b.donos) ? b.donos : []).slice(0, 50).map((d) => ({ ...d, papel: "ADMIN" }));
-    for (const p of [...(Array.isArray(b.pessoas) ? b.pessoas : []).slice(0, 2e3), ...donos]) {
+    for (const p of [...donos, ...(Array.isArray(b.pessoas) ? b.pessoas : []).slice(0, 2e3)]) {
       const cpf = soD5(p.cpf), dcUid = String(p.uid || "").replace(/[^\w-]/g, "").slice(0, 100);
       const cargo = p.papel === "ADMIN" ? "DONO" : p.papel === "GERENTE" ? "GERENTE" : "VENDEDOR";
       const ids = (Array.isArray(p.lojas) && p.lojas.length ? p.lojas : lojas.map((l) => l.id)).filter((id) => porId[id]);
@@ -9809,11 +9824,13 @@ async function handler34(req, res) {
       gravados++;
     }
     // quem pode entrar no Minhas Metas com o login do DATACON
+    // uma leitura só para saber quem já entrou (metasAcesso desta empresa), e tudo gravado num lote
+    const jaEntrou = new Set(b.empresa ? (await db.collection("metasAcesso").where("empresa", "==", String(b.empresa)).get()).docs.map((d) => d.id) : []);
     for (const [dcUid, l] of Object.entries(logins)) {
-      await db.collection("metasDcLogin").doc(dcUid).set({ ...l, empresa: String(b.empresa || ""), empresaCodigo: cod, empresaNome, ativo: true, atualizadoEm: agora });
-      const ac = db.collection("metasAcesso").doc("dc_" + dcUid);
-      if ((await ac.get()).exists) await ac.set({ papel: l.papel, gestor: l.papel !== "VENDEDOR", escopos: l.escopos, escopo: l.escopos[0], nome: l.nome, cpf: l.cpf, pessoaId: l.cpf ? `${l.escopos[0]}_${l.cpf}` : "", ativo: true }, { merge: true });
+      lote.set(db.collection("metasDcLogin").doc(dcUid), { ...l, empresa: String(b.empresa || ""), empresaCodigo: cod, empresaNome, ativo: true, atualizadoEm: agora });
+      if (jaEntrou.has("dc_" + dcUid)) lote.set(db.collection("metasAcesso").doc("dc_" + dcUid), { papel: l.papel, gestor: l.papel !== "VENDEDOR", escopos: l.escopos, escopo: l.escopos[0], nome: l.nome, cpf: l.cpf, pessoaId: l.cpf ? `${l.escopos[0]}_${l.cpf}` : "", ativo: true }, { merge: true });
     }
+    await lote.commit();
     // envio completo: quem saiu do DATACON perde o acesso e sai da equipe
     if (b.completo === true) {
       for (const d of (await db.collection("metasDcLogin").where("empresaCodigo", "==", cod).get()).docs) {
@@ -9825,22 +9842,29 @@ async function handler34(req, res) {
     }
     for (const [esc, ps] of Object.entries(pessoasPorEscopo)) {
       const naLista = new Set(ps.map((p) => p.cpf));
+      // 12/12 (2): uma leitura da equipe da loja e as gravações em lote (o plano grátis do Cloudflare aceita 50 chamadas por execução)
+      const atuais = new Map((await db.collection("metasPessoas").where("escopo", "==", esc).get()).docs.map((d) => [d.id, d.data()]));
+      const ops = [];
       for (const p of ps) {
-        const ref = db.collection("metasPessoas").doc(`${esc}_${p.cpf}`), ant = await ref.get();
-        if (!ant.exists) await ref.set({ escopo: esc, cpf: p.cpf, nome: p.nome, cargo: p.cargo, ativo: true, origem: "DATACON", ...p.dcUid ? { dcUid: p.dcUid } : {}, criadoEm: agora, atualizadoEm: agora });
-        else if (ant.data().origem === "DATACON") {
-          await ref.set({ nome: p.nome, cargo: p.cargo, ativo: true, ...p.dcUid ? { dcUid: p.dcUid } : {}, atualizadoEm: agora }, { merge: true });
-          const uid = ant.data().uid;
-          if (uid) await db.collection("metasAcesso").doc(uid).set({ gestor: p.cargo === "GERENTE", origem: "DATACON" }, { merge: true });
+        const id = `${esc}_${p.cpf}`, ant = atuais.get(id), ref = db.collection("metasPessoas").doc(id);
+        if (!ant) {
+          const novo = { escopo: esc, cpf: p.cpf, nome: p.nome, cargo: p.cargo, ativo: true, origem: "DATACON", ...p.dcUid ? { dcUid: p.dcUid } : {}, criadoEm: agora, atualizadoEm: agora };
+          ops.push([ref, novo]);
+          atuais.set(id, novo);
+        } else if (ant.origem === "DATACON") {
+          ops.push([ref, { nome: p.nome, cargo: p.cargo, ativo: true, ...p.dcUid ? { dcUid: p.dcUid } : {}, atualizadoEm: agora }, { merge: true }]);
+          if (ant.uid) ops.push([db.collection("metasAcesso").doc(ant.uid), { gestor: p.cargo === "GERENTE", origem: "DATACON" }, { merge: true }]);
         }
       }
       if (b.completo === true) {
-        for (const d of (await db.collection("metasPessoas").where("escopo", "==", esc).get()).docs) {
-          const x = d.data();
-          if (x.origem === "DATACON" && x.ativo !== false && !naLista.has(x.cpf)) await d.ref.set({ ativo: false, atualizadoEm: agora }, { merge: true });
-        }
+        for (const [id, x] of atuais) if (x.origem === "DATACON" && x.ativo !== false && !naLista.has(x.cpf)) ops.push([db.collection("metasPessoas").doc(id), { ativo: false, atualizadoEm: agora }, { merge: true }]);
       }
-      await db.collection("metasPlano").doc(`${esc}_${mes}`).set({ escopo: esc, mes, auto: auto[esc], origem: "DATACON", autoEm: agora }, { merge: true });
+      ops.push([db.collection("metasPlano").doc(`${esc}_${mes}`), { escopo: esc, mes, auto: auto[esc], origem: "DATACON", autoEm: agora }, { merge: true }]);
+      for (let i = 0; i < ops.length; i += 400) {
+        const lt = db.batch();
+        for (const [r, v, o] of ops.slice(i, i + 400)) o ? lt.set(r, v, o) : lt.set(r, v);
+        await lt.commit();
+      }
       // Fase 12: foto do dia das vendas, base das campanhas e do aviso de dias sem venda
       try {
         await mmFoto(esc, mes, auto[esc], agora);
