@@ -85,7 +85,7 @@ async function irComercial(numero, ref, dados, pre) {
   await ref.set(dados, { merge: true });
   await enviarTexto(numero, pre
     ? `*Pré-análise de crédito NexumCell*\n\nÉ gratuita e sem compromisso. Faça por aqui:\n${URL_CLIENTE}seja-cliente.html\n\nO nosso Comercial também já recebeu o seu contato e continua com você nesta conversa.`
-    : `*Que bom que você quer um celular novo!* 📱\n\nO nosso *Comercial* já recebeu o seu contato e continua com você nesta conversa.\nPara agilizar, diga qual aparelho você procura e a cidade onde está.\n\nSe quiser adiantar, faça a pré-análise gratuita:\n${URL_CLIENTE}seja-cliente.html`, true);
+    : `*Que bom que você quer um celular novo!*\n\nO nosso *Comercial* já recebeu o seu contato e continua com você nesta conversa.\nPara agilizar, diga qual aparelho você procura e a cidade onde está.\n\nSe quiser adiantar, faça a pré-análise gratuita:\n${URL_CLIENTE}seja-cliente.html`, true);
 }
 
 async function status(d) { await st.set({ ...d, vivoEm: Date.now(), versao: VERSAO }, { merge: true }).catch((e) => console.error('status', e.message)); }
