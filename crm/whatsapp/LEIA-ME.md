@@ -27,9 +27,12 @@ Programa que liga o WhatsApp da NexumCell ao **CRM NexumCell**. Ele precisa fica
 - A IA do CRM (resposta automática) também manda esses itens sozinha quando o cliente pede.
 - Envia o que a equipe escreve no CRM, inclusive fotos e PDFs como arquivo de verdade.
 
-## Atualizar para a versão 1.8
+## Atualizar para a versão 1.9
 Feche a janela do programa, troque o arquivo **index.js** desta pasta e abra o **iniciar.bat** de novo.
-Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.8".
+Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.9".
+- 1.9: o cliente responde **SAIR** (ou PARAR) e deixa de receber as mensagens em massa do CRM (aniversário, recompra, pré-aprovação e as outras abas).
+  Responde **VOLTAR** para receber de novo. Os avisos automáticos de vencimento do contrato continuam. A equipe também para ou volta pela ficha do cliente no CRM.
+  Nota 1 ou 2 na pesquisa recebe uma resposta de desculpas, e o CRM abre um retorno para o supervisor no mesmo dia.
 - 1.8: corrige as mensagens do CRM e do SOLUTION que saíam e não chegavam no WhatsApp do cliente. Muitos celulares do Brasil
   continuam registrados no WhatsApp sem o 9 na frente (ex.: 55 45 9912-3456). Agora o programa confere no WhatsApp o endereço
   certo antes de mandar. Número sem WhatsApp aparece como erro no CRM, em vez de "enviado". A resposta do cliente cai na mesma conversa.
