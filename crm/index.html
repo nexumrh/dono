@@ -3768,6 +3768,241 @@ function waSaidaErros(l) {
   if (h) el.insertAdjacentHTML('beforeend', h);
 }; }
 
+
+/* ===================== dez/2026: suporte técnico e ações do SOLUTION na conversa, IA sem erro de limite =====================
+   1) Botão "Suporte técnico" na conversa (WhatsApp, chat das lojas, app e demais canais), só para o SOLUTION e o dono:
+      pedir a matrícula no chat, conferir a matrícula, abrir o chamado técnico (mesmo fluxo do portal do SOLUTION: o servidor
+      gera o protocolo, o prazo e escolhe o técnico), mandar o protocolo na conversa, localizar a venda pelo protocolo,
+      reset de vendas recusadas e em análise (SOLUTION e dono) e, só para o dono, reset da senha e link para trocar a senha.
+   2) Assistente IA: pedidos menores, uma nova tentativa sozinha quando a IA está ocupada e mensagem curta em português
+      (sem o texto técnico da Groq). O copiloto espera entre um pedido e outro para não gastar o limite da IA. */
+document.head.insertAdjacentHTML('beforeend', `<style>
+.stc{display:grid;gap:14px}.stc-s{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:8px;background:#fff}
+.stc-s h4{margin:0;font-size:14px;display:flex;align-items:center;gap:6px}.stc-s h4 svg.i{width:16px;height:16px;color:var(--pri)}
+.stc-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:640px){.stc-g{grid-template-columns:1fr}}
+.stc label{display:grid;gap:4px;font-size:12.5px;font-weight:600;color:var(--txt)}.stc label .inp,.stc label select,.stc label textarea{font-weight:400}
+.stc select,.stc textarea{width:100%;border:1px solid var(--line);border-radius:var(--rs);padding:9px 12px;background:#fff;font:inherit;font-size:14px}
+.stc textarea{min-height:84px;resize:vertical}.stc-l{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.stc-ok{border:1px solid #9AD8BC;background:#EEFAF4;border-radius:10px;padding:10px 12px;font-size:13.5px}.stc-ok b.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:16px}
+.stc-av{border:1px solid #F3D19B;background:#FFF8EC;border-radius:10px;padding:8px 10px;font-size:13px;color:#6E4A0B}
+.stc-ch{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12.5px;background:var(--soft)}
+.stc-ch button{border:0;background:none;cursor:pointer;color:var(--mut);padding:0;display:inline-flex}.stc-ch button svg.i{width:13px;height:13px}
+.stc-it{display:flex;justify-content:space-between;gap:8px;border-top:1px dashed var(--line);padding-top:6px;font-size:13px}.stc-it:first-child{border-top:0;padding-top:0}
+</style>`);
+ICN.stec = '<path d="M3 13v-1a9 9 0 0 1 18 0v1"/><path d="M21 14v3a2 2 0 0 1-2 2h-2v-6h2a2 2 0 0 1 2 2z"/><path d="M3 14v3a2 2 0 0 0 2 2h2v-6H5a2 2 0 0 0-2 2z"/><path d="M17 19a4 4 0 0 1-4 3h-1"/>';
+
+/* ---------- quem pode: SOLUTION (perfil SUPORTE) e o dono ---------- */
+const stcPode = () => !!C.me && (dono() || C.me.role === 'SUPORTE');
+const STC_TIPOS = [['PROBLEMA', 'Problema no sistema'], ['RESET', 'Reset de senha'], ['ACESSO', 'Acesso bloqueado ou liberação'], ['SOLICITACAO', 'Solicitação ou dúvida']];
+const STC_PRI = [['', 'Automática'], ['CRITICA', 'Crítica (sistema parado)'], ['ALTA', 'Alta'], ['MEDIA', 'Média'], ['BAIXA', 'Baixa']];
+const STC_PRI_N = { CRITICA: 'Crítica', ALTA: 'Alta', MEDIA: 'Média', BAIXA: 'Baixa' };
+const STC_ST_N = { ABERTO: 'Aberto', EM_ATENDIMENTO: 'Em atendimento', AGUARDANDO_SOLICITANTE: 'Aguardando informação', PAUSADO: 'Pausado', RESOLVIDO: 'Resolvido', FECHADO: 'Fechado', EM_ANALISE: 'Em análise' };
+const STC_CATS = { 'Acesso e login': ['Senha', 'Matrícula', 'Verificação em duas etapas', 'Acesso bloqueado', 'Treinamento obrigatório'], 'Vendas e contratos': ['Proposta', 'Contrato', 'Assinatura', 'Entrada', 'Protocolo da venda', 'Reset de vendas'], 'Análise de crédito': ['Motor Nexum', 'Pré-análise', 'Documentos', 'Análise on-line'], 'Trava do aparelho': ['Instalação por QR', 'Instalação por USB', 'Trava não confirmou', 'Liberação', 'IMEI'], 'Pagamentos e cobrança': ['Pix', 'Boleto e carnê', 'Baixa de parcela', 'Asaas', 'Repasse'], 'Integrações': ['E-mail (Brevo)', 'WhatsApp', 'Asaas', 'DATACON', 'Inteligência artificial'], 'Notebook e localização': ['Cadastro do notebook', 'Localização da loja'] };
+const STC_PEDIR_MAT = 'Para seguir com o atendimento, me informe a sua matrícula NexumCell (a letra M e 7 números, ex.: M1234567). Ela aparece no menu do portal, embaixo do seu nome.';
+const STC_PARTE = 900000, STC_MAX = 15 * 1048576;
+const stcMat = s => { let x = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (/^\d{7}$/.test(x)) x = 'M' + x; return x; };
+let stcCfg = null, stcCfgEm = 0, stcAnexos = [];
+async function stcCats() { if (!stcCfg || Date.now() - stcCfgEm > 300000) { stcCfgEm = Date.now(); stcCfg = await DB.get('config', 'suporteTecnico').catch(() => null); }
+  const c = stcCfg?.categorias; return c && Object.keys(c).length ? Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.sub || []])) : STC_CATS; }
+async function stcUsuario(m) { const id = stcMat(m); if (!id) return null; const l = await DB.get('logins', id).catch(() => null); if (!l?.uid) return null;
+  const u = await DB.get('users', l.uid).catch(() => null); return u ? { ...u, id: l.uid, matricula: u.codigo || id } : null; }
+// a matrícula de quem chamou pelo chat das lojas já vem do cadastro
+async function stcMatDaConversa(i) { try { if (i.canal !== 'portal' || !i.raw?.abertoPor) return ''; const u = await DB.get('users', i.raw.abertoPor).catch(() => null);
+  return /^M\d{7}$/.test(u?.codigo || '') ? u.codigo : ''; } catch (e) { return ''; } }
+const stcProtVendaNaConversa = () => { const t = (C._msgs || []).map(m => m.t || '').join(' '); const l = t.toUpperCase().match(/\bV\d{6}-\d{1,7}\b/g); return l ? l[l.length - 1] : ''; };
+const stcFalasDaPessoa = () => (C._msgs || []).filter(m => m.t && !m.nos && m.tipo !== 'nota' && m.tipo !== 'sis' && m.de !== 'bot').slice(-4).map(m => String(m.t).trim()).join('\n').slice(0, 1500);
+// conversas que não são do chat das lojas ficam ligadas ao chamado pela chave da conversa
+const stcAtId = i => i.canal === 'portal' ? i.id : i.key;
+
+/* ---------- anexos: iguais aos do portal do SOLUTION (imagem comprimida, vídeo e PDF em partes) ---------- */
+const stcLer = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Não consegui ler o arquivo.')); r.readAsDataURL(f); });
+const stcId = () => { const a = new Uint8Array(15); crypto.getRandomValues(a); return [...a].map(x => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join(''); };
+async function stcComprimir(f) { if (!/^image\/(png|jpe?g|webp|bmp)$/i.test(f.type)) return null; const url = await stcLer(f), img = new Image();
+  await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = url; }); const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', .82); }
+async function stcSubir(file) {
+  if (file.size > STC_MAX) throw new Error(`"${file.name}" passa de 15 MB. Grave um vídeo mais curto.`);
+  let data = await stcComprimir(file).catch(() => null), tipo = file.type || 'application/octet-stream'; if (data) tipo = 'image/jpeg'; else data = await stcLer(file);
+  const id = stcId(), uid = F.auth.currentUser.uid, base = { uid, nome: String(file.name || 'arquivo').slice(0, 120), tipo, tam: Math.round(data.length * .75), em: Date.now() };
+  if (data.length <= STC_PARTE) { await F.m.setDoc(DB.doc('suporteArquivos', id), { ...base, data, partes: 0 }); return { id, nome: base.nome, tipo, tam: base.tam, partes: 0 }; }
+  const n = Math.ceil(data.length / STC_PARTE); await F.m.setDoc(DB.doc('suporteArquivos', id), { ...base, data: '', partes: n });
+  for (let k = 0; k < n; k++) await F.m.setDoc(F.m.doc(F.db, 'suporteArquivos', id, 'partes', String(k)), { uid, data: data.slice(k * STC_PARTE, (k + 1) * STC_PARTE) });
+  return { id, nome: base.nome, tipo, tam: base.tam, partes: n };
+}
+
+/* ---------- a janela do suporte técnico da conversa ---------- */
+async function stcAbrir(i) {
+  if (!stcPode()) return toast('Só o SOLUTION e o dono abrem chamado técnico.', true);
+  stcAnexos = [];
+  const cats = await stcCats(), mat = await stcMatDaConversa(i), cpf = soD(i.raw?.clienteCpf || i.raw?.cpf || ''), vp = stcProtVendaNaConversa();
+  const lojaId = i.raw?.lojaId || '', lojaN = i.raw?.lojaNome || '';
+  const corpo = `<div class="stc">
+    <div class="stc-s"><h4>${I('user')}Quem chamou</h4>
+      <p class="hint" style="margin:0">${esc(i.nome)} · ${esc(CANAIS[i.canal]?.[0] || i.canal)}${i.protocolo ? ' · protocolo do atendimento ' + esc(i.protocolo) : ''}</p>
+      <div class="stc-l"><button class="btn sec sm" id="stcPedir">${I('enviar')}Pedir a matrícula no chat</button>
+        <input class="inp" id="stcMat" placeholder="Matrícula (M1234567)" maxlength="10" autocomplete="off" value="${esc(mat)}" style="flex:1;min-width:150px">
+        <button class="btn sec sm" id="stcConf">${I('busca')}Conferir</button></div>
+      <div id="stcQuem" class="hint" style="margin:0"></div></div>
+
+    <div class="stc-s"><h4>${I('stec')}Abrir chamado técnico</h4>
+      <p class="hint" style="margin:0">O servidor gera o protocolo, o prazo (até 72 h) e escolhe o técnico. A resposta vai por e-mail e para o sininho e a Caixa do suporte técnico do portal da pessoa. Ela não conversa direto com o técnico.</p>
+      <div class="stc-g"><label>O que precisa<select id="stcTipo">${STC_TIPOS.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+        <label>Prioridade<select id="stcPri">${STC_PRI.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label></div>
+      <div class="stc-g"><label>Categoria<select id="stcCat"><option value="">Automática (o sistema escolhe)</option>${Object.keys(cats).map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
+        <label>Subcategoria<select id="stcSub"><option value="">—</option></select></label></div>
+      <div class="stc-g"><label>Protocolo da venda (se for numa venda)<input class="inp" id="stcVp" placeholder="Ex.: V261211-1234" autocomplete="off" value="${esc(vp)}"></label>
+        <label>CPF do cliente (se envolver um cliente)<input class="inp" id="stcCpf" inputmode="numeric" placeholder="Só números" autocomplete="off" value="${cpf.length === 11 ? esc(cpf) : ''}"></label></div>
+      <label>O que aconteceu<textarea id="stcDesc" placeholder="O que a pessoa estava fazendo, a mensagem de erro que apareceu e desde quando acontece. No reset de senha pode deixar em branco."></textarea></label>
+      <div class="stc-l"><button class="btn sec sm" id="stcFalas">${I('chat')}Usar as últimas mensagens da pessoa</button>
+        <label class="btn sec sm" style="display:inline-flex;cursor:pointer;font-weight:600">${I('clipe')}Anexar print, vídeo ou PDF<input type="file" id="stcArq" accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt" multiple hidden></label></div>
+      <div id="stcAnx" class="stc-l"></div>
+      <div class="stc-l" style="justify-content:flex-end"><button class="btn sm" id="stcEnc">${I('enviar')}Gerar protocolo e encaminhar</button></div>
+      <div id="stcOut"></div>
+      <div id="stcLista"></div></div>
+
+    <div class="stc-s"><h4>${I('busca')}Localizar venda pelo protocolo</h4>
+      <div class="stc-l"><input class="inp" id="stcLoc" placeholder="Protocolo da venda (ex.: V261211-1234) ou do atendimento" autocomplete="off" value="${esc(vp)}" style="flex:1;min-width:200px"><button class="btn sec sm" id="stcLocB">Procurar</button></div>
+      <div id="stcLocR"></div></div>
+
+    <div class="stc-s"><h4>${I('lixo')}Reset de vendas recusadas e em análise</h4>
+      <p class="hint" style="margin:0">Apaga as vendas com crédito recusado e as que estão em análise, para o cliente tentar de novo sem erro. Não dá para desfazer.</p>
+      <div class="stc-l"><select id="stcRvA" style="flex:1;min-width:200px">${lojaId ? `<option value="${esc(lojaId)}">Só da loja ${esc(lojaN || 'desta conversa')}</option>` : ''}<option value="">Todas as lojas</option></select>
+        <button class="btn sec sm" id="stcRv">Ver e apagar</button></div></div>
+
+    ${dono() ? `<div class="stc-s"><h4>${I('cadeado')}Senha do usuário (só o dono)</h4>
+      <p class="hint" style="margin:0">Usa a matrícula do quadro "Quem chamou". O reset volta a senha para a inicial, e no primeiro acesso o sistema pede uma senha nova. O link vai para o e-mail do cadastro.</p>
+      <div class="stc-l"><input class="inp" id="stcMot" placeholder="Motivo (fica na auditoria)" style="flex:1;min-width:180px"><button class="btn sec sm" id="stcRs">Resetar a senha agora</button><button class="btn sec sm" id="stcLk">Mandar link para trocar a senha</button></div>
+      <div id="stcRsOut"></div></div>` : ''}
+  </div>`;
+  const m = modal('Suporte técnico desta conversa', corpo, '<button class="btn sec" data-close>Fechar</button>', true);
+  const v = s => ($(s, m)?.value || '').trim();
+
+  $('#stcCat', m).onchange = e => { $('#stcSub', m).innerHTML = '<option value="">—</option>' + (cats[e.target.value] || []).map(s => `<option>${esc(s)}</option>`).join(''); };
+  $('#stcPedir', m).onclick = async e => { e.currentTarget.disabled = true; await enviar(i, STC_PEDIR_MAT); toast('Pedido da matrícula enviado na conversa'); e.currentTarget.disabled = false; };
+  const conferir = async () => { const box = $('#stcQuem', m), mm = stcMat(v('#stcMat')); if (!mm) { box.textContent = ''; return null; }
+    const u = await stcUsuario(mm);
+    box.innerHTML = u ? `Matrícula ${esc(mm)}: <b>${esc(u.nome || '')}</b> · ${esc(u.role === 'GERENTE' ? 'Gerente' : u.role === 'VENDEDOR' ? 'Vendedor' : u.role || '')}${u.lojaId ? ' · ' + esc(lojaNome(u.lojaId) || u.lojaId) : ''}${u.ativo === false ? ' · <span style="color:var(--bad)">acesso desativado</span>' : ''}`
+      : `<span style="color:var(--bad)">Não achei a matrícula ${esc(mm)}. Confira com quem chamou (a letra M e 7 números).</span>`; return u; };
+  $('#stcConf', m).onclick = conferir; if (mat) conferir();
+  $('#stcFalas', m).onclick = () => { const t = stcFalasDaPessoa(); if (!t) return toast('A pessoa ainda não escreveu nesta conversa', true); const d = $('#stcDesc', m); d.value = (d.value ? d.value + '\n' : '') + t; d.focus(); };
+
+  const pintarAnx = () => { $('#stcAnx', m).innerHTML = stcAnexos.map((f, k) => `<span class="stc-ch">${esc(f.name)} <small class="hint" style="margin:0">${(f.size / 1048576).toFixed(1)} MB</small><button data-stcx="${k}" title="Remover">${I('x')}</button></span>`).join('');
+    $$('[data-stcx]', m).forEach(b => b.onclick = () => { stcAnexos.splice(+b.dataset.stcx, 1); pintarAnx(); }); };
+  const addAnx = fs => { for (const f of fs) { if (f.size > STC_MAX) { toast(`"${f.name}" passa de 15 MB`, true); continue; } stcAnexos.push(f); } pintarAnx(); };
+  $('#stcArq', m).onchange = e => { addAnx([...e.target.files]); e.target.value = ''; };
+  $('#stcDesc', m).addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (!fs.length) return; e.preventDefault();
+    addAnx(fs.map((x, k) => x.name && x.name !== 'image.png' ? x : new File([x], `print-colado-${Date.now()}-${k}.png`, { type: x.type }))); });
+
+  const lista = async () => { const box = $('#stcLista', m); if (!box) return;
+    const l = (await DB.list('suporteTecnico', [['atendimentoId', '==', stcAtId(i)]]).catch(() => [])).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+    box.innerHTML = l.length ? `<div class="hint" style="margin:6px 0 4px;font-weight:600">Chamados técnicos desta conversa</div>${l.slice(0, 6).map(c => `<div class="stc-it"><span><b>${esc(c.protocolo || c.id)}</b> · ${esc(c.usuarioNome || '')}${c.matricula ? ' (' + esc(c.matricula) + ')' : ''}</span><span class="hint" style="margin:0">${esc(STC_ST_N[c.status] || c.status || '')}${c.prioridade ? ' · ' + esc(STC_PRI_N[c.prioridade] || c.prioridade) : ''} · ${fdt(c.criadoEm)}</span></div>`).join('')}` : ''; };
+  lista();
+
+  $('#stcEnc', m).onclick = async e => {
+    const b = e.currentTarget, tipo = v('#stcTipo'), mm = stcMat(v('#stcMat')), desc = v('#stcDesc').slice(0, 4000), cp = soD(v('#stcCpf')), vpp = v('#stcVp').toUpperCase();
+    if (!mm) { $('#stcMat', m).focus(); return toast('Peça e digite a matrícula do usuário (M e 7 números)', true); }
+    if (tipo !== 'RESET' && desc.length < 5) { $('#stcDesc', m).focus(); return toast('Descreva o problema para o técnico', true); }
+    if (cp && cp.length !== 11) return toast('O CPF do cliente precisa ter 11 números', true);
+    const t0 = b.innerHTML; b.disabled = true;
+    try {
+      const anexos = [];
+      for (let k = 0; k < stcAnexos.length; k++) { b.textContent = `Enviando anexo ${k + 1} de ${stcAnexos.length}…`; anexos.push(await stcSubir(stcAnexos[k])); }
+      b.textContent = 'Gerando o protocolo…';
+      const r = await api('suporte-tecnico', { acao: 'abrir', tipo, matricula: mm, descricao: desc, categoria: v('#stcCat'), subcategoria: v('#stcSub'), prioridade: v('#stcPri'), vendaProtocolo: vpp, clienteCpf: cp, atendimentoId: stcAtId(i),
+        contexto: { url: location.href.split('#')[0].slice(0, 300), tela: 'CRM · ' + (CANAIS[i.canal]?.[0] || i.canal), navegador: navigator.userAgent.slice(0, 200) } });
+      stcAnexos = []; pintarAnx();
+      const msg = `Encaminhei o seu pedido ao suporte técnico da NexumCell.\nProtocolo: ${r.protocolo}\nPrazo para a solução: até ${r.prazoHoras} h.\nVocê recebe a resposta por e-mail e no sininho do seu portal.`;
+      $('#stcOut', m).innerHTML = `<div class="stc-ok">Protocolo gerado: <b class="mono">${esc(r.protocolo)}</b><div class="hint" style="margin:4px 0 0">${esc(STC_PRI_N[r.prioridade] || r.prioridade || '')} · ${esc(r.categoria || '')} · nível ${esc(r.nivel || '')} · prazo de até ${esc(r.prazoHoras)} h${r.tecnico ? ' · técnico ' + esc(r.tecnico) : ' · na fila da equipe técnica'}${i.canal === 'portal' ? ' · o protocolo já foi enviado no chat' : ''}.</div>
+        ${r.possiveisDuplicados?.length ? `<div class="stc-av" style="margin-top:6px">Há ${r.possiveisDuplicados.length} chamado(s) aberto(s) parecido(s): ${esc(r.possiveisDuplicados.join(', '))}.</div>` : ''}
+        ${i.canal !== 'portal' ? `<div class="stc-l" style="margin-top:8px"><button class="btn sm" id="stcMand">${I('enviar')}Enviar o protocolo na conversa</button><button class="btn sec sm" id="stcCampo">Colocar no campo para revisar</button></div>` : ''}</div>`;
+      $('#stcMand', m) && ($('#stcMand', m).onclick = async ev => { ev.currentTarget.disabled = true; await enviar(i, msg); toast('Protocolo enviado na conversa'); });
+      $('#stcCampo', m) && ($('#stcCampo', m).onclick = () => { const tx = $('#tTxt'); if (tx) { tx.value = msg; tx.dispatchEvent(new Event('input')); } fechar(); tx?.focus(); });
+      ['#stcDesc', '#stcCpf'].forEach(s => { const el = $(s, m); if (el) el.value = ''; });
+      DB.add('logs', { em: Date.now(), uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: 'Chamado técnico aberto pela conversa (CRM)', alvo: r.protocolo, detalhe: `${CANAIS[i.canal]?.[0] || i.canal} · ${i.nome} · matrícula ${mm}` }).catch(() => { });
+      toast('Chamado técnico aberto'); lista();
+    } catch (er) { toast(er.message, true); }
+    finally { b.disabled = false; b.innerHTML = t0; }
+  };
+
+  const localizar = async () => { const q = v('#stcLoc'), box = $('#stcLocR', m); if (q.length < 4) return toast('Digite o protocolo', true);
+    box.innerHTML = '<p class="hint" style="margin:0">Procurando…</p>';
+    const r = await locProtocolo(q).catch(() => []);
+    box.innerHTML = r.length ? r.slice(0, 5).map((x, k) => `<div class="stc-it"><span><b>${esc(x.nome)}</b><br><span class="hint" style="margin:0">${esc(x.sub)}</span></span><button class="btn sec sm" data-stcl="${k}">Abrir</button></div>`).join('')
+      : '<p class="hint" style="margin:0">Nenhuma venda ou atendimento com esse protocolo.</p>';
+    $$('[data-stcl]', box).forEach(b => b.onclick = () => { const x = r[+b.dataset.stcl]; fechar();
+      if (x.k === 'atend') { C.sel = x.o.key; C.view = 'inbox'; desenhar(); return; }
+      LOC.tipo = 'protocolo'; LOC.q = q; LOC.sel = null; C.view = 'clientes'; desenhar(); setTimeout(() => { const n = $('#locQ'); if (n) n.value = q; locLista(true).catch(() => { }); }, 60); }); };
+  $('#stcLocB', m).onclick = localizar; $('#stcLoc', m).onkeydown = e => { if (e.key === 'Enter') localizar(); };
+
+  $('#stcRv', m).onclick = async e => { const b = e.currentTarget, loja = v('#stcRvA');
+    b.disabled = true;
+    try {
+      const [rep, ana] = await Promise.all([DB.list('vendas', [['status', '==', 'REPROVADA']]), DB.list('vendas', [['status', '==', 'ANALISE']])]);
+      const alvo = [...rep, ...ana].filter(x => !loja || x.lojaId === loja), nr = alvo.filter(x => x.status === 'REPROVADA').length, na = alvo.length - nr;
+      if (!alvo.length) return toast('Não há vendas recusadas nem em análise' + (loja ? ' nesta loja.' : '.'));
+      if (!confirm(`Reset de vendas${loja ? ' da loja ' + (lojaN || '') : ' de todas as lojas'}: apagar ${nr} venda(s) recusada(s) e ${na} em análise?\n\nOs clientes poderão tentar de novo sem erro. Isto não dá para desfazer.`)) return;
+      let ok = 0, falha = 0;
+      for (const x of alvo) { try { await F.m.deleteDoc(DB.doc('vendas', x.id)); ok++; } catch (er) { falha++; console.warn('apagar venda', x.id, er); } }
+      await DB.add('logs', { em: Date.now(), uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: 'Reset de vendas (recusadas e em análise) pelo CRM', alvo: loja || 'todas as lojas', detalhe: `${ok} apagada(s): ` + alvo.map(x => 'nº ' + x.numero).join(', ').slice(0, 1500) }).catch(() => { });
+      toast(falha ? `${ok} venda(s) apagada(s); ${falha} não foram apagadas.` : `${ok} venda(s) apagada(s).`, !!falha);
+    } catch (er) { toast(er.message, true); } finally { b.disabled = false; } };
+
+  const acaoDono = async (acao2, b) => { const mm = stcMat(v('#stcMat')), mot = v('#stcMot'), out = $('#stcRsOut', m);
+    if (!mm) { $('#stcMat', m).focus(); return toast('Digite a matrícula do usuário', true); }
+    if (mot.length < 4) { $('#stcMot', m).focus(); return toast('Escreva o motivo (fica na auditoria)', true); }
+    if (acao2 === 'resetSenha' && !confirm(`Resetar a senha da matrícula ${mm}? A senha volta para a inicial.`)) return;
+    b.disabled = true;
+    try { const r = await api('suporte-tecnico', { acao: 'acaoTecnica', acao2, matricula: mm, motivo: mot });
+      out.innerHTML = `<div class="stc-ok">${esc(r.det || 'Feito.')}${r.mensagemPronta ? `<div class="stc-l" style="margin-top:8px"><button class="btn sec sm" id="stcRsMsg">Colocar a orientação no campo para revisar</button></div>` : ''}</div>`;
+      $('#stcRsMsg', m) && ($('#stcRsMsg', m).onclick = () => { const tx = $('#tTxt'); if (tx) { tx.value = r.mensagemPronta; tx.dispatchEvent(new Event('input')); } fechar(); tx?.focus(); });
+      toast(acao2 === 'resetSenha' ? 'Senha resetada' : 'Link enviado para o e-mail do cadastro');
+    } catch (er) { toast(er.message, true); } finally { b.disabled = false; } };
+  $('#stcRs', m) && ($('#stcRs', m).onclick = e => acaoDono('resetSenha', e.currentTarget));
+  $('#stcLk', m) && ($('#stcLk', m).onclick = e => acaoDono('linkSenha', e.currentTarget));
+}
+
+/* ---------- o botão na barra da conversa ---------- */
+{ const _cpS = compositor; compositor = function (i) { _cpS(i); try {
+  const t = $('#cp .cp-t'); if (!t || !i || !stcPode() || $('#tStec', t)) return;
+  const b = document.createElement('button'); b.className = 'ferr'; b.id = 'tStec'; b.title = 'Abrir chamado técnico, pedir a matrícula, localizar venda e reset de vendas';
+  b.innerHTML = `${I('stec')}Suporte técnico`; b.onclick = () => stcAbrir(i);
+  const mais = $('#tMais', t); mais ? t.insertBefore(b, mais) : t.appendChild(b);
+} catch (e) { console.warn('suporte técnico no CRM', e); } }; }
+
+/* ---------- Assistente IA: pedidos menores, nova tentativa sozinha e mensagem curta ---------- */
+const IA_OCUPADA = 'A IA está ocupada agora. Espere alguns segundos e tente de novo.';
+const iaMsgCurta = t => { const s = String(t || ''); if (/chave/i.test(s) && !/https?:\/\//.test(s)) return s;
+  if (/rate.?limit|tokens per minute|TPM|too many|muitos pedidos|ocupada|429/i.test(s)) return IA_OCUPADA;
+  if (/https?:\/\/|org_|groq|model[\s`'"]|openai\//i.test(s)) return 'A IA não respondeu agora. Tente de novo em instantes.';
+  return s; };
+let iaEmCurso = 0, copiUltimo = 0;
+const iaDormir = ms => new Promise(r => setTimeout(r, ms));
+async function iaPost(corpo) { const u = F.auth.currentUser; if (!u && !window.__mockApi) throw new Error('faça login de novo'); const tk = u ? await u.getIdToken() : '';
+  const r = await fetch(SERV + '/api/crm-ia', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.erro || 'erro ' + r.status), { status: r.status, espera: +j.espera || 0 }); return j; }
+// conversa enxuta: as últimas 16 mensagens, até 4 mil letras
+conversaTexto = function (i) { const quem = m => m.tipo === 'nota' ? 'Nota interna da equipe' : m.de === 'bot' ? 'Assistente virtual' : m.nos ? `Atendente NexumCell${m.quem ? ' (' + m.quem + ')' : ''}` : `${['portal', 'chamado'].includes(i.canal) ? 'Loja' : 'Cliente'}${m.quem ? ' (' + m.quem + ')' : ''}`;
+  return (C._msgs || []).filter(m => m.t && m.tipo !== 'sis').slice(-16).map(m => `${quem(m)}: ${String(m.t).replace(/\s+/g, ' ').slice(0, 500)}`).join('\n').slice(-4000); };
+{ const _tfIa = textoFicha; textoFicha = function () { return String(_tfIa() || '').slice(0, 1500); }; }
+{ const _apiIa = api; api = async function (rota, corpo) {
+  if (rota !== 'crm-ia' || !corpo || typeof corpo !== 'object') return _apiIa(rota, corpo);
+  const acao = corpo.acao || '';
+  if (acao === 'copiloto') { // o copiloto não disputa o limite com o "Sugerir resposta" e espera 25 s entre um pedido e outro
+    if (iaEmCurso > 0 || Date.now() - copiUltimo < 25e3) return { pulado: true };
+    copiUltimo = Date.now(); try { return await iaPost(corpo); } catch (e) { return { pulado: true }; } }
+  iaEmCurso++;
+  try {
+    try { return await iaPost(corpo); }
+    catch (e) {
+      if (e.status !== 429) throw new Error(iaMsgCurta(e.message));
+      const s = Math.min(20, Math.max(3, Math.ceil(e.espera || 8)));
+      const ld = $('#iaOut .ia-load'); if (ld) ld.innerHTML = `${I('raioIa')}A IA está ocupada. Tentando de novo em ${s} s…`;
+      await iaDormir(s * 1000);
+      try { return await iaPost(corpo); } catch (e2) { throw new Error(iaMsgCurta(e2.message)); }
+    }
+  } finally { iaEmCurso--; }
+}; }
+
 </script>
 </body>
 </html>
