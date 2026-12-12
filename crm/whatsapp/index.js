@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.8';
+const VERSAO = '1.9';
 import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
@@ -149,10 +149,21 @@ async function recebida(m) {
     extra.arquivo = { nome, tipo, id: a.id, url: CRM_URL + 'arquivo.html?id=' + a.id }; extra._dataUrl = `data:${tipo};base64,${buf.toString('base64')}`; } } catch (e) { console.error('mídia', e.message); } }
   dados.ultimaMsg = texto.slice(0, 200);
   { const { _dataUrl, ...gravar } = extra; await ref.collection('msgs').add({ de: 'cliente', t: texto, em: agora, id: m.key.id, ...gravar }); }
+  // mensagens em massa: SAIR para parar e VOLTAR para receber de novo (os avisos automáticos de vencimento do contrato continuam)
+  { const t0 = texto.trim().replace(/[*_.!]/g, '').trim(), emAt = !!(c.fila && !c.fim);
+    if (/^(sair|parar|stop|salir|baja|n[aã]o quero (mais )?receber( mensagens)?)$/i.test(t0)) {
+      await ref.set({ ...dados, optOut: true, optOutEm: agora, optOutPor: '', naoLido: emAt, fim: !emAt }, { merge: true });
+      await enviarTexto(numero, '*Pronto.* Você não vai mais receber ofertas, mensagens de aniversário e mensagens em massa da NexumCell.\nOs avisos de vencimento do seu contrato continuam, para você não perder o prazo.\n\nPara voltar a receber, responda *VOLTAR*.', true); return;
+    }
+    if (c.optOut && /^(voltar|volver|receber|quero receber|voltar a receber)$/i.test(t0)) {
+      await ref.set({ ...dados, optOut: false, optOutVoltouEm: agora, naoLido: emAt, fim: !emAt }, { merge: true });
+      await enviarTexto(numero, '*Pronto.* Você voltou a receber as mensagens da NexumCell.\n\nPara parar, responda *SAIR*.', true); return;
+    } }
   // resposta da pesquisa de satisfação (nota de 1 a 5) enviada ao finalizar o atendimento
   if (c.pesquisaEm && agora - c.pesquisaEm < 24 * 3600e3 && /^[1-5]$/.test(texto.trim())) {
     await db.collection('crmAvaliacoes').add({ key: c.pesquisaKey || 'wa:' + numero, nota: +texto.trim(), uid: c.pesquisaUid || '', nome: c.pesquisaAtendente || '', fila: c.pesquisaFila || '', canal: 'wa', numero, em: agora, via: 'whatsapp' });
-    await enviarTexto(numero, 'Agradecemos a sua avaliação. Ela é muito importante para melhorarmos continuamente o nosso atendimento.\n\n*NexumCell*', true);
+    // nota 1 ou 2: o CRM abre um retorno para o supervisor no mesmo dia
+    await enviarTexto(numero, +texto.trim() <= 2 ? 'Sentimos muito que o atendimento não tenha sido bom. Um responsável da NexumCell vai falar com você para entender o que aconteceu e resolver.\n\n*NexumCell*' : 'Agradecemos a sua avaliação. Ela é muito importante para melhorarmos continuamente o nosso atendimento.\n\n*NexumCell*', true);
     await ref.set({ ...dados, naoLido: false, fim: true, pesquisaEm: null }, { merge: true }); return;
   }
   const txt = texto.trim(), aberto = !c.fila || c.fim;
@@ -279,6 +290,13 @@ async function enviarArquivo(numero, a, texto) {
   return enviarWA(await jidDe(numero), { text: (texto ? texto + '\n' : '') + `${a.nome || 'Arquivo'}: ${a.url}` });
 }
 
+// cliente que respondeu SAIR não recebe mensagem em massa (confere o número com e sem o 9)
+async function naoQuerMassa(numero) {
+  for (const id of new Set([...variantesBR(numero), ...variantesBR(numero).map((x) => x.replace(/^55/, ''))])) {
+    try { if ((await db.collection('waConversas').doc(id).get()).data()?.optOut === true) return true; } catch (e) { }
+  }
+  return false;
+}
 // fila de saída gravada pelo CRM: uma de cada vez; mensagens em massa respeitam o horário (naoAntes) e um intervalo entre elas
 let saidaOcupada = false;
 async function processarSaida() {
@@ -288,6 +306,8 @@ async function processarSaida() {
     const docs = s.docs.sort((a, b) => (a.data().em || 0) - (b.data().em || 0));
     for (const d of docs) {
       const x = d.data(); if ((x.naoAntes || 0) > Date.now()) continue;
+      // mensagens em massa do CRM respeitam o SAIR; a cobrança automática do contrato (campanha 'cobranca') continua
+      if (x.campanha && x.campanha !== 'cobranca' && await naoQuerMassa(x.numero)) { await d.ref.update({ status: 'CANCELADO', erro: 'O cliente pediu para não receber mensagens em massa (respondeu SAIR).' }).catch(() => {}); continue; }
       try {
         await d.ref.update({ status: 'ENVIANDO' });
         if (x.auto) { const c = (await db.collection('waConversas').doc(so(x.numero)).get()).data() || {}; if (x.cpf && !c.cpf) c.cpf = x.cpf; await autoatender(x.numero, x.auto, c, x.por); }
