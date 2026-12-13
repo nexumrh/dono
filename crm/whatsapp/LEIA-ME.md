@@ -12,24 +12,27 @@ Programa que liga o WhatsApp da NexumCell ao **CRM NexumCell**. Ele precisa fica
 
 ## O que ele faz
 - Mensagem recebida vira atendimento no CRM (fila Suporte, Financeiro ou Comercial).
-- Robô de triagem e **autoatendimento** (liga/desliga no CRM → WhatsApp). O menu tem 12 opções:
-  1 pagar a parcela (valor de hoje e link do PIX) · 2 contrato em PDF · 3 como pagar e usar o app (6 imagens) ·
-  4 renegociar (atraso, quitação com desconto e pedido de acordo) · 5 celular travado: libera 20 min para pagar (2 vezes por parcela) ·
-  6 mudar o dia do vencimento · 7 celular roubado, furtado ou perdido (trava depois do CONFIRMO) · 8 meus pedidos e declaração de quitação ·
-  9 comprar outro celular (pré-aprovado, lojas da cidade) e indique e ganhe · 10 Suporte · 11 Financeiro · 12 Comercial.
+- Robô de triagem e **autoatendimento** (liga/desliga no CRM → WhatsApp). O menu tem 14 opções, em ordem e por assunto:
+  Pagamentos: 1 pagar a parcela (valor de hoje e PIX) · 2 renegociar (atraso, quitação com desconto e pedido de acordo) · 3 celular travado: libera 20 min para pagar (2 vezes por parcela).
+  Contrato: 4 contrato em PDF · 5 mudar o dia do vencimento · 6 meus pedidos e declaração de quitação.
+  Aparelho: 7 como pagar e usar o app (6 imagens) · 8 celular roubado, furtado ou perdido (trava depois do CONFIRMO).
+  Comprar um celular: 9 quero comprar · 10 pré-análise de crédito · 11 nova compra (pré-aprovado, lojas da cidade) e indique e ganhe.
+  Outros assuntos: 12 Suporte · 13 Financeiro · 14 seja uma loja parceira (Comercial).
   Também entende frases como "quero o boleto", "como pago?", "meu celular travou", "fui roubado", "quero mudar o vencimento".
   Acha o contrato pelo número do WhatsApp; se não achar, pede CPF e data de nascimento (a mesma conferência do app).
 - **Comprovante:** o cliente manda a foto, a IA lê (valor, data, recebedor, ID), confere com a parcela e, se estiver tudo certo,
   libera o celular por 24 h e abre um pedido "Comprovante (WhatsApp)" para o financeiro dar a baixa. O mesmo comprovante não vale duas vezes.
 - **Espanhol:** quem escreve em espanhol recebe o menu e as respostas em espanhol (a IA traduz).
 - **Avisos de cobrança** (liga/desliga no CRM → WhatsApp): 3 dias antes, no dia e 1, 3 e 7 dias de atraso, das 8h às 20h,
-  com intervalo entre as mensagens. O cliente responde 1, 3, 4 ou 5 e o autoatendimento resolve.
+  com intervalo entre as mensagens. O cliente responde 1, 2, 3 ou 7 e o autoatendimento resolve.
 - A IA do CRM (resposta automática) também manda esses itens sozinha quando o cliente pede.
 - Envia o que a equipe escreve no CRM, inclusive fotos e PDFs como arquivo de verdade.
 
-## Atualizar para a versão 1.9
-Feche a janela do programa, troque o arquivo **index.js** desta pasta e abra o **iniciar.bat** de novo.
-Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 1.9".
+## Atualizar para a versão 2.0
+Feche a janela do programa, troque os arquivos **index.js** e **autoatendimento.js** desta pasta e abra o **iniciar.bat** de novo.
+Não precisa ler o QR code de novo. No CRM → WhatsApp aparece "versão 2.0".
+- 2.0: menu com os números em ordem (1 a 14, por assunto). Quem já tinha o menu antigo no celular continua sendo entendido pelos números antigos
+  até receber a próxima mensagem do robô. Os avisos de cobrança saem com os números novos.
 - 1.9: o cliente responde **SAIR** (ou PARAR) e deixa de receber as mensagens em massa do CRM (aniversário, recompra, pré-aprovação e as outras abas).
   Responde **VOLTAR** para receber de novo. Os avisos automáticos de vencimento do contrato continuam. A equipe também para ou volta pela ficha do cliente no CRM.
   Nota 1 ou 2 na pesquisa recebe uma resposta de desculpas, e o CRM abre um retorno para o supervisor no mesmo dia.
