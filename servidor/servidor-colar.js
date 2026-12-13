@@ -171,7 +171,7 @@ var init_firebase_rest = __esm({
     projeto = () => conta().project_id;
     raiz = () => `projects/${projeto()}/databases/(default)/documents`;
     base = () => "https://firestore.googleapis.com/v1/";
-    snap = (id, doc) => ({ id, exists: !!doc, ref: null, data: () => doc ? deFs({ mapValue: { fields: doc.fields || {} } }) : void 0 });
+    snap = (id, doc) => ({ id, exists: !!doc, ref: null, data: () => doc ? deFs({ mapValue: { fields: doc.fields || {} } }) : void 0, get: (c) => doc ? (deFs({ mapValue: { fields: doc.fields || {} } }) || {})[c] : void 0 });
     DocRef = class {
       constructor(col, id) {
         this.col = col;
@@ -9869,7 +9869,7 @@ async function handler34(req, res) {
     const gerado = Number(b.enviadoEm) || Number(req.headers["x-datacon-ts"]) || Date.now();
     const marca = db.collection("metasEnvios").doc(`${cod}_${mes}`);
     const velho = await db.runTransaction(async (tx) => {
-      const ult = Number((await tx.get(marca)).get("ultimo")) || 0;
+      const ult = Number(((await tx.get(marca)).data() || {}).ultimo) || 0;
       if (ult > gerado) return true;
       tx.set(marca, { ultimo: gerado, em: Date.now() }, { merge: true });
       return false;
