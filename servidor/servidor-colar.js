@@ -6759,7 +6759,7 @@ var MOTOR_METAS = (function () {
   };
   // campo do envio (auto) que cada fonte usa; sis_conv e sat_media sao taxas e tem conta propria
   var CAMPO = { sat_bons: "satBons", atend_qtd: "atendidos", sis_qtd: "aparelhos", sis_rs: "faturamento", sis_capas: "capas", sis_pel: "peliculas", sis_acess: "acessorios", sis_fat: "fatTotal" };
-  var ehDc = function (e) { return /^dc\d+_./.test(String(e || "")); };
+  var ehDc = function (e) { return /^dc[A-Z0-9]+_./.test(String(e || "")); };
   var ehMedia = function (cat) { return cat.fonte === "sat_media"; };
   var ehTaxa = function (cat) { return cat.fonte === "sis_conv"; };
   function categorias(plano, planoAnt, escopo) {
@@ -6874,7 +6874,7 @@ async function mmQuem(req, escopo) {
   }
   if (!/^[\w-]{1,120}$/.test(String(escopo || ""))) throw mmErro("Loja inv\xE1lida.");
   await limitar("mm_" + String(u.uid).replace(/[^\w-]/g, "_").slice(0, 100), 240);
-  const dc = /^dc\d+_./.test(escopo);
+  const dc = /^dc[A-Z0-9]+_./.test(escopo);
   let gestor = false, nome = "", cpf = "";
   const ac = (await db.collection("metasAcesso").doc(u.uid).get()).data();
   if (ac && ac.ativo !== false && (ac.escopo === escopo || (ac.escopos || []).includes(escopo))) {
