@@ -1885,6 +1885,11 @@ async function criar(b, q) {
     remota: { token, criadoEm: agora, tel, modalidade: direta ? "ENVIO" : "ENTREGA", enviadoEm: agora, envios: 1 }
   };
   await db.collection("vendas").doc(id).set(v);
+  // venda iniciada a partir de uma pré-análise que pediu "comprar sem ir à loja": liga a pré-análise à venda
+  if (/^[A-Za-z0-9_-]{6,40}$/.test(String(b.preId || ""))) {
+    const pref = db.collection("preanalises").doc(String(b.preId)), pr = (await pref.get()).data();
+    if (pr && pr.compraOnline && !pr.compraOnline.vendaId) await pref.set({ compraOnline: { ...pr.compraOnline, vendaId: id, vendaNumero: numero, iniciadaPor: q.nome, iniciadaEm: agora } }, { merge: true });
+  }
   const link = URL_CLIENTE + "?remoto=" + encodeURIComponent(token);
   await whats(tel, `*NexumCell \xB7 Proposta de cr\xE9dito*
 
@@ -2963,11 +2968,11 @@ async function decidir(p, vit, cfg) {
     const entMin = r2(ap.preco * entPct / 100), ent = Math.max(p.entrada || 0, entMin);
     const parcela = r2((ap.preco * (1 + juros / 100) - ent) / n);
     if (parcela <= parcelaMax && (!maxLim || ap.preco <= maxLim))
-      return { status: "PRE_APROVADO", resposta: `Pr\xE9-aprovado! ${p.aparelho}: entrada de ${brl2(ent)} + ${n}x de ${brl2(parcela)}.${(p.entrada || 0) < entMin ? ` (A entrada m\xEDnima \xE9 ${brl2(entMin)}.)` : ""}${quitou ? " Obrigado por voltar!" : ""} Agende abaixo e traga RG ou CNH.`, auto: { parcela, entrada: ent, n, limite: limite2, parcelaMax } };
+      return { status: "PRE_APROVADO", resposta: `Pr\xE9-aprovado! ${p.aparelho}: entrada de ${brl2(ent)} + ${n}x de ${brl2(parcela)}.${(p.entrada || 0) < entMin ? ` (A entrada m\xEDnima \xE9 ${brl2(entMin)}.)` : ""}${quitou ? " Obrigado por voltar!" : ""} Escolha abaixo: retirar na loja (traga RG ou CNH) ou comprar sem ir \xE0 loja.`, auto: { parcela, entrada: ent, n, limite: limite2, parcelaMax } };
   }
   const maisBarato = Math.min(...(vit.aparelhos || []).map((a) => +a.preco).filter((x) => x > 0), Infinity);
   if (limite2 >= minLim && limite2 >= (isFinite(maisBarato) ? maisBarato : 0)) limite2 = Math.round(Math.min(Number(cfg.limiteAprovMax) || 4e3, Math.max(Number(cfg.limiteAprovMin) || 1700, limite2)) / 50) * 50;
-  if (limite2 >= minLim && limite2 >= (isFinite(maisBarato) ? maisBarato : 0)) return { status: "PRE_APROVADO", resposta: `Pr\xE9-aprovado para celulares de at\xE9 ${brl2(limite2)}${ap ? ` (o ${p.aparelho} passou do seu limite)` : ""}, com entrada a partir de ${entPct}% e parcelas de at\xE9 ${brl2(parcelaMax)}. Agende abaixo e escolha o aparelho na loja.`, auto: { limite: limite2, parcelaMax, n } };
+  if (limite2 >= minLim && limite2 >= (isFinite(maisBarato) ? maisBarato : 0)) return { status: "PRE_APROVADO", resposta: `Pr\xE9-aprovado para celulares de at\xE9 ${brl2(limite2)}${ap ? ` (o ${p.aparelho} passou do seu limite)` : ""}, com entrada a partir de ${entPct}% e parcelas de at\xE9 ${brl2(parcelaMax)}. Escolha abaixo: retirar na loja e escolher o aparelho l\xE1, ou comprar sem ir \xE0 loja.`, auto: { limite: limite2, parcelaMax, n } };
   return { status: "RECUSADA", resposta: "Com a renda informada n\xE3o conseguimos aprovar online agora. Se tiver uma entrada maior, passe na loja para conversar.", auto: { limite: limite2, parcelaMax } };
 }
 var erro4 = (msg, status = 400) => Object.assign(new Error(msg), { status });
@@ -3045,7 +3050,7 @@ async function handler7(req, res) {
       const ref = await db.collection("preanalises").add(dados);
       return res.status(200).json({ id: ref.id, status: dados.status, ...saida(dados), resposta: dados.resposta || "", lojaNome: loja.nome || "", lojaTelefone: loja.telefone || "" });
     }
-    if (b.acao === "ver" || b.acao === "agendar") {
+    if (b.acao === "ver" || b.acao === "agendar" || b.acao === "comprarOnline") {
       const id = String(b.id || "");
       if (!/^[A-Za-z0-9_-]{6,40}$/.test(id)) throw erro4("Pr\xE9-an\xE1lise n\xE3o encontrada.", 404);
       const ref = db.collection("preanalises").doc(id), s = await ref.get();
@@ -3057,7 +3062,27 @@ async function handler7(req, res) {
         x.agendamento = { data: b.data, hora: b.hora, em: Date.now() };
         await ref.set({ agendamento: x.agendamento }, { merge: true });
       }
-      return res.status(200).json({ id, nome: String(x.nome || "").split(" ")[0], aparelho: x.aparelho || "", lojaNome: x.lojaNome || "", status: x.status, ...saida(x), resposta: x.resposta || "", criadoEm: x.criadoEm, agendamento: x.agendamento || null });
+      // compra sem ir à loja: o pedido vai para a fila do Comercial no CRM, que inicia a venda direta (link de documento e biometria)
+      if (b.acao === "comprarOnline") {
+        if (x.status !== "PRE_APROVADO") throw erro4("S\xF3 d\xE1 para comprar sem ir \xE0 loja depois da pr\xE9-aprova\xE7\xE3o.");
+        const cep = dig(b.cep);
+        if (cep.length !== 8) throw erro4("Informe o CEP com 8 n\xFAmeros.");
+        const novo = !x.compraOnline;
+        if (novo || (!x.compraOnline.vendaId && x.compraOnline.cep !== cep)) {
+          x.compraOnline = { ...x.compraOnline || {}, em: x.compraOnline?.em || Date.now(), cep };
+          await ref.set({ compraOnline: x.compraOnline, canal: x.canal || "COMERCIAL" }, { merge: true });
+        }
+        if (novo) {
+          await whats(x.telefone, `*NexumCell \xB7 Compra sem ir \xE0 loja*
+
+Ol\xE1, ${String(x.nome || "").split(" ")[0] || "cliente"}. Recebemos o seu pedido para comprar ${x.aparelho ? "o " + x.aparelho : "o seu celular"} sem ir \xE0 loja.
+
+O Comercial da NexumCell vai falar com voc\xEA por aqui para confirmar o aparelho e a entrada. Depois voc\xEA envia o documento e faz a biometria pelo celular, assina o contrato pelo link e recebe o aparelho no seu endere\xE7o com a prote\xE7\xE3o j\xE1 instalada.`, "Comercial NexumCell").catch(() => false);
+          await db.collection("logs").add({ em: Date.now(), acao: "Pr\xE9-an\xE1lise: cliente pediu para comprar sem ir \xE0 loja", alvo: id, detalhe: `CEP ${cep}`, nome: "Cliente", role: "CLIENTE" }).catch(() => {
+          });
+        }
+      }
+      return res.status(200).json({ id, nome: String(x.nome || "").split(" ")[0], aparelho: x.aparelho || "", lojaNome: x.lojaNome || "", status: x.status, ...saida(x), resposta: x.resposta || "", criadoEm: x.criadoEm, agendamento: x.agendamento || null, compraOnline: x.compraOnline ? { em: x.compraOnline.em || 0, cep: x.compraOnline.cep || "", vendaNumero: x.compraOnline.vendaNumero || null } : null });
     }
     return res.status(400).json({ erro: "a\xE7\xE3o desconhecida" });
   } catch (e) {
