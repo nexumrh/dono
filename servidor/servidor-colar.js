@@ -6754,10 +6754,13 @@ async function limitar(chave, max = 6) {
 var MOTOR_METAS = (function () {
   var PADRAO = {
     LOJA: [{ id: "aparelhos_rs", nome: "Aparelhos", tipo: "rs", fonte: "sis_rs" }, { id: "aparelhos", nome: "Aparelhos (qtd)", tipo: "qtd", fonte: "sis_qtd" }, { id: "peliculas", nome: "Películas", tipo: "qtd", fonte: "manual" }, { id: "capas", nome: "Capas", tipo: "qtd", fonte: "manual" }, { id: "acessorios", nome: "Acessórios", tipo: "rs", fonte: "manual" }, { id: "seguros", nome: "Seguros", tipo: "rs", fonte: "manual" }],
-    DC: [{ id: "aparelhos_rs", nome: "Aparelhos", tipo: "rs", fonte: "sis_rs" }, { id: "aparelhos", nome: "Aparelhos (qtd)", tipo: "qtd", fonte: "sis_qtd" }, { id: "peliculas", nome: "Películas", tipo: "qtd", fonte: "sis_pel" }, { id: "capas", nome: "Capas", tipo: "qtd", fonte: "sis_capas" }, { id: "acessorios", nome: "Acessórios", tipo: "rs", fonte: "sis_acess" }],
+    DC: [{ id: "aparelhos_rs", nome: "Aparelhos", tipo: "rs", fonte: "dc_aparelho" }, { id: "aparelhos", nome: "Aparelhos (qtd)", tipo: "qtd", fonte: "dc_aparelho" }, { id: "seguros", nome: "Seguros", tipo: "rs", fonte: "dc_seguro" }, { id: "peliculas", nome: "Películas", tipo: "qtd", fonte: "dc_pelicula" }, { id: "capas", nome: "Capas", tipo: "qtd", fonte: "dc_capa" }, { id: "acessorios", nome: "Outros acessórios", tipo: "rs", fonte: "dc_acessorio" }],
     NEXUM: [{ id: "vendas_int", nome: "Vendas internas", tipo: "qtd", fonte: "manual" }, { id: "cobranca", nome: "Cobrança recuperada", tipo: "rs", fonte: "manual" }, { id: "atend", nome: "Atendimentos resolvidos", tipo: "qtd", fonte: "manual" }, { id: "preanal", nome: "Pré-análises convertidas", tipo: "qtd", fonte: "manual" }]
   };
   // campo do envio (auto) que cada fonte usa; sis_conv e sat_media sao taxas e tem conta propria
+  // 13/12: vendas do DATACON por produto, contadas na baixa do caixa; o tipo da categoria (R$ ou unidades) escolhe o campo
+  var DCP = { dc_aparelho: "ap", dc_seguro: "seg", dc_capa: "cap", dc_pelicula: "pel", dc_acessorio: "acs", dc_tudo: "tot" };
+  var dcCampo = function (cat) { return DCP[cat.fonte] ? DCP[cat.fonte] + (cat.tipo === "rs" ? "Rs" : "Qtd") : ""; };
   var CAMPO = { sat_bons: "satBons", atend_qtd: "atendidos", sis_qtd: "aparelhos", sis_rs: "faturamento", sis_capas: "capas", sis_pel: "peliculas", sis_acess: "acessorios", sis_fat: "fatTotal" };
   var ehDc = function (e) { return /^dc[A-Z0-9]+_./.test(String(e || "")); };
   var ehMedia = function (cat) { return cat.fonte === "sat_media"; };
@@ -6778,6 +6781,7 @@ var MOTOR_METAS = (function () {
   function valorFonte(cat, a) {
     if (cat.fonte === "sat_media") return +(a && a.satMedia) || 0;
     if (cat.fonte === "sis_conv") return conversao(a);
+    if (DCP[cat.fonte]) return +(a && a[dcCampo(cat)]) || 0;
     var k = CAMPO[cat.fonte];
     return k ? +(a && a[k]) || 0 : null;
   }
@@ -6788,7 +6792,10 @@ var MOTOR_METAS = (function () {
   function metaP(ctx, cpf, id) { return +(ctx.metas[cpf] && ctx.metas[cpf][id]) || 0; }
   function metaDe(ctx, cpf, id) { return ehGer(ctx, cpf) ? equipe(ctx).reduce(function (s, c) { return s + metaP(ctx, c, id); }, 0) : metaP(ctx, cpf, id); }
   function realizP(ctx, cpf, cat, ant) {
-    var pl = (ant ? ctx.planoAnt : ctx.plano) || {}, v = valorFonte(cat, pl.auto && pl.auto[cpf]);
+    var pl = (ant ? ctx.planoAnt : ctx.plano) || {}, au = pl.auto && pl.auto[cpf];
+    // mes anterior das vendas do DATACON: o mesmo periodo (do dia 1 ate o mesmo ponto do mes), enviado junto como autoAnt
+    if (ant && DCP[cat.fonte] && ctx.plano && ctx.plano.autoAnt && ctx.plano.autoAnt[cpf]) au = ctx.plano.autoAnt[cpf];
+    var v = valorFonte(cat, au);
     if (v !== null) return v;
     return ((ant ? ctx.lancAnt : ctx.lanc) || []).filter(function (x) { return x.cpf === cpf && x.cat === cat.id; }).reduce(function (s, x) { return s + (cat.tipo === "rs" ? +x.valor || 0 : +x.qtd || 0); }, 0);
   }
@@ -6849,14 +6856,18 @@ var MOTOR_METAS = (function () {
     });
     return out;
   }
-  return { PADRAO: PADRAO, CAMPO: CAMPO, ehDc: ehDc, ehMedia: ehMedia, ehTaxa: ehTaxa, categorias: categorias, diasUteis: diasUteis, conversao: conversao, valorFonte: valorFonte, bonusFaixa: bonusFaixa, ehGer: ehGer, equipe: equipe, metaP: metaP, metaDe: metaDe, realizP: realizP, realiz: realiz, indicador: indicador, resultadoPessoa: resultadoPessoa, ranking: ranking, alertas: alertas };
+  return { PADRAO: PADRAO, CAMPO: CAMPO, DCP: DCP, dcCampo: dcCampo, ehDc: ehDc, ehMedia: ehMedia, ehTaxa: ehTaxa, categorias: categorias, diasUteis: diasUteis, conversao: conversao, valorFonte: valorFonte, bonusFaixa: bonusFaixa, ehGer: ehGer, equipe: equipe, metaP: metaP, metaDe: metaDe, realizP: realizP, realiz: realiz, indicador: indicador, resultadoPessoa: resultadoPessoa, ranking: ranking, alertas: alertas };
 })();
 
 // Fase 12 (auditoria 12/12): Minhas Metas completo. Ranking, campanhas, fechamento do mês com ajustes registrados,
 // conquistas, conversão e alertas, todos calculados pelo mesmo motor do app (MOTOR_METAS).
 // Coleções novas, só o servidor lê e grava: metasFechamento, metasCampanhas, metasDiario (foto diária das vendas, para as campanhas).
 var MM_FONTES_CAMPANHA = { sis_qtd: "aparelhos", sis_rs: "faturamento", sis_capas: "capas", sis_pel: "peliculas", sis_acess: "acessorios", sis_fat: "fatTotal" };
-var MM_CAMPOS_FOTO = ["aparelhos", "faturamento", "capas", "peliculas", "acessorios", "fatTotal", "vendas", "perdidas"];
+// 13/12: campanhas por produto do DATACON, em unidades (_qtd) ou em R$ (_rs): dc_ap_qtd conta o campo apQtd, e assim por diante
+var MM_PRODUTOS_DC = ["ap", "seg", "cap", "pel", "acs", "tot"];
+for (const p of MM_PRODUTOS_DC) { MM_FONTES_CAMPANHA[`dc_${p}_qtd`] = `${p}Qtd`; MM_FONTES_CAMPANHA[`dc_${p}_rs`] = `${p}Rs`; }
+var MM_CAMPOS_PRODUTO = MM_PRODUTOS_DC.flatMap((p) => [`${p}Qtd`, `${p}Rs`]);
+var MM_CAMPOS_FOTO = ["aparelhos", "faturamento", "capas", "peliculas", "acessorios", "fatTotal", "vendas", "perdidas", ...MM_CAMPOS_PRODUTO];
 var mmErro = (m, s = 400) => Object.assign(new Error(m), { status: s });
 var mmMesOk = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ""));
 var mmDiaOk = (d) => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(d || "")) && new Date(d + "T12:00:00Z").toISOString().slice(0, 10) === d;
@@ -6875,12 +6886,14 @@ async function mmQuem(req, escopo) {
   if (!/^[\w-]{1,120}$/.test(String(escopo || ""))) throw mmErro("Loja inv\xE1lida.");
   await limitar("mm_" + String(u.uid).replace(/[^\w-]/g, "_").slice(0, 100), 240);
   const dc = /^dc[A-Z0-9]+_./.test(escopo);
-  let gestor = false, nome = "", cpf = "";
+  let gestor = false, adm = false, nome = "", cpf = "";
   const ac = (await db.collection("metasAcesso").doc(u.uid).get()).data();
   if (ac && ac.ativo !== false && (ac.escopo === escopo || (ac.escopos || []).includes(escopo))) {
     nome = String(ac.nome || "");
     cpf = String(ac.cpf || "");
     if (dc && ac.gestor === true) gestor = true;
+    // 13/12: nas lojas DATACON só o administrador da empresa (DONO) define metas, bônus e campanhas
+    if (dc && ac.gestor === true && ac.papel === "DONO") adm = true;
   }
   if (!gestor && !dc) {
     const { role, me } = await perfilDe(u);
@@ -6890,6 +6903,7 @@ async function mmQuem(req, escopo) {
         if (!(m.sessoes || []).includes(Number(u.auth_time))) throw mmErro("Confirme o c\xF3digo de acesso enviado ao seu e-mail (verifica\xE7\xE3o em duas etapas). Recarregue a p\xE1gina.", 401);
       }
       gestor = true;
+      adm = true;
       nome = nome || (role === "DONO" ? "Dono" : String(me.nome || "Gerente"));
     }
   }
@@ -6904,9 +6918,10 @@ async function mmQuem(req, escopo) {
     nome = nome || String(p?.nome || "");
   }
   if (!gestor && !/^\d{11}$/.test(cpf)) throw mmErro("Voc\xEA n\xE3o est\xE1 nas metas desta loja.", 403);
-  return { uid: u.uid, nome: nome || "Gestor", gestor, leitor: gestor || gerFunc, cpf: /^\d{11}$/.test(cpf) ? cpf : "" };
+  return { uid: u.uid, nome: nome || "Gestor", gestor, adm, leitor: gestor || gerFunc, cpf: /^\d{11}$/.test(cpf) ? cpf : "" };
 }
 function mmExigirGestor(q) { if (!q.gestor) throw mmErro("S\xF3 o dono ou o gerente da loja pode fazer isso.", 403); }
+function mmExigirAdm(q) { mmExigirGestor(q); if (!q.adm) throw mmErro("S\xF3 o administrador da loja define metas, b\xF4nus e campanhas.", 403); }
 async function mmContexto(escopo, mes, hj) {
   const [pl, pa, ps] = await Promise.all([db.collection("metasPlano").doc(`${escopo}_${mes}`).get(), db.collection("metasPlano").doc(`${escopo}_${mmPrevMes(mes)}`).get(), db.collection("metasPessoas").where("escopo", "==", escopo).get()]);
   const plano = pl.data() || {}, planoAnt = pa.data() || {};
@@ -6999,11 +7014,11 @@ async function mmCampanhas(req, b) {
     else { const v = Number(pr.valores[q.cpf]) || 0; base.eu = { valor: v, atingiu: !pr.semBase && !pr.semDados && pr.situacao !== "AGENDADA" && v >= c.alvo, falta: Math.max(0, mmR2(c.alvo - v)) }; }
     out.push(base);
   }
-  return { ok: true, gestor: q.gestor, campanhas: out };
+  return { ok: true, gestor: q.gestor, adm: q.adm, campanhas: out };
 }
 async function mmCampanhaSalvar(req, b) {
   const escopo = String(b.escopo || ""), hj = hoje(), q = await mmQuem(req, escopo);
-  mmExigirGestor(q);
+  mmExigirAdm(q);
   const nome = mmTexto(b.nome, 60), fonte = String(b.fonte || ""), inicio = String(b.inicio || ""), fim = String(b.fim || ""), alvo = Number(b.alvo), premio = Number(b.premio);
   if (nome.length < 3) throw mmErro("D\xEA um nome para a campanha.");
   if (!MM_FONTES_CAMPANHA[fonte]) throw mmErro("Escolha o que a campanha conta.");
@@ -7020,13 +7035,13 @@ async function mmCampanhaSalvar(req, b) {
   const abertas = (await mmCampanhasDe(escopo)).filter((c) => c.situacao !== "CANCELADA" && c.fim >= hj);
   if (abertas.length >= 10) throw mmErro("J\xE1 h\xE1 10 campanhas abertas nesta loja.");
   const ref = db.collection("metasCampanhas").doc(), agora = Date.now();
-  const mes = inicio.slice(0, 7), unidade = fonte === "sis_rs" || fonte === "sis_acess" || fonte === "sis_fat" ? "rs" : "qtd";
+  const mes = inicio.slice(0, 7), unidade = fonte === "sis_rs" || fonte === "sis_acess" || fonte === "sis_fat" || /_rs$/.test(fonte) ? "rs" : "qtd";
   await ref.set({ escopo, mes, nome, fonte, unidade, inicio, fim, alvo: unidade === "rs" ? mmR2(alvo) : Math.round(alvo), premio: mmR2(premio), situacao: "ATIVA", criadoPor: { uid: q.uid, nome: q.nome }, criadoEm: agora });
   return { ok: true, id: ref.id };
 }
 async function mmCampanhaCancelar(req, b) {
   const escopo = String(b.escopo || ""), q = await mmQuem(req, escopo);
-  mmExigirGestor(q);
+  mmExigirAdm(q);
   const ref = db.collection("metasCampanhas").doc(String(b.id || "x").replace(/[^\w-]/g, "").slice(0, 60) || "x"), c = (await ref.get()).data();
   if (!c || c.escopo !== escopo) throw mmErro("Campanha n\xE3o encontrada.", 404);
   if (c.situacao === "CANCELADA") throw mmErro("A campanha j\xE1 foi cancelada.");
@@ -7090,11 +7105,11 @@ async function mmFechamento(req, b) {
   }
   // a chave (CPF) vai só para quem pode registrar ajuste; o gerente da equipe vê o final do CPF, como no ranking
   const auto = (await db.collection("metasPlano").doc(`${escopo}_${mes}`).get()).data()?.auto || {};
-  return { ...base, gestor: q.gestor, pessoas: (f.pessoas || []).map(({ cpf, ...p }) => ({ ...p, final: String(cpf).slice(-2), chave: q.gestor ? cpf : void 0 })), campanhas: f.campanhas || [], ajustes: (f.ajustes || []).map(({ cpf, ...a }) => ({ ...a, final: String(cpf).slice(-2), chave: q.gestor ? cpf : void 0 })), totalGeral: f.totalGeral, mudancas: mmMudancas(f, auto) };
+  return { ...base, gestor: q.gestor, adm: q.adm, pessoas: (f.pessoas || []).map(({ cpf, ...p }) => ({ ...p, final: String(cpf).slice(-2), chave: q.gestor ? cpf : void 0 })), campanhas: f.campanhas || [], ajustes: (f.ajustes || []).map(({ cpf, ...a }) => ({ ...a, final: String(cpf).slice(-2), chave: q.gestor ? cpf : void 0 })), totalGeral: f.totalGeral, mudancas: mmMudancas(f, auto) };
 }
 async function mmAjuste(req, b) {
   const escopo = String(b.escopo || ""), mes = String(b.mes || ""), q = await mmQuem(req, escopo);
-  mmExigirGestor(q);
+  mmExigirAdm(q);
   if (!mmMesOk(mes)) throw mmErro("M\xEAs inv\xE1lido.");
   const cpf = String(b.chave || "").replace(/\D/g, ""), valor = mmR2(b.valor), motivo = mmTexto(b.motivo, 300);
   if (!valor || Math.abs(valor) > 1e5) throw mmErro("Informe o valor do ajuste (positivo para somar, negativo para descontar).");
@@ -7258,6 +7273,7 @@ async function meuPlanoMetas(req, b) {
     for (const k of ["categorias", "extra", "sabado", "autoEm", "origem"]) if (d[k] !== void 0) pl[k] = d[k];
     if (d.metas && d.metas[cpf]) pl.metas = { [cpf]: d.metas[cpf] };
     if (d.auto && d.auto[cpf]) pl.auto = { [cpf]: d.auto[cpf] };
+    if (d.autoAnt && d.autoAnt[cpf]) pl.autoAnt = { [cpf]: d.autoAnt[cpf] };
     planos[mes] = pl;
   }
   return { ok: true, planos };
@@ -9818,6 +9834,14 @@ async function conferirAssinatura(req, destino = "") {
   if (!iguaisSeguro(ass, await hmacHex2(segredo, `${ts}.${corpoTxt}`))) throw erro18("Assinatura inv\xE1lida.", 401);
   req.integracao = { versao: 1 };
 }
+// 13/12: realizado de uma loja vindo do DATACON por produto (ap aparelhos, seg seguros, cap capas, pel películas, acs outros acessórios, tot tudo),
+// em unidades (Qtd) e em R$ (Rs). Os campos antigos continuam, para os planos que ainda usam as fontes sis_.
+function mmAutoDeProdutos(x) {
+  const g = (k) => Number(x && x[k]) || 0, o = {};
+  for (const p of ["ap", "seg", "cap", "pel", "acs", "tot"]) { o[p + "Qtd"] = Math.max(0, Math.round(g(p + "Qtd") * 100) / 100); o[p + "Rs"] = n2(g(p + "Rs")); }
+  return { aparelhos: Math.round(o.apQtd), faturamento: o.apRs, capas: Math.round(o.capQtd), peliculas: Math.round(o.pelQtd), acessorios: n2(o.capRs + o.pelRs + o.acsRs + o.segRs), fatTotal: o.totRs, ...o };
+}
+var mmTemVenda = (x) => !!x && (Number(x.totQtd) > 0 || Number(x.totRs) > 0);
 async function handler34(req, res) {
   res.setHeader("access-control-allow-origin", "*");
   if (req.method === "OPTIONS") return res.status(204).end();
@@ -9843,10 +9867,11 @@ async function handler34(req, res) {
     const lojas = (Array.isArray(b.lojas) ? b.lojas : []).slice(0, 200).map((l) => ({ id: String(l.id || ""), codigo: idSeguro(l.codigo || l.id), nome: limpa(l.nome, 60) || "Loja" })).filter((l) => l.id && l.codigo);
     if (!lojas.length) return res.json({ ok: true, gravados: 0, escopos: 0 });
     const porId = Object.fromEntries(lojas.map((l) => [l.id, l]));
-    const agora = Date.now(), auto = {}, pessoasPorEscopo = {}, lote = db.batch();
+    const agora = Date.now(), auto = {}, autoAnt = {}, pessoasPorEscopo = {}, lote = db.batch();
     for (const l of lojas) {
       const esc = escopoDatacon(cod, l.codigo);
       auto[esc] = {};
+      autoAnt[esc] = {};
       pessoasPorEscopo[esc] = [];
       lote.set(db.collection("metasEscopos").doc(esc), { escopo: esc, origem: "DATACON", empresa: String(b.empresa || ""), empresaCodigo: cod, empresaNome, lojaId: l.id, lojaCodigo: l.codigo, lojaNome: l.nome, nome: `${empresaNome} \xB7 ${l.nome}`, atualizadoEm: agora }, { merge: true });
     }
@@ -9856,25 +9881,35 @@ async function handler34(req, res) {
     for (const p of [...donos, ...(Array.isArray(b.pessoas) ? b.pessoas : []).slice(0, 2e3)]) {
       const cpf = soD5(p.cpf), dcUid = String(p.uid || "").replace(/[^\w-]/g, "").slice(0, 100);
       const cargo = p.papel === "ADMIN" ? "DONO" : p.papel === "GERENTE" ? "GERENTE" : "VENDEDOR";
-      const ids = (Array.isArray(p.lojas) && p.lojas.length ? p.lojas : lojas.map((l) => l.id)).filter((id) => porId[id]);
+      // 13/12: com as vendas loja a loja (porLoja), quem vendeu numa loja que não é a dele também entra nela, com o que vendeu ali
+      const porLoja = p.porLoja && typeof p.porLoja === "object" ? p.porLoja : null;
+      const proprias = new Set(Array.isArray(p.lojas) && p.lojas.length ? p.lojas : lojas.map((l) => l.id));
+      const ids = [...new Set([...proprias, ...(porLoja && cargo !== "DONO" ? Object.keys(porLoja).filter((id) => mmTemVenda(porLoja[id])) : [])])].filter((id) => porId[id]);
       // o dono (ADMIN no DATACON) configura as metas de todas as lojas e n\xE3o entra na equipe medida
       const escs = cargo === "DONO" ? todosEscopos : ids.map((id) => escopoDatacon(cod, porId[id].codigo));
       // só ganha o login quem o Admin Master liberou no DATACON (aprovado); quem não foi liberado continua contando na equipe
       if (dcUid && escs.length && p.aprovado !== false) logins[dcUid] = { papel: cargo, escopos: escs, nome: limpa(p.nome, 80), cpf: cpf.length === 11 ? cpf : "", matricula: limpa(p.matricula, 12) };
       if (cargo === "DONO" || cpf.length !== 11) continue;
+      const conv = p.vendasQtd !== void 0 || p.perdidas !== void 0;
       ids.forEach((id, i) => {
         const esc = escopoDatacon(cod, porId[id].codigo);
-        pessoasPorEscopo[esc].push({ cpf, nome: limpa(p.nome, 80), cargo, dcUid });
-        auto[esc][cpf] = i === 0 ? {
+        // numa loja que não é a dele, o gerente conta só as próprias vendas (como vendedor), sem somar a equipe de lá
+        pessoasPorEscopo[esc].push({ cpf, nome: limpa(p.nome, 80), cargo: proprias.has(id) ? cargo : "VENDEDOR", dcUid });
+        // a conversão (orçamentos) não é por loja: vai na primeira loja da pessoa
+        const cv = conv ? { vendas: i === 0 ? Math.max(0, Math.round(Number(p.vendasQtd) || 0)) : 0, perdidas: i === 0 ? Math.max(0, Math.round(Number(p.perdidas) || 0)) : 0 } : {};
+        if (porLoja) {
+          auto[esc][cpf] = { ...mmAutoDeProdutos(porLoja[id]), ...cv, em: agora };
+          if (p.anteriorPorLoja && typeof p.anteriorPorLoja === "object") autoAnt[esc][cpf] = mmAutoDeProdutos(p.anteriorPorLoja[id]);
+        } else auto[esc][cpf] = i === 0 ? {
           aparelhos: Math.round(Number(p.aparelhos) || 0),
           faturamento: n2(p.aparelhosValor),
           capas: Math.round(Number(p.capas) || 0),
           peliculas: Math.round(Number(p.peliculas) || 0),
           acessorios: n2(p.acessoriosValor),
           fatTotal: n2(p.faturamento),
-          ...p.vendasQtd !== void 0 || p.perdidas !== void 0 ? { vendas: Math.max(0, Math.round(Number(p.vendasQtd) || 0)), perdidas: Math.max(0, Math.round(Number(p.perdidas) || 0)) } : {},
+          ...cv,
           em: agora
-        } : { aparelhos: 0, faturamento: 0, capas: 0, peliculas: 0, acessorios: 0, fatTotal: 0, ...p.vendasQtd !== void 0 || p.perdidas !== void 0 ? { vendas: 0, perdidas: 0 } : {}, em: agora };
+        } : { aparelhos: 0, faturamento: 0, capas: 0, peliculas: 0, acessorios: 0, fatTotal: 0, ...cv, em: agora };
       });
       gravados++;
     }
@@ -9914,7 +9949,8 @@ async function handler34(req, res) {
       if (b.completo === true) {
         for (const [id, x] of atuais) if (x.origem === "DATACON" && x.ativo !== false && !naLista.has(x.cpf)) ops.push([db.collection("metasPessoas").doc(id), { ativo: false, atualizadoEm: agora }, { merge: true }]);
       }
-      ops.push([db.collection("metasPlano").doc(`${esc}_${mes}`), { escopo: esc, mes, auto: auto[esc], origem: "DATACON", autoEm: agora }, { merge: true }]);
+      // o mês anterior (mesmo período) só vem no envio completo; no envio da hora da baixa fica o último recebido
+      ops.push([db.collection("metasPlano").doc(`${esc}_${mes}`), { escopo: esc, mes, auto: auto[esc], ...Object.keys(autoAnt[esc]).length ? { autoAnt: autoAnt[esc] } : {}, origem: "DATACON", autoEm: agora }, { merge: true }]);
       for (let i = 0; i < ops.length; i += 400) {
         const lt = db.batch();
         for (const [r, v, o] of ops.slice(i, i + 400)) o ? lt.set(r, v, o) : lt.set(r, v);
