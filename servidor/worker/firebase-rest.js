@@ -75,7 +75,7 @@ async function rest(caminho, opts = {}) {
   if (!r.ok) { const e = new Error('Firestore ' + r.status + ': ' + (j.error?.message || JSON.stringify(j))); e.code = r.status; throw e; }
   return j;
 }
-const snap = (id, doc) => ({ id, exists: !!doc, ref: null, data: () => (doc ? deFs({ mapValue: { fields: doc.fields || {} } }) : undefined) });
+const snap = (id, doc) => ({ id, exists: !!doc, ref: null, data: () => (doc ? deFs({ mapValue: { fields: doc.fields || {} } }) : undefined), get: (c) => (doc ? (deFs({ mapValue: { fields: doc.fields || {} } }) || {})[c] : undefined) });
 
 // escrita no formato do commit (usada fora e dentro de transação)
 function escrita(nome, dados, modo) {
