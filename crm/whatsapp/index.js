@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 
-const VERSAO = '1.9';
+const VERSAO = '2.0';
 import { montar, pedirAcordo, conferirCpf, intencao, pedirVencimento, passoRoubo, conferirComprovante, ehEspanhol, URL_CLIENTE } from './autoatendimento.js';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const arqConta = path.join(DIR, 'conta-servico.json');
@@ -71,10 +71,16 @@ const enviadas = new Map();
 function guardar(m) { if (m?.key?.id && m.message) { enviadas.set(m.key.id, m.message); if (enviadas.size > 3000) enviadas.delete(enviadas.keys().next().value); } }
 async function enviarWA(jid, conteudo, opc) { const m = await sock.sendMessage(jid, conteudo, opc); guardar(m); return m; }
 const tentativas = new Map(), retryCache = { get: (k) => tentativas.get(k), set: (k, v) => { tentativas.set(k, v); if (tentativas.size > 5000) tentativas.delete(tentativas.keys().next().value); return true; }, del: (k) => tentativas.delete(k), flushAll: () => tentativas.clear() };
-const MENU = '*NexumCell · Central de Atendimento*\n\nOlá! Seja bem-vindo(a) ao atendimento oficial da NexumCell.\nPara darmos andamento, responda com o *número* da opção desejada:\n\n*PAGAMENTOS*\n*1* – Pagar parcela via PIX\n*4* – Renegociar débitos ou quitar o contrato\n*5* – Liberação temporária do aparelho para pagamento\n\n*CONTRATO*\n*2* – Segunda via do contrato (PDF)\n*6* – Alteração da data de vencimento\n*8* – Acompanhar solicitações e declaração de quitação\n\n*APARELHO*\n*3* – Como pagar e utilizar o aplicativo\n*7* – Comunicar roubo, furto ou perda\n\n*COMPRAR UM CELULAR*\n*13* – Quero comprar um celular\n*14* – Fazer a pré-análise de crédito\n\n*OUTROS ASSUNTOS*\n*9* – Nova compra e programa de indicação\n*10* – Falar com o Suporte\n*11* – Falar com o Financeiro\n*12* – Seja uma loja parceira\n\nRealizou o pagamento por outro meio? Envie a *foto do comprovante* nesta conversa.\nPara retornar a este menu, digite *0*.';
-const MENU_ES = '*NexumCell · Central de Atención*\n\n¡Hola! Bienvenido(a) a la atención oficial de NexumCell.\nPara continuar, responda con el *número* de la opción deseada:\n\n*PAGOS*\n*1* – Pagar cuota por PIX\n*4* – Renegociar deudas o cancelar el contrato\n*5* – Liberación temporal del aparato para pagar\n\n*CONTRATO*\n*2* – Segunda vía del contrato (PDF)\n*6* – Cambio de la fecha de vencimiento\n*8* – Seguimiento de solicitudes y declaración de pago total\n\n*APARATO*\n*3* – Cómo pagar y usar la aplicación\n*7* – Comunicar robo, hurto o pérdida\n\n*COMPRAR UN CELULAR*\n*13* – Quiero comprar un celular\n*14* – Hacer el preanálisis de crédito\n\n*OTROS ASUNTOS*\n*9* – Nueva compra y programa de recomendación\n*10* – Hablar con Soporte\n*11* – Hablar con Financiero\n*12* – Sea una tienda asociada\n\n¿Pagó por otro medio? Envíe la *foto del comprobante* en esta conversación.\nPara volver a este menú, escriba *0*.';
-const FILA_OPC = { '10': 'suporte', '11': 'financeiro', '12': 'comercial' };
-const AUTO_OPC = { '1': 'pagar', '2': 'contrato', '3': 'guia', '4': 'acordo', '5': 'liberar', '6': 'vencimento', '7': 'roubo', '8': 'pedidos', '9': 'comprar' };
+const MENU = '*NexumCell · Central de Atendimento*\n\nOlá! Seja bem-vindo(a) ao atendimento oficial da NexumCell.\nPara darmos andamento, responda com o *número* da opção desejada:\n\n*PAGAMENTOS*\n*1* – Pagar parcela via PIX\n*2* – Renegociar débitos ou quitar o contrato\n*3* – Liberação temporária do aparelho para pagamento\n\n*CONTRATO*\n*4* – Segunda via do contrato (PDF)\n*5* – Alteração da data de vencimento\n*6* – Acompanhar solicitações e declaração de quitação\n\n*APARELHO*\n*7* – Como pagar e utilizar o aplicativo\n*8* – Comunicar roubo, furto ou perda\n\n*COMPRAR UM CELULAR*\n*9* – Quero comprar um celular\n*10* – Fazer a pré-análise de crédito\n*11* – Nova compra e programa de indicação\n\n*OUTROS ASSUNTOS*\n*12* – Falar com o Suporte\n*13* – Falar com o Financeiro\n*14* – Seja uma loja parceira\n\nRealizou o pagamento por outro meio? Envie a *foto do comprovante* nesta conversa.\nPara retornar a este menu, digite *0*.';
+const MENU_ES = '*NexumCell · Central de Atención*\n\n¡Hola! Bienvenido(a) a la atención oficial de NexumCell.\nPara continuar, responda con el *número* de la opción deseada:\n\n*PAGOS*\n*1* – Pagar cuota por PIX\n*2* – Renegociar deudas o cancelar el contrato\n*3* – Liberación temporal del aparato para pagar\n\n*CONTRATO*\n*4* – Segunda vía del contrato (PDF)\n*5* – Cambio de la fecha de vencimiento\n*6* – Seguimiento de solicitudes y declaración de pago total\n\n*APARATO*\n*7* – Cómo pagar y usar la aplicación\n*8* – Comunicar robo, hurto o pérdida\n\n*COMPRAR UN CELULAR*\n*9* – Quiero comprar un celular\n*10* – Hacer el preanálisis de crédito\n*11* – Nueva compra y programa de recomendación\n\n*OTROS ASUNTOS*\n*12* – Hablar con Soporte\n*13* – Hablar con Financiero\n*14* – Sea una tienda asociada\n\n¿Pagó por otro medio? Envíe la *foto del comprobante* en esta conversación.\nPara volver a este menú, escriba *0*.';
+const FILA_OPC = { '12': 'suporte', '13': 'financeiro', '14': 'comercial' };
+const AUTO_OPC = { '1': 'pagar', '2': 'acordo', '3': 'liberar', '4': 'contrato', '5': 'vencimento', '6': 'pedidos', '7': 'guia', '8': 'roubo', '11': 'comprar' };
+// 2.0: menu em ordem. Quem recebeu o menu antigo (sem menuV 2 na conversa) continua sendo entendido pelos números antigos.
+const MENU_ANTIGO = { '4': '2', '5': '3', '2': '4', '6': '5', '8': '6', '3': '7', '7': '8', '13': '9', '14': '10', '9': '11', '10': '12', '11': '13', '12': '14' };
+const opcMenu = (txt, c) => { const n = String(parseInt(String(txt).replace(/[^0-9]/g, ''), 10) || ''); return c?.menuV === 2 ? n : (MENU_ANTIGO[n] || n); };
+// avisos de cobrança gravados pelo servidor com os números antigos: renumera na saída (1 e 0 não mudam)
+const COBR_ANTIGO = { '3': '7', '4': '2', '5': '3' };
+const renumerarCobranca = (t) => String(t || '').replace(/\*([345])\*(?=\s+(?:para|se|ou))/g, (_, n) => `*${COBR_ANTIGO[n]}*`);
 let _cfg = null;
 async function cfgSistema() { if (_cfg && _cfg.em > Date.now() - 300e3) return _cfg.d; let d = {}; try { d = (await db.collection('config').doc('sistema').get()).data() || {}; } catch (e) { } _cfg = { em: Date.now(), d }; return d; }
 const NOME_FILA = { suporte: 'Suporte', financeiro: 'Financeiro', comercial: 'Comercial' };
@@ -178,8 +184,8 @@ async function recebida(m) {
         await ref.set({ ...dados, fila: 'comercial', aguardandoMenu: false, naoLido: true, verificadoEm: agora, cpf: v.clienteCpf || dados.cpf || null }, { merge: true }); return; } } catch (e) { console.error('aceite', e.message); }
   }
   // compra de celular / pré-análise: vai para o Comercial (não precisa ser cliente)
-  if (robo && !(c.fila && !c.fim && c.fila !== 'comercial')) { const o = String(parseInt(txt.replace(/[^0-9]/g, ''), 10) || ''), so = /^\*?\d{1,2}\*?$/.test(txt);
-    if ((so && (o === '13' || o === '14')) || (!so && QUER_COMPRAR(txt) && c.fila !== 'comercial')) { await irComercial(numero, ref, dados, o === '14' || /pr[eé].?an[aá]lise|preanalise/i.test(txt)); return; } }
+  if (robo && !(c.fila && !c.fim && c.fila !== 'comercial')) { const o = opcMenu(txt, c), so = /^\*?\d{1,2}\*?$/.test(txt);
+    if ((so && (o === '9' || o === '10')) || (!so && QUER_COMPRAR(txt) && c.fila !== 'comercial')) { await irComercial(numero, ref, dados, (so && o === '10') || /pr[eé].?an[aá]lise|preanalise/i.test(txt)); return; } }
   // identificação: antes do atendimento automático, confirma o CPF e a data de nascimento do titular (vale 24 horas)
   const emAtendimento = c.fila && !c.fim, verificado = (c.verificadoEm || 0) > agora - 24 * 3600e3 || c.naoCliente;
   if (robo && !emAtendimento && !verificado && !c.aguardandoRoubo) {
@@ -195,9 +201,9 @@ async function recebida(m) {
     }
     if (/(n[aã]o sou cliente|nao tenho contrato|n[aã]o tenho cadastro|quero (comprar|ser cliente)|ser cliente)/i.test(txt)) {
       Object.assign(dados, { naoCliente: true, aguardandoId: false, aguardandoMenu: true, fila: null }); await ref.set(dados, { merge: true });
-      await enviarTexto(numero, `*Seja bem-vindo(a) à NexumCell*\n\nPara comprar o seu celular parcelado, faça a pré-análise de crédito gratuitamente e sem compromisso:\n${URL_CLIENTE}seja-cliente.html\n\nSe preferir falar com a nossa equipe:\n*10* – Suporte\n*12* – Seja uma loja parceira (Comercial)`, true); return;
+      await enviarTexto(numero, `*Seja bem-vindo(a) à NexumCell*\n\nPara comprar o seu celular parcelado, faça a pré-análise de crédito gratuitamente e sem compromisso:\n${URL_CLIENTE}seja-cliente.html\n\nSe preferir falar com a nossa equipe:\n*12* – Suporte\n*14* – Seja uma loja parceira (Comercial)`, true); return;
     }
-    const opc0 = String(parseInt(txt.replace(/[^0-9]/g, ''), 10) || ''), pend = c.aguardandoCpf || intencao(txt) || (/^\*?\d{1,2}\*?$/.test(txt) ? AUTO_OPC[opc0] : null) || null;
+    const opc0 = opcMenu(txt, c), pend = c.aguardandoCpf || intencao(txt) || (/^\*?\d{1,2}\*?$/.test(txt) ? AUTO_OPC[opc0] : null) || null;
     await enviarTexto(numero, c.aguardandoId
       ? 'Para continuar, envie em uma única mensagem o *CPF do titular* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nAinda não é cliente? Responda *NÃO SOU CLIENTE*.'
       : '*NexumCell · Central de Atendimento*\n\nOlá! Seja bem-vindo(a) ao atendimento oficial da NexumCell.\n\nPara a sua segurança, antes de continuar precisamos confirmar a sua identidade. Envie em uma única mensagem o *CPF do titular do contrato* e a *data de nascimento*, conforme o exemplo:\n123.456.789-00 10/05/1990\n\nAinda não é cliente? Responda *NÃO SOU CLIENTE*.', true);
@@ -234,24 +240,28 @@ async function recebida(m) {
   }
   if (robo && txt === '0') { Object.assign(dados, { aguardandoMenu: true, fila: null, fim: false, aguardandoRoubo: null, aguardandoVenc: null, aguardandoAcordo: null, aguardandoCpf: null }); await enviarTexto(numero, MENU, true); await ref.set(dados, { merge: true }); return; }
   if (robo && aberto) {
-    const opc = String(parseInt(txt.replace(/[^0-9]/g, ''), 10) || ''), soNumero = /^\*?\d{1,2}\*?$/.test(txt);
+    const opc = opcMenu(txt, c), soNumero = /^\*?\d{1,2}\*?$/.test(txt);
     if (soNumero && FILA_OPC[opc] && c.aguardandoMenu) { dados.fila = FILA_OPC[opc]; dados.aguardandoMenu = false; await enviarTexto(numero, `Sua solicitação foi encaminhada ao setor *${NOME_FILA[FILA_OPC[opc]]}*.\nEm instantes, um de nossos atendentes dará continuidade ao seu atendimento por esta conversa.\n\nPara agilizar, descreva brevemente o motivo do contato.`, true); }
     else if (soNumero && AUTO_OPC[opc] && c.aguardandoMenu) { await ref.set({ ...dados, naoLido: false }, { merge: true }); await autoatender(numero, AUTO_OPC[opc], { ...c, ...dados }); return; }
     else if (intencao(txt)) { await ref.set({ ...dados, naoLido: false, aguardandoMenu: true }, { merge: true }); await autoatender(numero, intencao(txt), { ...c, ...dados }); return; }
     else if (!c.aguardandoMenu || c.fim) { dados.aguardandoMenu = true; dados.fila = null; await enviarTexto(numero, MENU, true); }
-    else if (c.aguardandoMenu && !msg.audioMessage) await enviarTexto(numero, 'Não identificamos a opção desejada. Por favor, responda apenas com o *número* da opção do menu.\nPara ver o menu novamente, digite *0*. Para falar com um atendente, responda *10*.', true);
+    else if (c.aguardandoMenu && !msg.audioMessage) await enviarTexto(numero, 'Não identificamos a opção desejada. Por favor, responda apenas com o *número* da opção do menu.\nPara ver o menu novamente, digite *0*. Para falar com um atendente, responda *12*.', true);
   }
   await ref.set(dados, { merge: true });
 }
 
-async function enviarTexto(numero, texto, doRobo) {
+async function enviarTexto(numero, texto, doRobo, menuNovo) {
   if (!sock) throw new Error('WhatsApp desconectado');
   await enviarWA(await jidDe(numero), { text: await traduz(numero, texto) });
   if (doRobo) await db.collection('waConversas').doc(so(numero)).collection('msgs').add({ de: 'robo', t: texto, em: Date.now() });
+  if (doRobo || menuNovo) await marcarMenuNovo(numero);
 }
 
 // envia textos e imagens (guia) e registra na conversa para o CRM ver
+// 2.0: a conversa que recebeu mensagem do robô ou aviso de cobrança já está nos números novos
+const marcarMenuNovo = (numero) => db.collection('waConversas').doc(so(numero)).set({ menuV: 2 }, { merge: true }).catch(() => {});
 async function enviarItens(numero, itens, por) {
+  await marcarMenuNovo(numero);
   const conv = db.collection('waConversas').doc(so(numero)).collection('msgs');
   for (const it of itens) {
     if (it.imagem) {
@@ -312,6 +322,7 @@ async function processarSaida() {
         await d.ref.update({ status: 'ENVIANDO' });
         if (x.auto) { const c = (await db.collection('waConversas').doc(so(x.numero)).get()).data() || {}; if (x.cpf && !c.cpf) c.cpf = x.cpf; await autoatender(x.numero, x.auto, c, x.por); }
         else if (x.arquivo?.url) { try { await enviarArquivo(x.numero, x.arquivo, x.texto || ''); } catch (e) { console.error('anexo', e.message); await enviarTexto(x.numero, (x.texto ? x.texto + '\n' : '') + `${x.arquivo.nome}: ${x.arquivo.url}`); } }
+        else if (x.campanha === 'cobranca') await enviarTexto(x.numero, renumerarCobranca(x.texto) || ' ', false, true);
         else await enviarTexto(x.numero, x.texto || ' ');
         await d.ref.update({ status: 'ENVIADO', enviadoEm: Date.now() });
         if (x.campanha) await new Promise((r) => setTimeout(r, 10000 + Math.random() * 8000));
