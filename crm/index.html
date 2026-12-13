@@ -1142,12 +1142,22 @@ async function registrarNota(i) {
 /* ---------- IA: resumo da conversa e sugestão de resposta ---------- */
 async function textoConversa() { return $$('#ch-b .m').slice(-40).map(m => { const q = m.querySelector('small')?.textContent || '', t = m.cloneNode(true); t.querySelectorAll('small,.h').forEach(x => x.remove()); return `${m.classList.contains('eu') || m.classList.contains('bot') ? 'NexumCell' : m.classList.contains('nota') ? 'Nota interna' : 'Cliente'}${q ? ' (' + q.trim() + ')' : ''}: ${t.textContent.trim()}`; }).join('\n').slice(-9000); }
 function textoFicha() { return ($('#pf')?.innerText || '').replace(/\n{2,}/g, '\n').slice(0, 2500); }
+function iaTxtLimpo(t) {
+  const s = String(t || "");
+  if (/^\s*(\{|\[|```)/.test(s)) return s;
+  return s.replace(/\r/g, "").split("\n").filter((l) => !/^\s*(?:[=\-_*#~]\s*){3,}$/.test(l))
+    .map((l) => l.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/^(\s*)[*+]\s+/, "$1- ").replace(/^\s*>\s?/, "")).join("\n")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1")
+    .replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=$|[\s).,;:!?])/gm, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1").replace(/\*\*|={3,}|`{3}/g, "")
+    .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 async function iaCrm(i, acao, b) {
   if (b) b.disabled = true; const caixa = $('#iaBox') || (() => { $('#ch-b').insertAdjacentHTML('afterbegin', '<div id="iaBox" class="m sis" style="max-width:100%;text-align:left;background:#F3F0FF;border:1px solid #DDD6FE;border-radius:12px;padding:10px 12px;color:#4C1D95"></div>'); return $('#iaBox'); })();
   caixa.innerHTML = `${I('ia')} ${acao === 'resumo' ? 'Resumindo a conversa…' : 'Pensando numa resposta…'}`; $('#ch-b').scrollTop = 0;
   try { const r = await api('crm-ia', { acao, canal: CANAIS[i.canal][0], cliente: i.nome, conversa: await textoConversa(), ficha: textoFicha(), atendente: C.me.nome.split(' ')[0] });
-    if (acao === 'resumo') caixa.innerHTML = `<b>${I('ia')} Resumo da IA</b><br>${esc(r.texto).replace(/\n/g, '<br>')}`;
-    else { caixa.remove(); const tx = $('#tTxt'); tx.value = r.texto; tx.dispatchEvent(new Event('input')); tx.focus(); toast('Sugestão da IA no campo de mensagem: revise antes de enviar.'); } }
+    if (acao === 'resumo') caixa.innerHTML = `<b>${I('ia')} Resumo da IA</b><br>${esc(iaTxtLimpo(r.texto)).replace(/\n/g, '<br>')}`;
+    else { caixa.remove(); const tx = $('#tTxt'); tx.value = iaTxtLimpo(r.texto); tx.dispatchEvent(new Event('input')); tx.focus(); toast('Sugestão da IA no campo de mensagem: revise antes de enviar.'); } }
   catch (e) { caixa.innerHTML = `${I('alerta')} A IA não respondeu: ${esc(e.message)}`; } if (b) b.disabled = false;
 }
 { const _cp = compositor; compositor = function (i) { _cp(i); const t = $('#cp .cp-t'); if (!t) return;
@@ -1340,7 +1350,7 @@ async function rqIaAcao(i, k) {
   if (!txt) return toast('Escreva a mensagem primeiro (ou use "Sugerir resposta")', true);
   const antes = tx.value; tx.disabled = true; const ph = tx.placeholder; tx.placeholder = 'A IA está reescrevendo…';
   try { const r = ['es', 'pt'].includes(k) ? await api('crm-ia', { acao: 'traduzir', idioma: k, texto: txt }) : await api('crm-ia', { acao: 'reescrever', estilo: k, texto: txt });
-    tx.value = r.texto; tx.dispatchEvent(new Event('input')); toast('Texto da IA no campo: revise antes de enviar.');
+    tx.value = iaTxtLimpo(r.texto); tx.dispatchEvent(new Event('input')); toast('Texto da IA no campo: revise antes de enviar.');
     const d = document.createElement('button'); d.className = 'ferr'; d.id = 'tDesf'; d.innerHTML = `${I('reabrir')}Desfazer`; d.onclick = () => { tx.value = antes; tx.dispatchEvent(new Event('input')); d.remove(); }; $('#tDesf')?.remove(); $('#cp .cp-t')?.appendChild(d); setTimeout(() => d.remove(), 30e3); }
   catch (e) { toast(e.message, true); } tx.disabled = false; tx.placeholder = ph; tx.focus();
 }
@@ -2743,6 +2753,7 @@ async function editarCadastro(i, v) {
     catch (er) { e.currentTarget.disabled = false; toast(er.message, true); } };
 }
 async function cancelarVendaCrm(i, v) {
+  if (!dono() && C.me?.role === 'SUPORTE') return pedirCancelamentoTec(v, i);
   const ent = +(v.entradaPaga?.valor || 0);
   const m = modal(`Cancelar a venda nº ${esc(String(v.numero))}`, `<p class="hint" style="margin:0 0 8px">${esc(v.clienteNome || '')} · ${esc(v.status)} · ${esc((v.aparelho?.marca || '') + ' ' + (v.aparelho?.modelo || ''))}</p>
     <div class="trv-av">O contrato é anulado, a trava é desativada e o aparelho volta para o estoque da loja. As cobranças em aberto são apagadas.${ent ? `<br><b>A entrada de ${brl(ent)} precisa ser devolvida ao cliente</b> (fica registrado).` : ''}${v.status === 'ATIVA' ? '<br>Confira antes se o aparelho foi devolvido à loja.' : ''}</div>
@@ -3341,6 +3352,7 @@ async function locVenda(el, v) {
   $('#lvAss') && ($('#lvAss').onclick = () => crmLinkAssinatura(v));
 }
 async function crmCancelarVenda(v, el) {
+  if (!dono() && C.me?.role === 'SUPORTE') return pedirCancelamentoTec(v, null);
   const motivo = prompt(`Cancelar a venda nº ${v.numero} (${v.clienteNome || ''})?\n${v.status === 'ATIVA' ? 'ATENÇÃO: a venda está ATIVA. A trava será removida do aparelho.\n' : ''}\nMotivo do cancelamento:`); if (!motivo || !motivo.trim()) return;
   const agora = Date.now(), pago = v.repasse?.status === 'PAGO' && !v.repasse?.devolvido;
   try {
@@ -3738,6 +3750,11 @@ ofertaVCom = propostaVCom;
   // em vez de cair junto ou de derrubar o portal ao entrar com outra conta.
   const soltar = () => { const url = new URL(location.href); url.searchParams.delete('app'); url.searchParams.delete('embed'); location.replace(url.href); };
   let uidPortal = null;
+  // 12/12: o reset geral do Dono (config/sistema.forcarAtualizacaoEm) também recarrega este portal
+  const checarResetGeral = async () => { try { if (!F.auth.currentUser) return; const sis = await DB.get('config', 'sistema'), f = +sis?.forcarAtualizacaoEm || 0, vis = +localStorage.getItem('nx_forcar') || 0;
+    if (f && !vis) localStorage.setItem('nx_forcar', String(f));
+    else if (f > vis && f < Date.now() + 60000) { localStorage.setItem('nx_forcar', String(f)); setTimeout(() => location.reload(), 800); } } catch (e) { } };
+  setTimeout(checarResetGeral, 15000); setInterval(checarResetGeral, 60000);
   F.au.onAuthStateChanged(F.auth, u => {
     if (APP_NOME !== 'crm' && !EMBUTIDO) { if (!u || (uidPortal && u.uid !== uidPortal)) { C.un.forEach(f => { try { f(); } catch (e) { } }); C.un = []; return soltar(); } uidPortal = u.uid; }
     if (u) entrou(u).catch(e => telaLogin('Erro ao entrar: ' + (e.code || e.message)));
@@ -4587,6 +4604,25 @@ document.head.insertAdjacentHTML('beforeend', `<style id="crm-secoes">
 #pf .pf-sec>h4:first-child{cursor:pointer;user-select:none}#pf .pf-sec>h4:first-child::after{content:'';display:inline-block;width:6px;height:6px;margin-left:8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-2px);opacity:.6;transition:transform .15s}
 #pf .pf-sec.sec-fechada>h4:first-child::after{transform:rotate(-45deg)}#pf .pf-sec.sec-fechada>*:not(h4:first-child){display:none!important}#pf .pf-sec.sec-fechada>h4:first-child{margin-bottom:0}
 </style>`);
+
+/* ---------- 12/12 noite: o SOLUTION não cancela; pede ao suporte técnico com a matrícula do vendedor ou do gerente da venda ---------- */
+function pedirCancelamentoTec(v, i) {
+  const m = modal(`Pedir o cancelamento da venda nº ${esc(String(v.numero))}`, `<p class="hint" style="margin:0 0 8px">${esc(v.clienteNome || '')} · ${esc(v.status || '')} · ${esc(v.lojaNome || '')}${v.vendedorNome ? ' · vendedor ' + esc(v.vendedorNome) : ''}</p>
+    <div class="trv-av">O SOLUTION não cancela vendas. O pedido vai ao suporte técnico: o técnico confere, cancela e avisa o vendedor (ou o gerente) por e-mail e no sininho do portal.</div>
+    <label class="small" style="font-weight:600;display:block;margin-top:8px">Motivo (fica registrado)<input class="inp" id="pcM" maxlength="300" placeholder="Ex.: cliente desistiu e devolveu o aparelho na loja"></label>
+    <label class="small" style="font-weight:600;display:block;margin-top:8px">Matrícula do vendedor ou do gerente desta venda (autoriza o pedido)<input class="inp" id="pcMat" maxlength="12" placeholder="M0000000" style="text-transform:uppercase"></label>`,
+    '<button class="btn sec" data-x>Voltar</button><button class="btn" id="pcOk">Enviar ao suporte técnico</button>');
+  $('[data-x]', m).onclick = fechar;
+  $('#pcOk', m).onclick = async e => { const motivo = $('#pcM').value.trim(), mat = $('#pcMat').value.trim().toUpperCase();
+    if (motivo.length < 4) return toast('Escreva o motivo', true); if (!/^M\d{7}$/.test(mat)) return toast('Digite a matrícula (M e 7 números) do vendedor ou do gerente da venda', true);
+    e.currentTarget.disabled = true;
+    try { const r = await api('suporte-tecnico', { acao: 'abrir', tipo: 'SOLICITACAO', matricula: mat, vendaId: v.id, categoria: 'Vendas e contratos', subcategoria: 'Cancelamento de venda', pedidoCancelamento: { motivo },
+        descricao: `Pedido de cancelamento da venda nº ${v.numero} (${v.clienteNome || ''}). Motivo: ${motivo}`, ...(i ? { atendimentoId: stcAtId(i) } : {}) });
+      if (i) await DB.add('crmNotas', { key: i.key, t: `Pedido de cancelamento da venda nº ${v.numero} enviado ao suporte técnico (protocolo ${r.protocolo}): ${motivo}`, em: Date.now(), por: C.me.nome, uid: C.me.uid }).catch(() => { });
+      DB.add('logs', { em: Date.now(), uid: C.me.uid, nome: C.me.nome, role: C.me.role || '', acao: 'Pedido de cancelamento enviado ao suporte técnico (CRM)', alvo: v.id, detalhe: `protocolo ${r.protocolo} · matrícula ${mat} · ${motivo}` }).catch(() => { });
+      fechar(); toast(`Pedido enviado ao suporte técnico. Protocolo ${r.protocolo}`); }
+    catch (er) { e.currentTarget.disabled = false; toast(er.message, true); } };
+}
 </script>
 </body>
 </html>
