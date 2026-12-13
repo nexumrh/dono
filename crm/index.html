@@ -1909,7 +1909,7 @@ async function historicoEmail(i) {
   const b = document.createElement('button'); b.className = 'ferr'; b.id = 'tHist'; b.innerHTML = `${I('mail')}Histórico por e-mail`; b.onclick = () => historicoEmail(i); box.appendChild(b); }; }
 
 // sala da equipe: conversa em grupo de quem atende no CRM (o 1:1 com o dono continua no botão de conversa)
-const SALA_PAPEL = { DONO: 'Dono', SUPORTE: 'Suporte', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial' };
+const SALA_PAPEL = { DONO: 'NexumCell', SUPORTE: 'Suporte', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial' };
 const SALA = { lista: [], parar: null, vista: Number(localStorage.getItem('crmnc:sala') || 0) };
 function salaOuvir() { if (SALA.parar || !C.me) return; SALA.parar = DB.watch('crmSala', [['em', '>=', Date.now() - 14 * 864e5]], l => { SALA.lista = l.sort((a, b) => a.em - b.em).slice(-300); if (C.view === 'sala') vSala($('#kb')); else desenharNav(); }, () => { SALA.parar = null; }); }
 const salaNovas = () => SALA.lista.filter(m => m.em > SALA.vista && m.uid !== C.me?.uid).length;

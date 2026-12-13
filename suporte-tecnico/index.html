@@ -105,7 +105,7 @@ const PRI = { CRITICA: 'Crítica', ALTA: 'Alta', MEDIA: 'Média', BAIXA: 'Baixa'
 const PRI_CL = { CRITICA: 'crit', ALTA: 'bad', MEDIA: 'warn', BAIXA: '' };
 const STATUS = { ABERTO: 'Aberto', EM_ATENDIMENTO: 'Em atendimento', EM_ANALISE: 'Em atendimento', AGUARDANDO_SOLICITANTE: 'Aguardando o solicitante', PAUSADO: 'SLA pausado', REABERTO: 'Reaberto', RESOLVIDO: 'Resolvido', FECHADO: 'Fechado' };
 const STATUS_CL = { ABERTO: 'pri', EM_ATENDIMENTO: 'warn', EM_ANALISE: 'warn', AGUARDANDO_SOLICITANTE: '', PAUSADO: '', REABERTO: 'bad', RESOLVIDO: 'ok', FECHADO: 'ok' };
-const ROLE = { VENDEDOR: 'Vendedor', GERENTE: 'Gerente', SUPORTE: 'SOLUTION', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial', TECNICO: 'Técnico', DONO: 'Dono', CLIENTE: 'Cliente' };
+const ROLE = { VENDEDOR: 'Vendedor', GERENTE: 'Gerente', SUPORTE: 'SOLUTION', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial', TECNICO: 'Técnico', DONO: 'NexumCell', CLIENTE: 'Cliente' };
 const PERM_NOME = { responder: 'Responder chamados', nota: 'Notas internas', status: 'Mudar status e prioridade', resetSenha: 'Reset de senha', linkSenha: 'Link de redefinição de senha', kbCriar: 'Escrever artigos', escalar: 'Escalar e transferir', diagnostico: 'Diagnóstico', bloquearUsuario: 'Bloquear vendedor/gerente', incidentes: 'Incidentes', resetMfa: 'Redefinir Google Authenticator', bloquearLoja: 'Bloquear loja', bloquearCliente: 'Bloquear cliente', bloquearEquipe: 'Ações na equipe NexumCell (SOLUTION etc.)', sessoes: 'Encerrar sessões', avisos: 'Avisos aos sistemas', resetVendas: 'Reset de vendas', redistribuir: 'Redistribuir (supervisor)', kbAprovar: 'Aprovar artigos', relatoriosTodos: 'Relatórios da equipe', monitor: 'Monitoramento', resetSolution: 'Resets do SOLUTION (atendimento, fila e presença)' };
 
 /* ---------- ícones (sem emojis) ---------- */
@@ -320,7 +320,7 @@ async function entrou(user) {
   if (!(await portaoMfa(user))) return;
   if (!souDono && u.senhaTemporaria) await trocarSenhaPrimeiroAcesso(user);
   let eu; try { eu = await api('eu'); } catch (e) { await F.au.signOut(F.auth).catch(() => { }); return telaLogin(e.message); }
-  S.me = { uid: user.uid, email, nome: eu.nome || u?.nome || 'Dono', role: eu.role, matricula: eu.matricula || '' }; S.perms = new Set(eu.perms || []); S.eq = eu.equipe || null;
+  S.me = { uid: user.uid, email, nome: eu.nome || u?.nome || 'NexumCell', role: eu.role, matricula: eu.matricula || '' }; S.perms = new Set(eu.perms || []); S.eq = eu.equipe || null;
   S.disp = !!S.eq?.disponivel;
   montarApp(); ligarDados(); if (S.me.role === 'TECNICO') { batimento(); setInterval(batimento, 120000); }
   setTimeout(checarReset, 8000); setInterval(checarReset, 60000);
@@ -430,7 +430,7 @@ const MENU = [
 const TITULO = { dash: 'Dashboard executivo', central: 'Central de chamados', fila: 'Fila por nível', meus: 'Meu painel', supervisor: 'Painel do supervisor', incidentes: 'Incidentes e problemas recorrentes', monitor: 'Monitoramento do sistema', kb: 'Base de conhecimento', acoes: 'Ações técnicas', avisos: 'Avisos aos sistemas', relatorios: 'Relatórios', equipe: 'Equipe técnica', auditoria: 'Auditoria', config: 'Configurações e SLA', respostas: 'Respostas prontas', publicacoes: 'Registro de publicações', plantao: 'Plantão', c: 'Chamado' };
 function montarApp() {
   $('#root').innerHTML = `<div class="app"><aside class="side" id="side"><div class="br"><img src="${LOGO}" alt="NEXUM"><div>CELL<small>SUPORTE TÉCNICO</small></div></div><nav id="nav"></nav>
-      <div class="me"><b>${esc(S.me.nome)}</b>${esc(dono() ? 'Dono' : `Técnico ${S.eq?.nivel || ''}${S.eq?.supervisor ? ' · supervisor' : ''}`)}${S.me.matricula ? ' · ' + esc(S.me.matricula) : ''}
+      <div class="me"><b>${esc(S.me.nome)}</b>${esc(dono() ? 'NexumCell' : `Técnico ${S.eq?.nivel || ''}${S.eq?.supervisor ? ' · supervisor' : ''}`)}${S.me.matricula ? ' · ' + esc(S.me.matricula) : ''}
       <div style="margin-top:10px"><button class="btn sm sec" id="btSair" style="background:transparent;color:#C9D3EA;border-color:rgba(255,255,255,.2)">${I('sair')}Sair</button></div></div></aside>
     <section><header class="top"><button class="ib menu-b" id="btMenu" aria-label="Menu">${I('menu')}</button><h2 id="tit"></h2><span class="sp"></span>
       ${S.me.role === 'TECNICO' ? `<button class="disp ${S.disp ? 'on' : ''}" id="btDisp" title="Disponível recebe chamados da distribuição automática"><i></i><span>${S.disp ? 'Disponível' : 'Indisponível'}</span></button>` : ''}
@@ -1084,7 +1084,7 @@ PAG.acoes = () => {
 };
 
 /* ---------- avisos aos sistemas ---------- */
-const SIS_NOME = { vendedor: 'Portal do Vendedor', gerente: 'Portal do Gerente', suporte: 'SOLUTION', financeiro: 'Financeiro', comercial: 'Comercial', dono: 'Painel do Dono' };
+const SIS_NOME = { vendedor: 'Portal do Vendedor', gerente: 'Portal do Gerente', suporte: 'SOLUTION', financeiro: 'Financeiro', comercial: 'Comercial', dono: 'Painel NexumCell' };
 const NIVEL_AV = { info: 'Informação', aviso: 'Instabilidade / atenção', critico: 'Crítico (fora do ar)', resolvido: 'Normalizado' };
 PAG.avisos = () => {
   const l = [...S.avisos].sort((a, b) => b.em - a.em);

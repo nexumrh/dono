@@ -663,8 +663,8 @@ function frpValido(v){ return String(v||'').split(/[,;\s]+/).some(x=>/^\d{10,}$/
 const FIREBASE_CONFIG = window.NEXUMCELL_FIREBASE || { apiKey:"" };   // fica no arquivo nexumcell-config.js
 const PORTAL = 'dono';
 const PORTAIS = {
-  dono:      {nome:'Painel do Dono',       arq:'../dono/',       roles:['DONO'],                      tabs:['suporteTrava','comercial','equipeNexum','painel','analise','preanalises','confirmacoes','vendas','cobranca','aparelhos','recolher','pedidos','atendimentos','chamados','fila','conciliacao','aprovacoes','lojas','relDono','relatorios','comissoes','repasses','listanegra','catalogo','equipe','auditoria','saas','ajuda','config'],
-              h1:'Bem-vindo(a) ao<b>Painel do Dono</b>', txt:'Acompanhe todas as lojas, a carteira, a inadimplência e a equipe da NexumCell em um só lugar.', tag:'Mais controle<br>para grandes<br>resultados.', p:'Acesse sua conta para continuar no Painel do Dono.'},
+  dono:      {nome:'Painel NexumCell',       arq:'../dono/',       roles:['DONO'],                      tabs:['suporteTrava','comercial','equipeNexum','painel','analise','preanalises','confirmacoes','vendas','cobranca','aparelhos','recolher','pedidos','atendimentos','chamados','fila','conciliacao','aprovacoes','lojas','relDono','relatorios','comissoes','repasses','listanegra','catalogo','equipe','auditoria','saas','ajuda','config'],
+              h1:'Bem-vindo(a) ao<b>Painel NexumCell</b>', txt:'Acompanhe todas as lojas, a carteira, a inadimplência e a equipe da NexumCell em um só lugar.', tag:'Mais controle<br>para grandes<br>resultados.', p:'Acesse sua conta para continuar no Painel NexumCell.'},
   gerente:   {nome:'Portal do Gerente',    arq:'../gerente/',    roles:['GERENTE','DONO'],            tabs:['painel','nova','simulador','vendas','fila','caixa','despesas','estoque','relatorios','tv','seminovos','trocas','comissoes','licLoja','escala','equipe','treinamento','ajuda'],
               h1:'Bem-vindo(a) ao<b>Portal do Gerente</b>', txt:'Resultados da loja, vendas da equipe e cobrança na palma da mão.', tag:'Sua loja<br>sempre<br>em dia.', p:'Acesse sua conta para continuar no Portal do Gerente.'},
   vendedor:  {nome:'Portal do Vendedor',   arq:'../vendedor/',   roles:['VENDEDOR','GERENTE','DONO'], tabs:['inicio','nova','simulador','vendas','comissoes','treinamento','ajuda'],
@@ -687,7 +687,7 @@ const FBV = '10.12.2';
 const APP_PKG = 'br.com.nexumcell.trava';
 const ADMIN_COMPONENT = APP_PKG + '/.AdminReceiver';
 
-const ROLES = {DONO:'Dono', GERENTE:'Gerente', VENDEDOR:'Vendedor', FINANCEIRO:'Financeiro', SUPORTE:'Suporte'};
+const ROLES = {DONO:'NexumCell', GERENTE:'Gerente', VENDEDOR:'Vendedor', FINANCEIRO:'Financeiro', SUPORTE:'Suporte'};
 const ALL = Object.keys(ROLES);
 const CFG_PADRAO = {
   empresa:'NexumCell', cnpj:'', jurosFinanciamentoPct:25, parcelasOpcoes:'3,6,9,10,12', quinzenalAtivo:'nao', jurosQuinzenalPct:35, parcelasOpcoesQuinzenal:'8,12,16,20,24', entradaMinPct:20,
@@ -1341,7 +1341,7 @@ async function iaOutroModelo(atual){
     return IA_VISAO.find(x=>ids.includes(x)) || ids.find(x=>/qwen3\.?[6-9]|muse|vision|-vl|gemma-?[34]|kimi|scout|maverick/i.test(x)) || null; }catch(e){ return null; }
 }
 async function iaVisao(prompt, imagens, maxTok=700){
-  if(!iaChave()) throw new Error('A chave da IA não está configurada (Painel do Dono → Configurações → IA).');
+  if(!iaChave()) throw new Error('A chave da IA não está configurada (Painel NexumCell → Configurações → IA).');
   let modelo=localStorage.getItem('nxc_ia_troca_'+iaModelo())||iaModelo();
   let r=await iaChamar(modelo,prompt,imagens,false,maxTok);
   if(r.status===404||r.status===400){
@@ -1755,7 +1755,7 @@ async function passoAnalise(){
     if(!v||!$('#wz')) return;
     if(v.status==='ANALISE'){
       $('#wz').innerHTML=`<div class="card analise-viva"><div class="loader"></div><h2 style="justify-content:center">Analisando proposta…</h2>
-        ${!fb?`<div class="row" style="justify-content:center"><button class="btn sm" data-act="simularDecisao" data-r="APROVADA">Simular aprovação</button><button class="btn sm" data-act="simularDecisao" data-r="REPROVADA">Simular reprovação</button></div><p class="hint">Modo demonstração — ou aprove pelo Painel do Dono em outra aba.</p>`:''}</div>`;
+        ${!fb?`<div class="row" style="justify-content:center"><button class="btn sm" data-act="simularDecisao" data-r="APROVADA">Simular aprovação</button><button class="btn sm" data-act="simularDecisao" data-r="REPROVADA">Simular reprovação</button></div><p class="hint">Modo demonstração — ou aprove pelo Painel NexumCell em outra aba.</p>`:''}</div>`;
     } else if(['APROVADA','AGUARDANDO_ENTRADA','ATIVA','QUITADA'].includes(v.status)){
       unwatch&&unwatch(); unwatch=null;
       $('#wz').innerHTML=`<div class="card resultado ok"><div class="res-ic">${svg('<path d="M20 6 9 17l-5-5"/>')}</div>
@@ -5934,7 +5934,7 @@ async function emailAuto(para,assunto,texto,titulo){ if(!para||!servLigado()) re
   if(can('DONO')){ // Dono olhando o Portal do Gerente: só gerentes e vendedores das lojas, sem cadastrar
     const us=(await DB.list('users')).filter(u=>['GERENTE','VENDEDOR'].includes(u.role)).sort((a,b)=>lojaNome(a.lojaId).localeCompare(lojaNome(b.lojaId))||a.nome.localeCompare(b.nome));
     $('#topActions').innerHTML='';
-    $('#view').innerHTML=`<p class="muted" style="margin-top:-4px">Gerentes e vendedores das lojas parceiras. Aprovar, bloquear e mandar acesso é no Painel do Dono → Lojas parceiras.</p><div class="card tablewrap"><table><tr><th>Nome</th><th>ID</th><th>Perfil</th><th>Loja</th><th>Situação</th></tr>
+    $('#view').innerHTML=`<p class="muted" style="margin-top:-4px">Gerentes e vendedores das lojas parceiras. Aprovar, bloquear e mandar acesso é no Painel NexumCell → Lojas parceiras.</p><div class="card tablewrap"><table><tr><th>Nome</th><th>ID</th><th>Perfil</th><th>Loja</th><th>Situação</th></tr>
     ${us.map(u=>`<tr><td><b>${esc(u.nome)}</b></td><td class="mono">${esc(u.codigo||'')}</td><td>${esc(ROLES[u.role])}</td><td>${esc(lojaNome(u.lojaId))}</td><td>${u.lojaBloqueada?badge('Loja bloqueada','red'):u.ativo?badge('Ativo','green'):badge('Inativo','gray')}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Ninguém ainda</td></tr>'}</table></div>`;
     return;
   }
@@ -8401,7 +8401,7 @@ async function fbInit(){
     }catch(e){ console.error(e); $('#lMsg').textContent='Erro ao carregar perfil: '+e.message; }
   });
 }
-document.title=`${P.nome} — NexumCell`;
+document.title=/NexumCell/.test(P.nome)?P.nome:`${P.nome} — NexumCell`;
 $('#loginSub').textContent=P.nome; $('#loginH1').innerHTML=P.h1; $('#loginTxt').textContent=P.txt; $('#loginTag').innerHTML=P.tag; $('#loginP').textContent=P.p;
 $('#demoRoles').innerHTML=P.roles.map((r,i)=>`<button class="${i?'':'first'}" data-act="demo" data-role="${r}">${i?'':svg('<path d="M5 12h14M13 6l6 6-6 6"/>').replace('<svg','<svg style="width:20px;height:20px;vertical-align:-4px;margin-right:8px"')}Entrar como ${ROLES[r]}</button>`).join('')+'<button class="link" data-act="demoReset">Restaurar dados de exemplo</button>';
 $('#fLogin').addEventListener('submit',e=>{ e.preventDefault(); fazerLogin(); });
@@ -11751,7 +11751,7 @@ PAGES.links = async () => {
   const U = window.NEXUMCELL_URLS || {}, base = k => U[k] || `https://nexumrh.github.io/${k}/`, srv = String(window.NEXUMCELL_SERVIDOR || '').replace(/\/$/, '');
   const grupos = [
     ['Portais da equipe', 'Cada pessoa entra com o próprio ID e senha.', [
-      ['Painel do Dono', base('dono'), 'Você'], ['Gerente', base('gerente'), 'Gerentes das lojas'], ['Vendedor', base('vendedor'), 'Vendedores'],
+      ['Painel NexumCell', base('dono'), 'Você'], ['Gerente', base('gerente'), 'Gerentes das lojas'], ['Vendedor', base('vendedor'), 'Vendedores'],
       ['Financeiro', base('financeiro'), 'Equipe do financeiro'], ['SOLUTION (suporte)', base('suporte'), 'Equipe do suporte'], ['Comercial', U.comercial || 'https://nexumrh.github.io/comercial-nexumcell/', 'Vendas pelo WhatsApp, site e CRM'], ['CRM de atendimento', base('dono') + 'crm/', 'SOLUTION, financeiro e comercial'], ['Nexum Pay · Portal do Dono', 'https://pay.nexumdp.com.br/dono/', 'Mensalidades e licenças das lojas'], ['Minhas Metas (app da equipe)', 'https://nexumrh.github.io/metas/', 'Metas e bônus de cada pessoa, no celular']]],
     ['Clientes', 'Pode mandar para os clientes.', [
       ['App do cliente', base('cliente'), 'Parcelas, Pix, 2ª via, atendimento'], ['Seja cliente', base('cliente') + 'seja-cliente.html', 'Página para quem quer comprar: modelos e pré-análise'],
@@ -14654,7 +14654,7 @@ if(PORTAL==='dono'&&PAGES.estoque){ const _pe5=PAGES.estoque; PAGES.estoque=asyn
   if(S.me?.role!=='DONO') return _pe5(...a);
   S.filtro.estLoja=''; const _l=DB.list; DB.list=async function(c,...x){ const r=await _l.call(DB,c,...x); return c==='estoque'?r.filter(e=>!e.lojaId):r; };
   try{ await _pe5(...a); } finally{ DB.list=_l; }
-  try{ $('#estLoja')?.remove(); if($('#view')&&!$('#r5EstAviso')) $('#view').insertAdjacentHTML('afterbegin','<div class="msg mb" id="r5EstAviso">O estoque das lojas parceiras é de cada loja e não aparece no Painel do Dono. Aqui ficam só os aparelhos da NexumCell, sem loja.</div>'); }catch(e){}
+  try{ $('#estLoja')?.remove(); if($('#view')&&!$('#r5EstAviso')) $('#view').insertAdjacentHTML('afterbegin','<div class="msg mb" id="r5EstAviso">O estoque das lojas parceiras é de cada loja e não aparece no Painel NexumCell. Aqui ficam só os aparelhos da NexumCell, sem loja.</div>'); }catch(e){}
 }; }
 
 /* ---------- 6. SOLUTION: e-mail do SAC e da Ouvidoria, separado do chat das lojas (Sistema) e do WhatsApp ---------- */

@@ -1,6 +1,6 @@
 {
-  "name": "NexumCell — Painel do Dono",
-  "short_name": "NC Dono",
+  "name": "Painel NexumCell",
+  "short_name": "NexumCell",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
