@@ -182,12 +182,16 @@ var init_firebase_rest = __esm({
         return `${raiz()}/${this.path}`;
       }
       async get() {
+        // 12/12: a leitura de um documento traz a referência (.ref), igual ao Firebase; antes vinha null
+        let s;
         try {
-          return snap(this.id, await rest(this.nome));
+          s = snap(this.id, await rest(this.nome));
         } catch (e) {
-          if (e.code === 404) return snap(this.id, null);
-          throw e;
+          if (e.code !== 404) throw e;
+          s = snap(this.id, null);
         }
+        s.ref = this;
+        return s;
       }
       async set(dados, opt = {}) {
         await commit([escrita(this.nome, dados, opt.merge ? "merge" : "set")]);
@@ -251,6 +255,18 @@ var init_firebase_rest = __esm({
         const i = p.lastIndexOf("/");
         return new DocRef(p.slice(0, i), p.slice(i + 1));
       },
+      // 12/12: vários documentos numa chamada só (batchGet), para não passar do limite do plano grátis
+      async getAll(...refs) {
+        if (!refs.length) return [];
+        const r = await rest(`projects/${projeto()}/databases/(default)/documents:batchGet`, { method: "POST", body: JSON.stringify({ documents: refs.map((x) => x.nome) }) });
+        const achados = new Map();
+        for (const x of Array.isArray(r) ? r : []) if (x.found) achados.set(x.found.name, x.found);
+        return refs.map((ref) => {
+          const s = snap(ref.id, achados.get(ref.nome) || null);
+          s.ref = ref;
+          return s;
+        });
+      },
       batch() {
         const ws = [];
         return { set: (ref, d, o = {}) => ws.push(escrita(ref.nome, d, o.merge ? "merge" : "set")), update: (ref, d) => ws.push(escrita(ref.nome, d, "update")), delete: (ref) => ws.push({ delete: ref.nome }), commit: () => commit(ws) };
@@ -262,12 +278,15 @@ var init_firebase_rest = __esm({
           const ws = [];
           const t = {
             get: async (ref) => {
+              let s;
               try {
-                return snap(ref.id, await rest(ref.nome + "?transaction=" + encodeURIComponent(transaction)));
+                s = snap(ref.id, await rest(ref.nome + "?transaction=" + encodeURIComponent(transaction)));
               } catch (e) {
-                if (e.code === 404) return snap(ref.id, null);
-                throw e;
+                if (e.code !== 404) throw e;
+                s = snap(ref.id, null);
               }
+              s.ref = ref;
+              return s;
             },
             set: (ref, d, o = {}) => {
               ws.push(escrita(ref.nome, d, o.merge ? "merge" : "set"));
@@ -3078,6 +3097,17 @@ var iaFolgaTokens = 800;
 var tokensModelo = (m, max, folga = iaFolgaTokens) => /gpt-oss|qwen3/i.test(m) ? max + folga : max;
 var sumiu = (msg) => /does not exist|decommission|deprecat|not found|no access|not supported|model_not_found/i.test(msg || "");
 var limpar = (t) => String(t || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+// 12/12: a IA responde em texto simples (sem ====, asteriscos e cerquilhas); JSON passa sem mexer
+function textoLimpoIA(t) {
+  const s = String(t || "");
+  if (/^\s*(\{|\[|```)/.test(s)) return s;
+  return s.replace(/\r/g, "").split("\n").filter((l) => !/^\s*(?:[=\-_*#~]\s*){3,}$/.test(l))
+    .map((l) => l.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/^(\s*)[*+]\s+/, "$1- ").replace(/^\s*>\s?/, "")).join("\n")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1")
+    .replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=$|[\s).,;:!?])/gm, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1").replace(/\*\*|={3,}|`{3}/g, "")
+    .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 var iaDormir = (ms) => new Promise((r) => setTimeout(r, ms));
 var iaLimite = (status, msg) => status === 429 || /rate.?limit|tokens per minute|requests per minute|too many requests/i.test(msg || "");
 var iaGrande = (status, msg) => status === 413 || /request too large|reduce your message size|context.?length|too many tokens/i.test(msg || "");
@@ -3106,7 +3136,7 @@ async function groqChat(chave, mensagens, { temperatura = 0.3, max = 400, json =
       if (t === 0) { await iaDormir(800); continue; }
       break;
     }
-    if (r.ok) return { texto: limpar(j.choices?.[0]?.message?.content), modelo };
+    if (r.ok) return { texto: json ? limpar(j.choices?.[0]?.message?.content) : textoLimpoIA(limpar(j.choices?.[0]?.message?.content)), modelo };
     ultimo = j.error?.message || String(r.status);
     ultStatus = r.status;
     if (sumiu(ultimo)) { evitar.push(modelo); modelo = await escolherModelo(chave, tipo, "", evitar); continue; }
@@ -6158,7 +6188,7 @@ async function incidentesRotina() {
 // api/crm-ia.js
 var ULTIMO_MODELO = "";
 var MODELO3 = process.env.GROQ_MODELO_CRM || "";
-var REGRAS = "Voc\xEA trabalha no atendimento da NexumCell, que vende celulares parcelados com trava do aparelho e oferece cr\xE9dito. Responda sempre em portugu\xEAs do Brasil, com educa\xE7\xE3o e frases curtas. Nunca prometa aprova\xE7\xE3o de cr\xE9dito, desconto ou libera\xE7\xE3o que a equipe n\xE3o confirmou. Nunca pe\xE7a senha, c\xF3digo ou pagamento em conta de terceiros. Pagamento \xE9 s\xF3 pelo app NexumCell (aba Parcelas \u2192 Pix) ou pelo Pix enviado pela equipe. N\xE3o use emojis.";
+var REGRAS = "Voc\xEA trabalha no atendimento da NexumCell, que vende celulares parcelados com trava do aparelho e oferece cr\xE9dito. Responda sempre em portugu\xEAs do Brasil, com educa\xE7\xE3o e frases curtas. Nunca prometa aprova\xE7\xE3o de cr\xE9dito, desconto ou libera\xE7\xE3o que a equipe n\xE3o confirmou. Nunca pe\xE7a senha, c\xF3digo ou pagamento em conta de terceiros. Pagamento \xE9 s\xF3 pelo app NexumCell (aba Parcelas \u2192 Pix) ou pelo Pix enviado pela equipe. N\xE3o use emojis. Escreva em texto simples, sem markdown: nada de asteriscos, cerquilhas, crases, linhas de ==== ou ----. Nunca invente menus, botões ou caminhos do sistema; se não souber onde fica, diga que vai confirmar com a equipe. Cancelamento de venda: o vendedor ou o gerente cancela sozinho uma venda que ainda está em aberto (não ativa e sem entrada recebida) na tela Nova venda, no botão Cancelar venda do cartão ID DA VENDA. Nos outros casos (venda ativa, entrada já paga, usado na troca) o atendente SOLUTION não cancela: ele abre um pedido de cancelamento ao suporte técnico, com a matrícula do vendedor ou do gerente da venda, e o técnico cancela e avisa o vendedor. Não existe menu Vendas > Cancelamento.";
 var ESTILOS = {
   curta: "Reescreva a mensagem de forma mais curta e direta, mantendo todas as informa\xE7\xF5es importantes.",
   formal: "Reescreva a mensagem num tom mais formal e profissional, como um banco.",
@@ -6366,7 +6396,7 @@ async function copiloto(b) {
   const base2 = await baseConhecimento().catch(() => ({ texto: "" }));
   const t = await groq(
     [
-      { role: "system", content: "Voc\xEA \xE9 o copiloto do atendente da NexumCell (celular parcelado com trava, cobran\xE7a e suporte). Ajude o ATENDENTE: diga o pr\xF3ximo passo concreto, sugira a melhor resposta e avise se o rascunho tem problema de tom (r\xEDspido, amea\xE7a, promessa que a empresa n\xE3o cumpre, dado sens\xEDvel) ou risco de reclama\xE7\xE3o. Seja curto. Use s\xF3 informa\xE7\xF5es da ficha e da base.\n\n" + iaBaseFoco(base2, conversa + "\n" + rasc).slice(0, 2500) },
+      { role: "system", content: "Voc\xEA \xE9 o copiloto do atendente da NexumCell (celular parcelado com trava, cobran\xE7a e suporte). Ajude o ATENDENTE: diga o pr\xF3ximo passo concreto, sugira a melhor resposta e avise se o rascunho tem problema de tom (r\xEDspido, amea\xE7a, promessa que a empresa n\xE3o cumpre, dado sens\xEDvel) ou risco de reclama\xE7\xE3o. Seja curto. Use s\xF3 informa\xE7\xF5es da ficha e da base. Escreva em texto simples, sem markdown: nada de asteriscos, cerquilhas, crases, linhas de ==== ou ----. Nunca invente menus, botões ou caminhos do sistema; se não souber onde fica, diga que vai confirmar com a equipe. Cancelamento de venda: o vendedor ou o gerente cancela sozinho uma venda que ainda está em aberto (não ativa e sem entrada recebida) na tela Nova venda, no botão Cancelar venda do cartão ID DA VENDA. Nos outros casos (venda ativa, entrada já paga, usado na troca) o atendente SOLUTION não cancela: ele abre um pedido de cancelamento ao suporte técnico, com a matrícula do vendedor ou do gerente da venda, e o técnico cancela e avisa o vendedor. Não existe menu Vendas > Cancelamento.\n\n" + iaBaseFoco(base2, conversa + "\n" + rasc).slice(0, 2500) },
       { role: "user", content: `Ficha:
 ${String(b.ficha || "").slice(0, 1e3)}
 
@@ -6386,7 +6416,7 @@ JSON: {"proximo":"pr\xF3ximo passo em at\xE9 12 palavras (ex.: mandar o link do 
   } catch (e) {
     return { pulado: true };
   }
-  return { proximo: String(j.proximo || "").slice(0, 120), acao: String(j.acao || "nenhuma"), sugestao: String(j.sugestao || "").trim().slice(0, 1200), alerta: String(j.alerta || "").trim().slice(0, 240), risco: ["baixo", "medio", "alto"].includes(j.risco) ? j.risco : "baixo" };
+  return { proximo: String(j.proximo || "").slice(0, 120), acao: String(j.acao || "nenhuma"), sugestao: textoLimpoIA(String(j.sugestao || "")).slice(0, 1200), alerta: textoLimpoIA(String(j.alerta || "")).slice(0, 240), risco: ["baixo", "medio", "alto"].includes(j.risco) ? j.risco : "baixo" };
 }
 async function alertaRisco(b, eu) {
   const key = String(b.key || "").slice(0, 120);
@@ -10279,6 +10309,8 @@ var log3 = (eu, acao, alvo, detalhe) => db.collection("logs").add({ em: Date.now
 });
 async function cancelar(b, eu) {
   const { ref, v } = await vendaDe(eu, b.vendaId), motivo = String(b.motivo || "").trim().slice(0, 300);
+  // 12/12 noite: o SOLUTION não cancela. Ele pede ao suporte técnico (com a matrícula do vendedor ou do gerente da venda) e o técnico cancela.
+  if (eu.role === "SUPORTE" && !eu.tecnico) throw erro22("O SOLUTION n\xE3o cancela vendas. Pe\xE7a o cancelamento ao suporte t\xE9cnico (no CRM, bot\xE3o Cancelar venda do contrato), com a matr\xEDcula do vendedor ou do gerente da venda. O t\xE9cnico cancela e avisa o vendedor.", 409, { suporteTecnico: true });
   if (motivo.length < 3) throw erro22("Escreva o motivo do cancelamento");
   if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw erro22(`A venda n\xBA ${v.numero} j\xE1 est\xE1 ${String(v.status).toLowerCase()}`);
   const entrada = +(v.entradaPaga?.valor || 0);
@@ -10289,7 +10321,7 @@ async function cancelar(b, eu) {
   if (!EQUIPE.includes(eu.role) && (!ANTES.includes(v.status) || entrada > 0))
     throw erro22(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
   const agora = Date.now(), batch = db.batch();
-  const via = b.via === "nova-venda" ? "NOVA_VENDA" : b.atendimentoId ? "CHAT" : "CRM";
+  const via = b.via === "nova-venda" ? "NOVA_VENDA" : b.via === "suporte-tecnico" ? "SUPORTE_TECNICO" : b.atendimentoId ? "CHAT" : "CRM";
   batch.update(ref, { status: "CANCELADA", canceladoEm: agora, canceladoPor: eu.nome + (b.atendimentoId ? " (chat)" : ""), canceladoPorUid: eu.uid, canceladoVia: via, motivoCancelamento: motivo,
     ...v.assinadoEm ? { contratoCancelado: { em: agora, por: eu.nome, motivo } } : {} });
   if (v.aparelhoToken) batch.set(db.collection("aparelhos").doc(v.aparelhoToken), { status: "CANCELADO" }, { merge: true });
@@ -10324,7 +10356,7 @@ async function cancelar(b, eu) {
     if (apagadas) await ref.update({ parcelas }).catch(() => {
     });
   }
-  await log3(eu, "Venda cancelada" + (via === "NOVA_VENDA" ? " na Nova venda" : b.atendimentoId ? " pelo chat" : " pelo CRM"), ref.id, `n\xBA ${v.numero} \xB7 ${motivo}${estoque2 ? ` \xB7 IMEI ${estoque2} voltou ao estoque` : ""}${entrada ? ` \xB7 entrada de R$ ${entrada.toFixed(2)} a devolver` : ""}`);
+  await log3(eu, "Venda cancelada" + (via === "NOVA_VENDA" ? " na Nova venda" : via === "SUPORTE_TECNICO" ? " pelo suporte t\xE9cnico" : b.atendimentoId ? " pelo chat" : " pelo CRM"), ref.id, `n\xBA ${v.numero} \xB7 ${motivo}${estoque2 ? ` \xB7 IMEI ${estoque2} voltou ao estoque` : ""}${entrada ? ` \xB7 entrada de R$ ${entrada.toFixed(2)} a devolver` : ""}`);
   return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada, contrato: !!v.assinadoEm };
 }
 async function cadastro(b, eu) {
@@ -10645,7 +10677,7 @@ var ST_SENHA_PADRAO = "nx-12345";
 var ST_SLA_PADRAO = { CRITICA: { resp: 30, resol: 480 }, ALTA: { resp: 120, resol: 1440 }, MEDIA: { resp: 240, resol: 2880 }, BAIXA: { resp: 480, resol: 4320 } };
 var ST_CATEGORIAS = {
   "Acesso e login": { nivel: "N1", modulo: "Login e usuários", sub: ["Senha", "Matrícula", "Verificação em duas etapas", "Acesso bloqueado", "Treinamento obrigatório"] },
-  "Vendas e contratos": { nivel: "N1", modulo: "Vendas", sub: ["Proposta", "Contrato", "Assinatura", "Entrada", "Protocolo da venda", "Reset de vendas"] },
+  "Vendas e contratos": { nivel: "N1", modulo: "Vendas", sub: ["Proposta", "Contrato", "Assinatura", "Entrada", "Protocolo da venda", "Reset de vendas", "Cancelamento de venda"] },
   "Análise de crédito": { nivel: "N2", modulo: "Motor de crédito", sub: ["Motor Nexum", "Pré-análise", "Documentos", "Análise on-line"] },
   "Trava do aparelho": { nivel: "N2", modulo: "Trava", sub: ["Instalação por QR", "Instalação por USB", "Trava não confirmou", "Liberação", "IMEI"] },
   "Pagamentos e cobrança": { nivel: "N2", modulo: "Financeiro", sub: ["Pix", "Boleto e carnê", "Baixa de parcela", "Asaas", "Repasse"] },
@@ -10657,11 +10689,11 @@ var ST_CATEGORIAS = {
   "Melhoria ou solicitação": { nivel: "N1", modulo: "Produto", sub: ["Sugestão", "Novo recurso", "Dúvida de uso"] }
 };
 var ST_GRUPO_ERRO = { acesso: "Acesso e login", venda: "Vendas e contratos", pagamento: "Pagamentos e cobrança", credito: "Análise de crédito", loja: "Loja e cadastros", trava: "Trava do aparelho" };
-var ST_PERMS = ["responder", "nota", "status", "resetSenha", "linkSenha", "kbCriar", "escalar", "diagnostico", "bloquearUsuario", "incidentes", "resetMfa", "bloquearLoja", "bloquearCliente", "bloquearEquipe", "sessoes", "avisos", "resetVendas", "redistribuir", "kbAprovar", "relatoriosTodos", "monitor"];
+var ST_PERMS = ["responder", "nota", "status", "resetSenha", "linkSenha", "kbCriar", "escalar", "diagnostico", "bloquearUsuario", "incidentes", "resetMfa", "bloquearLoja", "bloquearCliente", "bloquearEquipe", "sessoes", "avisos", "resetVendas", "redistribuir", "kbAprovar", "relatoriosTodos", "monitor", "resetSolution"];
 var ST_NIVEL_PERMS = {
   N1: ["responder", "nota", "status", "resetSenha", "linkSenha", "kbCriar", "monitor"],
   N2: ["responder", "nota", "status", "resetSenha", "linkSenha", "kbCriar", "monitor", "escalar", "diagnostico", "bloquearUsuario", "incidentes", "resetMfa"],
-  N3: ["responder", "nota", "status", "resetSenha", "linkSenha", "kbCriar", "monitor", "escalar", "diagnostico", "bloquearUsuario", "incidentes", "resetMfa", "bloquearLoja", "bloquearCliente", "bloquearEquipe", "sessoes", "avisos", "resetVendas"]
+  N3: ["responder", "nota", "status", "resetSenha", "linkSenha", "kbCriar", "monitor", "escalar", "diagnostico", "bloquearUsuario", "incidentes", "resetMfa", "bloquearLoja", "bloquearCliente", "bloquearEquipe", "sessoes", "avisos", "resetVendas", "resetSolution"]
 };
 var ST_SUPERVISOR_PERMS = ["redistribuir", "kbAprovar", "relatoriosTodos", "escalar", "incidentes"];
 var _stCfg = null;
@@ -10990,6 +11022,26 @@ async function stAbrir(q, b) {
     venda = await stVendaPorProtocolo(b.vendaProtocolo);
     if (!venda) throw stErro("Não achei a venda com este protocolo (ex.: V261211-1234).", 404);
   }
+  if (!venda && b.vendaId) {
+    const vs = await stCol("vendas").doc(stTxt(b.vendaId, 80)).get();
+    if (!vs.exists) throw stErro("Venda não encontrada.", 404);
+    venda = { id: vs.id, ...vs.data() };
+  }
+  // 12/12 noite: pedido de cancelamento feito pelo SOLUTION. A matrícula informada autoriza: tem de ser do vendedor da venda ou do gerente da loja dela.
+  let pedidoCanc = null;
+  if (b.pedidoCancelamento) {
+    if (!venda) throw stErro("Informe a venda que deve ser cancelada.");
+    if (!u) throw stErro("Informe a matrícula do vendedor ou do gerente da venda.");
+    const autoriza = u.id === venda.vendedorUid || (u.role === "GERENTE" && !!u.lojaId && u.lojaId === venda.lojaId);
+    if (!autoriza) throw stErro("Esta matrícula não é do vendedor da venda nem do gerente da loja dela.", 403);
+    if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(venda.status)) throw stErro(`A venda nº ${venda.numero} já está ${String(venda.status).toLowerCase()}.`, 409);
+    const abertoCanc = (await stCol("suporteTecnico").where("vendaId", "==", venda.id).get()).docs.map((d) => d.data()).find((x) => x.aberto && x.pedidoCancelamento && x.pedidoCancelamento.status !== "FEITO");
+    if (abertoCanc) throw stErro(`Já existe um pedido de cancelamento aberto para esta venda (protocolo ${abertoCanc.protocolo}).`, 409);
+    const motivoC = stTxt(b.pedidoCancelamento.motivo, 300);
+    if (motivoC.length < 3) throw stErro("Escreva o motivo do cancelamento.");
+    pedidoCanc = { status: "PENDENTE", motivo: motivoC, em: agora, pedidoPor: q.nome, pedidoPorUid: q.uid, autorizadoPorUid: u.id, autorizadoPorNome: u.nome || "", autorizadoPorMatricula: u.codigo || "", autorizadoPorRole: u.role || "",
+      venda: { status: venda.status || "", entrada: +(venda.entradaPaga?.valor || 0), credito: +(venda.entradaCredito?.valor || 0), usado: !!venda.usado, assinado: !!venda.assinadoEm } };
+  }
   const cliente = b.clienteCpf ? await stDadosCliente(b.clienteCpf) : null;
   if (b.clienteCpf && !cliente) throw stErro("CPF do cliente inválido.");
   const texto = [desc, b.categoria, b.subcategoria, tipo === "RESET" ? "reset de senha" : ""].join(" ");
@@ -11005,6 +11057,7 @@ async function stAbrir(q, b) {
   }
   if (ST_PRI.includes(b.prioridade)) cl.prioridade = b.prioridade, cl.prioridadeManual = true;
   if (ST_NIVEL_N[b.nivel]) cl.nivel = b.nivel;
+  if (pedidoCanc) cl.categoria = "Vendas e contratos", cl.subcategoria = "Cancelamento de venda", cl.modulo = "Vendas";
   // duplicados: mesmo usuário com chamado aberto parecido, ou texto muito parecido
   const abertos = (await stCol("suporteTecnico").where("aberto", "==", true).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
   const dups = abertos.map((x) => ({ x, s: stSimilar(desc, x.descricao) + (u && x.usuarioUid === u.id ? 0.25 : 0) + (x.categoria === cl.categoria ? 0.1 : 0) })).filter((y) => y.s >= 0.45).sort((a, b2) => b2.s - a.s).slice(0, 5).map((y) => y.x.id);
@@ -11019,9 +11072,10 @@ async function stAbrir(q, b) {
     classificacao: { origem: cl.origem, resumo: cl.resumo || "", causas: cl.causas || [], codigos: cl.codigos || [], manual: !!cl.prioridadeManual },
     possiveisDuplicados: dups, sla,
     cliente: cliente ? { cpfMasc: cliente.cpfMasc, nome: cliente.nome, contratos: cliente.contratos, ativos: cliente.ativos } : null, clienteCpfHash: cliente ? await stHash(cliente.cpf) : "",
-    vendaProtocolo: venda ? String(b.vendaProtocolo).toUpperCase() : "", vendaId: venda?.id || "", vendaNumero: venda?.numero || "", vendaStatus: venda?.status || "",
+    vendaProtocolo: venda ? String(b.vendaProtocolo || "").toUpperCase() : "", vendaId: venda?.id || "", vendaNumero: venda?.numero || "", vendaStatus: venda?.status || "",
     atendimentoId: stTxt(b.atendimentoId, 80), contexto: b.contexto && typeof b.contexto === "object" ? { url: stTxt(b.contexto.url, 300), erro: stTxt(b.contexto.erro, 600), navegador: stTxt(b.contexto.navegador, 200), tela: stTxt(b.contexto.tela, 80) } : null,
     anexos: stAnexosOk(b.anexos), tecnicoUid: "", tecnicoNome: "",
+    ...pedidoCanc ? { pedidoCancelamento: pedidoCanc } : {},
     criadoEm: agora, criadoPor: q.nome, criadoPorUid: q.uid, criadoPorRole: q.role, atualizadoEm: agora,
     lidoUsuario: false, naoLidoUsuario: false, naoLidoSolution: false, naoLidoTecnico: true, reaberturas: 0, msgsPublicas: 1
   };
@@ -11032,6 +11086,7 @@ async function stAbrir(q, b) {
   await stCol("suporteTecnico").doc(protocolo).set(doc);
   await stMensagem(protocolo, { de: "SOLUTION", porNome: q.nome, porUid: q.uid, texto: doc.descricao, anexos: doc.anexos, tipo: "abertura" });
   await stAudit(q, "Abriu o chamado", protocolo, `${ST_PRI_NOME[doc.prioridade]} · ${doc.categoria} · ${doc.usuarioNome} (${doc.matricula || origem})`);
+  if (pedidoCanc) await stAudit(q, "Pediu o cancelamento de uma venda", protocolo, `venda nº ${doc.vendaNumero} · autorizado por ${pedidoCanc.autorizadoPorNome} (${pedidoCanc.autorizadoPorMatricula}) · ${pedidoCanc.motivo}`, { critica: true });
   await stAudit(cl.origem === "ia" ? ST_IA_ATOR : ST_SISTEMA, cl.origem === "ia" ? "IA classificou o chamado" : "Classificação automática por regras", protocolo, `${doc.categoria} / ${doc.subcategoria} · prioridade ${ST_PRI_NOME[doc.prioridade]} · nível ${doc.nivel}${cl.resumo ? " · " + cl.resumo : ""}`);
   if (doc.tecnicoUid) {
     await stAudit(ST_SISTEMA, "Atribuído automaticamente", protocolo, `${doc.tecnicoNome} (${doc.nivel})`);
@@ -11046,6 +11101,29 @@ async function stAbrir(q, b) {
     }
   }
   return { ok: true, protocolo, prioridade: doc.prioridade, nivel: doc.nivel, categoria: doc.categoria, tecnico: doc.tecnicoNome, prazoHoras: Math.round((sla.resolucaoAte - agora) / 36e5), possiveisDuplicados: dups };
+}
+// 12/12 noite: o técnico cancela a venda do pedido feito pelo SOLUTION e o vendedor (ou gerente) que autorizou recebe a resposta
+async function stCancelarVendaTec(q, b) {
+  stPode(q, "responder");
+  if (!["DONO", "TECNICO"].includes(q.role)) throw stErro("Só a equipe técnica cancela a venda.", 403);
+  const { c } = await stChamado(b.id), p = c.pedidoCancelamento;
+  if (!p || !c.vendaId) throw stErro("Este chamado não tem pedido de cancelamento de venda.");
+  if (p.status === "FEITO") throw stErro("A venda deste chamado já foi cancelada.", 409);
+  if (!c.aberto && c.v2) throw stErro("Este chamado já foi encerrado. Reabra antes de cancelar.");
+  const motivo = stTxt(b.motivo || p.motivo, 300);
+  if (motivo.length < 3) throw stErro("Escreva o motivo do cancelamento.");
+  const eu = { uid: q.uid, nome: `${q.nome} (suporte técnico)`, role: "SUPORTE", tecnico: true };
+  const r = await cancelar({ vendaId: c.vendaId, via: "suporte-tecnico", motivo: `${motivo} · pedido ${c.protocolo}, autorizado por ${p.autorizadoPorNome} (${p.autorizadoPorMatricula})` }, eu);
+  const agora = Date.now();
+  await stCol("suporteTecnico").doc(c.id).set({ pedidoCancelamento: { ...p, status: "FEITO", feitoEm: agora, feitoPor: q.nome, feitoPorUid: q.uid, motivoFinal: motivo, resultado: { estoque: r.estoque || "", cobrancasApagadas: r.apagadas || 0, entrada: r.entrada || 0, contrato: !!r.contrato } }, vendaStatus: "CANCELADA", atualizadoEm: agora }, { merge: true });
+  await stAudit(q, "Cancelou a venda do pedido", c.id, `venda nº ${r.numero} · ${motivo}${r.entrada ? ` · entrada de R$ ${r.entrada.toFixed(2)} a devolver` : ""}`, { critica: true });
+  const brl2 = (x) => "R$ " + (+x).toFixed(2).replace(".", ",");
+  const texto = [`A venda nº ${r.numero} foi cancelada pelo suporte técnico.`, `Motivo: ${motivo}`,
+    r.contrato ? "O contrato assinado ficou marcado como cancelado." : "", r.estoque ? `O aparelho (IMEI ${r.estoque}) voltou ao estoque da loja.` : "",
+    r.entrada ? `A entrada de ${brl2(r.entrada)} precisa ser devolvida ao cliente (fica registrado na venda).` : "",
+    `Protocolo: ${c.protocolo}`].filter(Boolean).join("\n");
+  const env = await stResponder(q, { id: c.id, texto, email: true, sistema: true }, false);
+  return { ok: true, numero: r.numero, estoque: r.estoque || "", entrada: r.entrada || 0, contrato: !!r.contrato, avisado: c.usuarioNome || "", emailOk: env.emailOk, emailMotivo: env.emailMotivo };
 }
 async function stHash(t) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("st:" + t)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
@@ -11072,9 +11150,41 @@ async function stAlertaEmail(assunto, texto, tecUid = "") {
 }
 // ---------- respostas prontas, registro de publicações e plantão (12/12) ----------
 var ST_RP_CAT = ["Acesso e senha", "Trava e aparelho", "Pagamento", "Venda e cadastro", "Sistema fora do ar", "Outros"];
+var ST_RP_PADRAO = [
+  ["Acesso e senha", "Acesso liberado", "Olá, {nome}. O seu acesso foi liberado. Saia do portal, entre de novo e confira se está tudo certo. Se ainda der erro, responda este chamado com um print da tela.\nProtocolo {protocolo}."],
+  ["Acesso e senha", "Senha redefinida", "Olá, {nome}. A sua senha foi redefinida. No próximo acesso, entre com a senha temporária que chegou no seu e-mail e crie uma senha nova.\nProtocolo {protocolo}."],
+  ["Trava e aparelho", "Instalar a trava de novo", "Olá, {nome}. Para instalar a trava de novo:\n1. Restaure o celular de fábrica, sem conta Google.\n2. Conecte no Wi-Fi.\n3. Na tela de boas-vindas, toque 6 vezes no espaço vazio para abrir o leitor de QR code.\n4. Leia o QR code da venda.\n5. Espere a tela verde: a venda conclui sozinha. Se o QR não funcionar, instale pelo cabo USB (não vale para Xiaomi, Redmi e POCO).\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "instalar-trava"],
+  ["Trava e aparelho", "Aparelho liberado", "Olá, {nome}. O aparelho foi liberado. Peça ao cliente para deixar o celular conectado à internet por alguns minutos para receber a liberação.\nProtocolo {protocolo}."],
+  ["Pagamento", "Pagamento confirmado", "Olá, {nome}. O pagamento foi confirmado e a parcela já aparece como paga. A liberação do aparelho acontece sozinha com o celular conectado à internet.\nProtocolo {protocolo}."],
+  ["Pagamento", "Pedir o comprovante", "Olá, {nome}. Para conferir o pagamento, precisamos do comprovante (foto ou PDF) com a data, o valor e o nome de quem pagou. Responda este chamado com o arquivo.\nProtocolo {protocolo}."],
+  ["Venda e cadastro", "Venda cancelada", "Olá, {nome}. A venda foi cancelada conforme o pedido. O contrato foi anulado e o aparelho voltou ao estoque da loja.\nProtocolo {protocolo}."],
+  ["Venda e cadastro", "Cadastro corrigido", "Olá, {nome}. Os dados do cadastro foram corrigidos. Confira na venda e, se ainda houver algo errado, responda este chamado.\nProtocolo {protocolo}."],
+  ["Venda e cadastro", "Pedir mais informações", "Olá, {nome}. Para seguir com o chamado, precisamos de: número da venda (ou protocolo), print da tela com o erro e o horário em que aconteceu.\nProtocolo {protocolo}."],
+  ["Sistema fora do ar", "Instabilidade em análise", "Olá, {nome}. Estamos com uma instabilidade no sistema e a equipe técnica já está trabalhando nisso. Avisaremos por aqui assim que normalizar.\nProtocolo {protocolo}."],
+  ["Sistema fora do ar", "Sistema normalizado", "Olá, {nome}. O sistema voltou a funcionar normalmente. Atualize a página (ou saia e entre de novo) e tente outra vez.\nProtocolo {protocolo}."],
+  ["Outros", "Encaminhado à equipe especializada", "Olá, {nome}. Encaminhamos o seu chamado para a equipe especializada. Você recebe a resposta por e-mail e no sininho do portal.\nProtocolo {protocolo}."],
+  ["Outros", "Chamado resolvido", "Olá, {nome}. O seu chamado foi resolvido. Se o problema voltar, responda por aqui.\nProtocolo {protocolo}."],
+  ["Trava e aparelho", "Cliente: celular bloqueado", "Olá, {nome}. O celular do cliente bloqueia quando tem parcela em atraso. Para liberar:\n1. Na própria tela de bloqueio, o cliente toca em Pagar agora com Pix e paga pelo app do banco.\n2. Com a internet ligada, o celular libera sozinho alguns minutos depois que o pagamento cai.\n3. Se ele já pagou, peça para tocar em Já paguei: verificar agora.\n4. Sem internet, a loja pode passar o código de liberação que aparece na tela.\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "celular-bloqueado"],
+  ["Pagamento", "Cliente: pagar a parcela pelo Pix", "Olá, {nome}. O cliente paga a parcela sozinho pelo app NexumCell:\n1. Abrir o app e conferir a próxima parcela na tela inicial.\n2. Tocar em Pagar com Pix: o código sai com o valor do dia.\n3. Tocar em Copiar código e colar no app do banco.\n4. Se pagou e não liberou, tocar em Já paguei: verificar agora, com a internet ligada.\nTambém dá para pagar pela área do cliente: https://nexumrh.github.io/cliente/\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "pagar-pix"],
+  ["Pagamento", "Cliente: entrar na área do cliente", "Olá, {nome}. O cliente entra na área do cliente em https://nexumrh.github.io/cliente/ com:\n1. O CPF do titular do contrato.\n2. A data de nascimento do documento.\n3. Os 4 últimos números do celular informado na compra.\nLá ele vê as parcelas, paga pelo Pix com o valor do dia e baixa o contrato.\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "portal-cliente"],
+  ["Venda e cadastro", "Passo a passo da venda", "Olá, {nome}. A venda tem 8 passos, nesta ordem:\n1. Documento: frente e verso, sem reflexo.\n2. Biometria: se a câmera do notebook não ajudar, o cliente faz pelo QR no celular.\n3. Contato e renda: dois telefones do próprio cliente.\n4. Análise: aguarde o resultado na tela.\n5. Aparelho: leia o IMEI com o botão Ler ou disque *#06#.\n6. Contrato: o cliente lê, aceita e assina.\n7. Entrada: registre a forma de pagamento.\n8. Trava: só entregue o aparelho com a tela verde.\nGuia completo com as telas: https://nexumrh.github.io/guia/\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "nova-venda"],
+  ["Venda e cadastro", "Aparelho fora do estoque (IMEI)", "Olá, {nome}. O IMEI informado não está no estoque da loja. Para resolver:\n1. Confira o IMEI na caixa e discando *#06# no aparelho.\n2. Gerente: abra Estoque no portal do gerente e cadastre o aparelho com o IMEI certo.\n3. Volte na venda e informe o IMEI de novo.\nPortal do gerente: https://nexumrh.github.io/gerente/\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "imei"],
+  ["Venda e cadastro", "Cadastrar o notebook da loja", "Olá, {nome}. As vendas só saem de um notebook aprovado. Para cadastrar:\n1. Dentro da loja, abra Meu notebook no menu do portal.\n2. Permita a localização quando o navegador pedir.\n3. Aguarde a aprovação: a situação aparece na própria tela.\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "notebook"],
+  ["Venda e cadastro", "Venda fora da loja (localização)", "Olá, {nome}. O código 403 aparece quando a localização do notebook não bate com a da loja. Para resolver:\n1. Faça a venda dentro da loja, no notebook aprovado.\n2. Clique no cadeado ao lado do endereço do portal, em Localização escolha Permitir.\n3. Recarregue a página e tente de novo.\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "localizacao"],
+  ["Venda e cadastro", "Loja sem licenças", "Olá, {nome}. A loja ficou sem licenças para a venda (1 licença a cada 12 parcelas). A proposta fica salva, não precisa refazer:\n1. O gerente abre Licenças no portal do gerente.\n2. Compra a quantidade que precisa.\n3. Assim que o pagamento cai, a venda libera e continua de onde parou.\nPortal do gerente: https://nexumrh.github.io/gerente/\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "licencas"],
+  ["Acesso e senha", "Concluir o treinamento obrigatório", "Olá, {nome}. As vendas ficam bloqueadas até concluir os módulos obrigatórios do treinamento:\n1. Abra Treinamento no menu do portal.\n2. Toque em Assistir em cada módulo marcado como obrigatório.\n3. Faça a prova no final de cada um.\nAs vendas liberam assim que você terminar.\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "treinamento"],
+  ["Acesso e senha", "Portal travado: limpar e recarregar", "Olá, {nome}. Para o portal voltar ao normal:\n1. No computador, aperte Ctrl + Shift + R com o portal aberto (no Mac, Cmd + Shift + R).\n2. No celular, feche a aba ou o app e abra de novo.\n3. Se continuar, saia do portal e entre de novo com o seu ID e a sua senha.\n4. Se ainda der erro, responda este chamado com um print da tela e o código do erro.\nMandei junto uma imagem com todos os passos e um vídeo curto mostrando cada tela.\nProtocolo {protocolo}.", "recarregar"]
+];
+// 12/12: kits de solução (imagem com os passos e vídeo curto), feitos a partir das telas reais do guia. Os arquivos ficam em dono/suporte-tecnico/midia/.
+var ST_KITS = [{"id": "instalar-trava", "titulo": "Instalar a trava no aparelho", "quem": "vendedor e gerente", "passos": ["Abra o passo da trava", "Prepare o aparelho", "Leia o QR da venda", "Espere a tela verde", "Se o QR não funcionar"], "arquivos": ["instalar-trava-passos.jpg", "instalar-trava-video.mp4"]}, {"id": "nova-venda", "titulo": "Fazer uma venda do começo ao fim", "quem": "vendedor e gerente", "passos": ["Documento", "Biometria", "Contato e renda", "Aparelho e IMEI", "Contrato e assinatura", "Entrada"], "arquivos": ["nova-venda-passos.jpg", "nova-venda-video.mp4"]}, {"id": "imei", "titulo": "Aparelho fora do estoque ou IMEI recusado", "quem": "vendedor e gerente", "passos": ["Confira o IMEI", "Gerente: abra o Estoque", "Cadastre o aparelho", "Volte para a venda"], "arquivos": ["imei-passos.jpg", "imei-video.mp4"]}, {"id": "notebook", "titulo": "Cadastrar o notebook da loja", "quem": "vendedor e gerente", "passos": ["Abra Meu notebook", "Veja a situação", "Espere a aprovação"], "arquivos": ["notebook-passos.jpg", "notebook-video.mp4"]}, {"id": "treinamento", "titulo": "Concluir o treinamento obrigatório", "quem": "vendedor e gerente", "passos": ["Abra Treinamento", "Assista e faça a prova", "Vendas liberadas"], "arquivos": ["treinamento-passos.jpg", "treinamento-video.mp4"]}, {"id": "pagar-pix", "titulo": "Cliente: pagar a parcela pelo Pix", "quem": "cliente", "passos": ["Abra o app NexumCell", "Pagar com Pix", "Copie o código", "Já pagou e não liberou?"], "arquivos": ["pagar-pix-passos.jpg", "pagar-pix-video.mp4"]}, {"id": "celular-bloqueado", "titulo": "Cliente: celular bloqueado", "quem": "cliente", "passos": ["Motivo do bloqueio", "Pague pela própria tela", "Falar com a NexumCell", "Sem internet"], "arquivos": ["celular-bloqueado-passos.jpg", "celular-bloqueado-video.mp4"]}, {"id": "portal-cliente", "titulo": "Cliente: entrar na área do cliente", "quem": "cliente", "passos": ["CPF", "Data de nascimento", "Final do celular", "Pagar ou ver o contrato"], "arquivos": ["portal-cliente-passos.jpg", "portal-cliente-video.mp4"]}, {"id": "licencas", "titulo": "Loja sem licenças para vender", "quem": "gerente", "passos": ["Abra Licenças", "Compre mais licenças", "Venda liberada"], "arquivos": ["licencas-passos.jpg", "licencas-video.mp4"]}, {"id": "recarregar", "titulo": "Portal travado ou com erro: limpar e recarregar", "quem": "todos os portais", "passos": ["Recarregue sem cache", "Feche e abra de novo", "Entre de novo"], "arquivos": ["recarregar-passos.jpg", "recarregar-video.mp4"]}, {"id": "localizacao", "titulo": "Venda fora da loja: liberar a localização", "quem": "vendedor e gerente", "passos": ["Libere a localização", "Venda dentro da loja"], "arquivos": ["localizacao-passos.jpg", "localizacao-video.mp4"]}];
+var stKit = (id) => {
+  const k = ST_KITS.find((x) => x.id === id);
+  return k ? { id: k.id, titulo: k.titulo, arquivos: k.arquivos } : null;
+};
 async function stRpListar() {
-  const l = (await stCol("suporteRespostas").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
-  return { ok: true, respostas: l.sort((a, b) => String(a.categoria).localeCompare(String(b.categoria)) || String(a.titulo).localeCompare(String(b.titulo))) };
+  const salvas = (await stCol("suporteRespostas").get()).docs.map((d) => ({ id: d.id, ...d.data() })), tit = new Set(salvas.map((r) => stNorm(r.titulo)));
+  const l = [...salvas, ...ST_RP_PADRAO.filter(([, t]) => !tit.has(stNorm(t))).map(([categoria, titulo, texto, kit], i) => ({ id: "padrao-" + (i + 1), categoria, titulo, texto, padrao: true, ...kit && stKit(kit) ? { midia: stKit(kit) } : {} }))];
+  return { ok: true, kits: ST_KITS.map((k) => ({ id: k.id, titulo: k.titulo, quem: k.quem, passos: k.passos, arquivos: k.arquivos })), respostas: l.sort((a, b) => String(a.categoria).localeCompare(String(b.categoria)) || String(a.titulo).localeCompare(String(b.titulo))) };
 }
 async function stRpSalvar(q, b) {
   if (q.role !== "DONO") stPode(q, "kbAprovar");
@@ -11366,18 +11476,19 @@ async function stHistoricoTexto(id) {
   const [ms, ins] = await Promise.all([stCol("suporteTecnico").doc(id).collection("mensagens").get(), stCol("suporteTecnico").doc(id).collection("interno").get()]);
   return [...ms.docs.map((d) => ({ ...d.data(), pub: true })), ...ins.docs.map((d) => ({ ...d.data(), pub: false }))].sort((a, b) => (a.em || 0) - (b.em || 0)).map((m) => `[${new Date((m.em || 0) - 3 * 36e5).toISOString().slice(5, 16).replace("T", " ")}] ${m.pub ? "PÚBLICA" : "INTERNA"} ${m.de || ""} ${m.porNome || ""}: ${String(m.texto || "").slice(0, 700)}`).join("\n");
 }
+var ST_PORTAIS_IA = "vendedor https://nexumrh.github.io/vendedor/, gerente https://nexumrh.github.io/gerente/, cliente https://nexumrh.github.io/cliente/, guia com as telas https://nexumrh.github.io/guia/, treinamento https://nexumrh.github.io/dono/treino/";
 async function stIAAcao(q, b) {
   stPode(q, "responder");
   const { c } = await stChamado(b.id), tipo = String(b.tipo || "");
   const ctx = { protocolo: c.protocolo, status: c.status, prioridade: c.prioridade, nivel: c.nivel, categoria: c.categoria, subcategoria: c.subcategoria, modulo: c.modulo, descricao: c.descricao, perfil: c.role, loja: c.lojaNome, venda: c.vendaProtocolo ? { protocolo: c.vendaProtocolo, status: c.vendaStatus } : null, codigosErro: (c.classificacao?.codigos || []).map((k) => resolucaoTexto(k)) };
-  const base = `Você é a IA do suporte técnico da NexumCell. Regras: escreva em português do Brasil; use só os dados recebidos e a base de conhecimento; nunca afirme que o problema foi resolvido nem invente ações que ninguém fez; se faltar informação, diga o que precisa ser verificado.`;
+  const base = `Você é a IA do suporte técnico da NexumCell. Regras: escreva em português do Brasil; use só os dados recebidos e a base de conhecimento; nunca afirme que o problema foi resolvido nem invente ações que ninguém fez; se faltar informação, diga o que precisa ser verificado. Escreva em texto simples, sem markdown: nada de asteriscos, cerquilhas, crases, linhas de ==== ou ----. Nunca invente menus, botões ou caminhos do sistema; se não souber onde fica, diga que vai confirmar com a equipe. Cancelamento de venda: o vendedor ou o gerente cancela sozinho uma venda que ainda está em aberto (não ativa e sem entrada recebida) na tela Nova venda, no botão Cancelar venda do cartão ID DA VENDA. Nos outros casos (venda ativa, entrada já paga, usado na troca) o atendente SOLUTION não cancela: ele abre um pedido de cancelamento ao suporte técnico, com a matrícula do vendedor ou do gerente da venda, e o técnico cancela e avisa o vendedor. Não existe menu Vendas > Cancelamento.`;
   let out = null;
   if (tipo === "resumo") {
     const h = await stHistoricoTexto(c.id);
     out = await stIA([{ role: "system", content: base + " Resuma o histórico em até 6 tópicos curtos: problema, o que já foi feito, situação atual e próximo passo." }, { role: "user", content: JSON.stringify(ctx) + "\nHISTÓRICO:\n" + h.slice(-9e3) }], { max: 600 });
   } else if (tipo === "resposta") {
     const [kb, par, h] = await Promise.all([stKbBuscar(`${c.descricao} ${c.categoria} ${c.subcategoria}`), stParecidos(c, 3), stHistoricoTexto(c.id)]);
-    out = await stIA([{ role: "system", content: base + " Escreva uma sugestão de resposta ao usuário (vendedor ou gerente de loja), educada, em passos numerados quando houver procedimento, sem prometer o que não foi feito. O técnico vai revisar antes de enviar. Termine sem assinatura." }, { role: "user", content: JSON.stringify(ctx) + "\nBASE DE CONHECIMENTO:\n" + JSON.stringify(kb) + "\nCHAMADOS PARECIDOS JÁ RESOLVIDOS:\n" + JSON.stringify(par.filter((p) => p.resolucao)) + "\nHISTÓRICO:\n" + h.slice(-5e3) }], { max: 700 });
+    out = await stIA([{ role: "system", content: base + " Escreva uma sugestão de resposta ao usuário (vendedor ou gerente de loja), educada e completa: comece com uma frase dizendo o que está acontecendo, depois o passo a passo numerado, com o nome exato da tela e do botão quando eles estiverem na base de conhecimento, e no fim o que fazer se não resolver. Quando um passo acontece em um portal, inclua o endereço dele desta lista: " + ST_PORTAIS_IA + ". Não prometa o que não foi feito. O técnico vai revisar antes de enviar. Termine sem assinatura. Depois do texto, na última linha, escreva KIT: seguido do id do kit de imagens e vídeo que mostra esse passo a passo, ou KIT: nenhum se nenhum servir. Kits: " + ST_KITS.map((k) => `${k.id} (${k.titulo})`).join("; ") + "." }, { role: "user", content: JSON.stringify(ctx) + "\nBASE DE CONHECIMENTO:\n" + JSON.stringify(kb) + "\nCHAMADOS PARECIDOS JÁ RESOLVIDOS:\n" + JSON.stringify(par.filter((p) => p.resolucao)) + "\nHISTÓRICO:\n" + h.slice(-5e3) }], { max: 700 });
   } else if (tipo === "procedimento") {
     const kb = await stKbBuscar(`${c.descricao} ${c.categoria} ${c.subcategoria}`);
     out = await stIA([{ role: "system", content: base + " Sugira ao técnico um procedimento de resolução em passos numerados, citando o artigo da base quando usar um. Diga também se recomenda escalar (N2/N3) e por quê." }, { role: "user", content: JSON.stringify(ctx) + "\nBASE DE CONHECIMENTO:\n" + JSON.stringify(kb) }], { max: 700 });
@@ -11389,8 +11500,14 @@ async function stIAAcao(q, b) {
     return { ok: true, sugestao: j, ia: true };
   } else throw stErro("Tipo de ajuda da IA desconhecido.");
   if (!out) throw stErro("A IA não está disponível agora (confira a chave do Groq em Configurações do Dono).", 503);
+  let midia = null;
+  const mk = String(out).match(/\n?[ \t]*KIT:[ \t]*([A-Za-z-]+)[ .]*\s*$/);
+  if (mk) {
+    out = String(out).slice(0, mk.index).trimEnd();
+    if (tipo === "resposta") midia = stKit(mk[1].toLowerCase());
+  }
   await stAudit(ST_IA_ATOR, "IA gerou " + ({ resumo: "resumo do histórico", resposta: "sugestão de resposta", procedimento: "sugestão de procedimento" })[tipo], c.id, `pedido por ${q.nome}`);
-  return { ok: true, texto: out, ia: true };
+  return { ok: true, texto: out, ia: true, ...midia ? { midia } : {} };
 }
 // ---------- diagnóstico inteligente (só leitura; nada é alterado sem um técnico) ----------
 async function stDiagnosticar(q, b) {
@@ -11434,6 +11551,7 @@ async function stDiagnosticar(q, b) {
     falhas.forEach((f) => achados.push({ t: `Monitoramento: ${f.nome} com falha`, d: `${f.detalhe || ""} (verificado ${new Date((f.em || 0) - 3 * 36e5).toISOString().slice(11, 16)})`, g: "alta", modulo: f.modulo || "Servidor e banco de dados" }));
   }
   achados.forEach((a) => a.modulo && modulos.add(a.modulo));
+  achados.forEach((a) => Object.assign(a, stSolucaoAchado(a)));
   const [par, kb] = await Promise.all([stParecidos(c, 5), stKbBuscar(`${c.descricao} ${c.categoria} ${c.subcategoria}`)]);
   const recomendacoes = [];
   if (achados.some((a) => /desativado|bloquead/i.test(a.t))) recomendacoes.push("Confirmar com o Dono ou o gerente se o bloqueio é devido antes de desbloquear.");
@@ -11466,6 +11584,177 @@ async function stAlvoUsuario(b) {
 async function stEncerrarSessoes(uid) {
   await stIdentity("accounts:update", { localId: uid, validSince: String(Math.floor(Date.now() / 1e3)) });
   await stCol("mfa").doc(uid).set({ sessoes: [], em: {} }, { merge: true });
+}
+// 12/12 noite: gravações em lotes (uma chamada ao banco a cada 400 gravações ou ~3 MB), para caber no plano grátis (50 chamadas por vez)
+async function stCommitLotes(ops) {
+  let lote = db.batch(), n = 0, tam = 0, commits = 0;
+  for (const o of ops) {
+    const t = o.d ? JSON.stringify(o.d).length : 120;
+    if (n && (n >= 400 || tam + t > 3e6)) {
+      await lote.commit();
+      commits++;
+      lote = db.batch();
+      n = 0;
+      tam = 0;
+    }
+    if (o.op === "delete") lote.delete(o.ref);
+    else lote.set(o.ref, o.d, o.merge ? { merge: true } : {});
+    n++;
+    tam += t;
+  }
+  if (n) {
+    await lote.commit();
+    commits++;
+  }
+  return commits;
+}
+var stPartes = (l, n) => {
+  const r = [];
+  for (let i = 0; i < l.length; i += n) r.push(l.slice(i, i + n));
+  return r;
+};
+var ST_VENDA_FIM = ["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"];
+function stProtocoloVenda(v) {
+  const d = new Date((+v.criadoEm || 0) - 3 * 36e5).toISOString();
+  return `V${d.slice(2, 4)}${d.slice(5, 7)}${d.slice(8, 10)}-${v.numero}`;
+}
+// reset de vendas recusadas e em análise: guarda cópia em vendasResetadas, devolve o IMEI ao estoque, cancela o token do aparelho e apaga a venda
+async function stResetarVendas(q, { lojaId = "", motivo = "", max = 300 } = {}) {
+  const lista = [...(await stCol("vendas").where("status", "==", "REPROVADA").get()).docs, ...(await stCol("vendas").where("status", "==", "ANALISE").get()).docs].filter((d) => !lojaId || d.data().lojaId === lojaId);
+  const sel = lista.slice(0, max), agora = Date.now(), ops = [], est = [];
+  for (const p of stPartes(sel.map((d) => d.id), 30)) est.push(...(await stCol("estoque").where("vendaId", "in", p).get()).docs);
+  const estDe = new Map(est.map((e) => [e.data().vendaId, e]));
+  let imeis = 0;
+  for (const d of sel) {
+    const v = d.data();
+    ops.push({ ref: stCol("vendasResetadas").doc(d.id), d: { ...v, vendaId: d.id, resetadoEm: agora, resetadoPor: q.nome, resetadoPorUid: q.uid, motivoReset: motivo } });
+    const e = estDe.get(d.id);
+    if (e && e.data().status !== "DISPONIVEL") {
+      imeis++;
+      ops.push({ ref: e.ref, d: { status: "DISPONIVEL", vendaId: "", vendidoEm: null, obs: `Voltou ao estoque: venda nº ${v.numero} apagada no reset do suporte técnico (${motivo})`, atualizadoEm: agora }, merge: true });
+    }
+    if (v.aparelhoToken) ops.push({ ref: stCol("aparelhos").doc(String(v.aparelhoToken)), d: { status: "CANCELADO", canceladoEm: agora, motivoCancelamento: "Reset de vendas recusadas e em análise" }, merge: true });
+  }
+  for (const d of sel) ops.push({ op: "delete", ref: d.ref });
+  if (ops.length) await stCommitLotes(ops);
+  return { n: sel.length, imeis, restantes: lista.length - sel.length };
+}
+// encerra as sessões da equipe em partes de 25 (cada pessoa é uma chamada ao login do Google); quem faz o reset fica de fora
+async function stSessoesEquipeLote(offset = 0, pular = "", n = 25) {
+  const eq = (await stCol("users").where("role", "in", ST_EQUIPE_ROLES).get()).docs.map((d) => d.id).filter((id) => id !== pular).sort();
+  const parte = eq.slice(offset, offset + n), validSince = String(Math.floor(Date.now() / 1e3));
+  let falhas = 0;
+  await Promise.all(parte.map((uid) => stIdentity("accounts:update", { localId: uid, validSince }).catch(() => {
+    falhas++;
+  })));
+  if (parte.length) await stCommitLotes(parte.map((uid) => ({ ref: stCol("mfa").doc(uid), d: { sessoes: [], em: {} }, merge: true })));
+  const feitos = offset + parte.length;
+  return { total: eq.length, feitos, falhas, proximo: feitos < eq.length ? feitos : null };
+}
+async function stAtendimentoPor(x) {
+  const p = stTxt(x, 60).replace(/^#/, "").replace(/\//g, "");
+  if (!p) throw stErro("Digite o protocolo do atendimento.");
+  let d = null;
+  if (/^\d+$/.test(p)) d = (await stCol("atendimentos").where("protocolo", "==", +p).limit(1).get()).docs[0] || (await stCol("atendimentos").where("protocolo", "==", p).limit(1).get()).docs[0] || null;
+  if (!d) {
+    const g = await stCol("atendimentos").doc(p).get();
+    if (g.exists) d = g;
+  }
+  if (!d) throw stErro("Atendimento não encontrado. Confira o protocolo.", 404);
+  return d;
+}
+// estado do SOLUTION para a tela de resets: quem está na presença e quantos atendimentos esperam
+async function stSolutionEstado(q) {
+  stPode(q, "resetSolution");
+  const [ats, pres] = await Promise.all([stCol("atendimentos").where("status", "==", "HUMANO").get(), stCol("plataforma").doc("presencaCrm").get()]);
+  const p = pres.data() || {}, agora = Date.now();
+  const esperando = ats.docs.filter((d) => {
+    const a = d.data();
+    return !(a.msgs || []).some((m) => m.de === "atendente" && !m.auto && (+m.em || 0) >= (+a.encaminhadoEm || 0));
+  }).length;
+  const pessoas = Object.entries(p).filter(([, x]) => x && typeof x === "object").map(([uid, x]) => ({ uid, nome: x.nome || uid, fila: x.fila || "", status: String(x.status || ""), em: +x.em || 0, online: agora - (+x.em || 0) < ONLINE_MS && !/^(off|pausa)/.test(String(x.status || "")) })).sort((a, b) => b.em - a.em);
+  return { ok: true, naFila: ats.size, esperando, pessoas };
+}
+// vendas de um vendedor (ou da loja de um gerente) para o técnico ver e cancelar
+async function stVendasUsuario(q, b) {
+  stPode(q, "responder");
+  let uid = stTxt(b.uid, 60);
+  if (!uid && b.chamadoId) uid = (await stChamado(b.chamadoId)).c.usuarioUid || "";
+  const u = uid ? await stUsuarioPor({ uid }) : await stUsuarioPor({ matricula: b.matricula, email: b.email });
+  if (!u) throw stErro("Usuário não encontrado (confira a matrícula ou o e-mail).", 404);
+  if (!["VENDEDOR", "GERENTE"].includes(u.role)) throw stErro("Esta pessoa não é vendedor nem gerente, então não tem vendas.");
+  if (u.role === "GERENTE" && !u.lojaId) throw stErro("O gerente não tem loja no cadastro.");
+  const docs = (await stCol("vendas").where(u.role === "GERENTE" ? "lojaId" : "vendedorUid", "==", u.role === "GERENTE" ? u.lojaId : u.id).get()).docs;
+  const so = b.filtro === "abertas" ? (v) => !ST_VENDA_FIM.includes(v.status) : () => true;
+  const vs = docs.map((d) => ({ id: d.id, ...d.data() })).filter(so).sort((a, c) => (+c.criadoEm || 0) - (+a.criadoEm || 0)).slice(0, 40);
+  const aps = new Map();
+  for (const p of stPartes([...new Set(vs.map((v) => v.aparelhoToken).filter(Boolean))].map((t) => stCol("aparelhos").doc(String(t))), 100))
+    for (const s2 of await db.getAll(...p)) if (s2.exists) aps.set(s2.id, s2.data());
+  const vendas = vs.map((v) => {
+    const ap = v.aparelhoToken ? aps.get(String(v.aparelhoToken)) : null, comb = +(typeof v.entrada === "object" ? v.entrada?.valor : v.entrada) || 0;
+    return {
+      id: v.id, numero: v.numero, protocolo: stProtocoloVenda(v), status: v.status || "", criadoEm: +v.criadoEm || 0,
+      cliente: String(v.clienteNome || "").split(" ").slice(0, 2).join(" "), cpf: v.clienteCpf ? stMascCpf(String(v.clienteCpf)) : "", vendedor: v.vendedorNome || "",
+      modelo: v.aparelho?.modelo || v.modelo || "", imei: v.aparelho?.imei || "", valor: +v.valor || 0,
+      entrada: { combinada: comb, paga: +(v.entradaPaga?.valor || 0) },
+      contrato: v.assinadoEm ? v.contratoCancelado ? "cancelado" : "assinado" : "não assinado",
+      trava: v.aparelhoToken ? ap ? String(ap.status || "sem status") : "sem registro" : "sem trava",
+      podeCancelar: !ST_VENDA_FIM.includes(v.status)
+    };
+  });
+  return { ok: true, usuario: { uid: u.id, nome: u.nome || "", role: u.role, matricula: u.codigo || "", lojaNome: u.lojaNome || "" }, total: docs.length, vendas };
+}
+// cancelamento feito pelo técnico a partir da lista de vendas (com ou sem chamado); o vendedor é avisado
+async function stCancelarVendaDireta(q, b) {
+  stPode(q, "responder");
+  if (!["DONO", "TECNICO"].includes(q.role)) throw stErro("Só a equipe técnica cancela a venda.", 403);
+  const motivo = stTxt(b.motivo, 300), chamadoId = stTxt(b.chamadoId, 40);
+  if (motivo.length < 4) throw stErro("Escreva o motivo do cancelamento (fica na auditoria).");
+  const vs = await stCol("vendas").doc(stTxt(b.vendaId, 80)).get();
+  if (!vs.exists) throw stErro("Venda não encontrada.", 404);
+  const v = vs.data(), eu = { uid: q.uid, nome: `${q.nome} (suporte técnico)`, role: "SUPORTE", tecnico: true };
+  const r = await cancelar({ vendaId: vs.id, via: "suporte-tecnico", motivo: `${motivo} · cancelada pelo suporte técnico${chamadoId ? " no chamado " + chamadoId : ""}` }, eu);
+  const brl2 = (x) => "R$ " + (+x).toFixed(2).replace(".", ",");
+  const texto = [`A venda nº ${r.numero} foi cancelada pelo suporte técnico.`, `Motivo: ${motivo}`,
+    r.contrato ? "O contrato assinado ficou marcado como cancelado." : "", r.estoque ? `O aparelho (IMEI ${r.estoque}) voltou ao estoque da loja.` : "",
+    r.entrada ? `A entrada de ${brl2(r.entrada)} precisa ser devolvida ao cliente (fica registrado na venda).` : ""].filter(Boolean).join("\n");
+  const avisos = [];
+  if (chamadoId) {
+    const env = await stResponder(q, { id: chamadoId, texto, email: true, sistema: true }, false).catch(() => null);
+    if (env) avisos.push("no chamado");
+  }
+  if (v.vendedorUid) {
+    await stCol("notificacoes").add({ em: Date.now(), para: v.vendedorUid, lojaId: v.lojaId || "", tipo: "VENDA_CANCELADA", lida: false, titulo: `Venda nº ${r.numero} cancelada pelo suporte técnico`, texto: texto.slice(0, 600), vendaId: vs.id }).then(() => avisos.push("no sininho do vendedor")).catch(() => {
+    });
+    if (!chamadoId) {
+      const vend = (await stCol("users").doc(String(v.vendedorUid)).get()).data();
+      if (vend?.email) {
+        const e = await stEmail(String(vend.email).toLowerCase(), `Venda nº ${r.numero} cancelada · NexumCell`, `Olá, ${String(vend.nome || "").split(" ")[0]}!\n\n${texto}\n\nEquipe técnica NexumCell`).catch(() => null);
+        if (e?.ok) avisos.push("por e-mail");
+      }
+    }
+  }
+  await stAudit(q, "Cancelou a venda", chamadoId || vs.id, `venda nº ${r.numero} · ${motivo}${r.entrada ? ` · entrada de R$ ${r.entrada.toFixed(2)} a devolver` : ""}`, { critica: true });
+  return { ok: true, numero: r.numero, estoque: r.estoque || "", entrada: r.entrada || 0, contrato: !!r.contrato, avisos };
+}
+// diagnóstico: o que o técnico faz e a mensagem pronta para o solicitante, para cada achado
+var ST_SOLUCOES = [
+  [/acesso do usu[aá]rio desativado/i, "Confirme com o Dono ou com o gerente se o bloqueio é devido. Se não for, use Desbloquear no cartão Solicitante.", "O seu acesso ao portal estava desativado. Já estamos conferindo com a responsável e avisamos aqui assim que for liberado.", "desbloquearUsuario"],
+  [/loja.*bloqueada/i, "Confira com o Dono o motivo do bloqueio da loja. Só desbloqueie com a autorização dele, em Ações técnicas, Lojas.", "A sua loja está bloqueada no sistema, por isso o acesso não abre. Já pedimos a confirmação ao Dono e avisamos aqui assim que a loja for liberada.", "desbloquearLoja"],
+  [/senha tempor[aá]ria/i, "Peça para a pessoa entrar com a senha provisória e criar a senha nova. Se ela perdeu a senha provisória, faça um novo reset de senha.", "Entre no portal com a sua matrícula e a senha provisória que enviamos. Na primeira entrada o sistema pede uma senha nova: crie uma senha só sua e guarde em lugar seguro.", "resetSenha"],
+  [/treinamento obrigat[oó]rio/i, "As vendas ficam bloqueadas até o treinamento terminar. Oriente a pessoa a concluir o treinamento no portal.", "As suas vendas estão bloqueadas porque o treinamento obrigatório ainda não foi concluído (código 315). Abra o Treinamento no portal, assista às aulas até o fim e faça a prova. Assim que terminar, as vendas liberam sozinhas.", ""],
+  [/sem sess[aã]o aprovada/i, "A pessoa precisa confirmar a verificação em duas etapas. Se trocou de celular ou apagou o app, use Redefinir autenticador.", "Para entrar, confirme o código da verificação em duas etapas. Se você trocou de celular ou apagou o Google Authenticator, avise aqui que redefinimos: no próximo acesso o sistema manda um código para o seu e-mail e você cadastra o app de novo.", "resetMfa"],
+  [/permiss[aã]o do banco/i, "Escalar para N3: conferir se as regras do Firestore publicadas são as mais novas e publicar de novo.", "Encontramos um erro de permissão no sistema (código 316) e a equipe técnica já está corrigindo. Enquanto isso, saia do portal e entre de novo. Avisamos aqui assim que estiver resolvido.", ""],
+  [/erro\(s\) registrados no portal/i, "Veja os erros mais repetidos acima. Peça um print da tela e oriente a pessoa a fechar e abrir o portal de novo.", "Vimos erros no seu portal nos últimos dias. Faça assim: 1) feche todas as abas do portal; 2) abra de novo pelo link de sempre; 3) entre com a sua matrícula e senha. Se o erro voltar, mande aqui um print da tela com a mensagem.", ""],
+  [/^Venda .* REPROVADA/i, "A venda foi recusada na análise de crédito. O suporte técnico não muda a decisão da análise; se for engano de cadastro, encaminhe ao Financeiro.", "A venda foi recusada na análise de crédito, e o suporte técnico não altera essa decisão. Se algum dado do cliente estava errado, responda aqui com o dado certo que encaminhamos à equipe de crédito.", ""],
+  [/^Venda .* ANALISE/i, "A venda está na fila da análise de crédito. Se estiver parada há muito tempo, avise a equipe de crédito (Financeiro).", "A venda está na análise de crédito. Assim que a análise terminar, o resultado aparece no portal e no sininho.", ""],
+  [/^Venda .* INSTALANDO/i, "A trava ainda não terminou de instalar. Veja o erro da trava acima e oriente a refazer a instalação com o aparelho conectado à internet.", "A instalação da trava ainda não terminou. Deixe o aparelho ligado e conectado ao Wi-Fi e siga de novo o passo a passo da instalação mostrado na venda. Se aparecer erro, mande aqui um print da tela.", ""],
+  [/^Monitoramento:/i, "Há falha no monitoramento. Veja a tela Monitoramento; se for do servidor, escale para N3 ou abra um incidente.", "Identificamos uma instabilidade no sistema e a equipe técnica já está trabalhando nisso. Avisamos aqui assim que normalizar.", ""],
+  [/^C[oó]digo \d+/i, "", "", ""]
+];
+function stSolucaoAchado(a) {
+  for (const [re, sol, msg, acao] of ST_SOLUCOES) if (re.test(String(a.t || ""))) return { sol: sol || String(a.d || ""), msg: msg || String(a.d || ""), acao };
+  return { sol: "Confira estes dados com o solicitante e peça um print da tela, se precisar.", msg: "", acao: "" };
 }
 async function stAcao(q, b) {
   const acao = String(b.acao2 || b.tipoAcao || ""), agora = Date.now(), motivo = stTxt(b.motivo, 500), chamadoId = stTxt(b.chamadoId, 40);
@@ -11551,15 +11840,10 @@ async function stAcao(q, b) {
   } else if (acao === "resetVendas") {
     stPode(q, "resetVendas");
     precisaMotivo();
-    const l = [...(await stCol("vendas").where("status", "==", "REPROVADA").get()).docs, ...(await stCol("vendas").where("status", "==", "ANALISE").get()).docs].filter((d) => !b.lojaId || d.data().lojaId === b.lojaId);
-    let n = 0;
-    for (const d of l.slice(0, 300)) {
-      await d.ref.delete();
-      n++;
-    }
+    const r = await stResetarVendas(q, { lojaId: stTxt(b.lojaId, 80), motivo });
     alvo = b.lojaId || "todas as lojas";
-    det = `${n} venda(s) recusadas/em análise apagadas · ${motivo}`;
-    resp.apagadas = n;
+    det = `${r.n} venda(s) recusadas ou em análise apagadas (cópia guardada)${r.imeis ? ` · ${r.imeis} IMEI(s) voltaram ao estoque` : ""}${r.restantes ? ` · faltam ${r.restantes}: rode de novo` : ""} · ${motivo}`;
+    Object.assign(resp, { apagadas: r.n, imeis: r.imeis, restantes: r.restantes });
   } else if (acao === "resetGeral") {
     if (q.role !== "DONO") throw stErro("Só o Dono faz o reset geral do sistema.", 403);
     if (String(b.confirmacao || "") !== "RESETAR") throw stErro('Digite RESETAR para confirmar.');
@@ -11569,20 +11853,79 @@ async function stAcao(q, b) {
       await stCol("config").doc("sistema").set({ forcarAtualizacaoEm: agora, forcarAtualizacaoPor: q.nome }, { merge: true });
       partes.push("todos os portais limpam o cache e recarregam");
     }
-    if (b.sessoesEquipe) {
-      const eq = (await stCol("users").where("role", "in", ST_EQUIPE_ROLES).get()).docs;
-      for (const d of eq) await stEncerrarSessoes(d.id).catch(() => {
-      });
-      partes.push(`${eq.length} sessão(ões) da equipe encerradas`);
-    }
     if (b.vendasPendentes) {
-      const r = await stAcao(q, { acao2: "resetVendas", motivo, interno: true });
-      partes.push(r.det || "");
+      const r = await stResetarVendas(q, { motivo });
+      partes.push(`${r.n} venda(s) recusadas ou em análise apagadas (cópia guardada)${r.imeis ? `, ${r.imeis} IMEI(s) de volta ao estoque` : ""}${r.restantes ? `, faltam ${r.restantes}` : ""}`);
+    }
+    if (b.sessoesEquipe) {
+      const r = await stSessoesEquipeLote(0, q.uid);
+      partes.push(`sessões da equipe: ${r.feitos} de ${r.total} encerradas${r.falhas ? ` (${r.falhas} com falha)` : ""}`);
+      if (r.proximo !== null) resp.continuar = { acao2: "encerrarSessoesEquipe", offset: r.proximo, total: r.total };
     }
     alvo = "sistema";
     det = partes.join(" · ") + " · " + motivo;
+  } else if (acao === "encerrarSessoesEquipe") {
+    if (q.role !== "DONO") throw stErro("Só o Dono encerra as sessões de toda a equipe.", 403);
+    precisaMotivo();
+    const r = await stSessoesEquipeLote(Math.max(0, Math.floor(+b.offset || 0)), q.uid);
+    alvo = "equipe";
+    det = `sessões da equipe: ${r.feitos} de ${r.total} encerradas${r.falhas ? ` (${r.falhas} com falha)` : ""} · ${motivo}`;
+    if (r.proximo !== null) resp.continuar = { acao2: "encerrarSessoesEquipe", offset: r.proximo, total: r.total };
+  } else if (acao === "liberarImei") {
+    stPode(q, "resetVendas");
+    precisaMotivo();
+    const imei = stTxt(b.imei, 40).replace(/\s/g, "");
+    if (imei.length < 6) throw stErro("Digite o IMEI do aparelho.");
+    let e = await stCol("estoque").doc(imei.replace(/\//g, "")).get();
+    if (!e.exists) e = (await stCol("estoque").where("imei", "==", imei).limit(1).get()).docs[0] || null;
+    if (!e?.exists) throw stErro("IMEI não encontrado no estoque.", 404);
+    const x = e.data();
+    if (x.status === "DISPONIVEL") throw stErro("Este IMEI já está disponível no estoque.", 409);
+    if (x.vendaId) {
+      const v = (await stCol("vendas").doc(String(x.vendaId)).get()).data();
+      if (v && !["CANCELADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw stErro(`O IMEI está na venda nº ${v.numero} (${String(v.status).toLowerCase()}). Se a venda deve sair, cancele a venda: o IMEI volta ao estoque sozinho.`, 409);
+    } else if (x.status === "VENDIDO") throw stErro("O IMEI está como vendido e sem venda ligada. Confira com o gerente da loja antes de liberar.", 409);
+    await e.ref.set({ status: "DISPONIVEL", vendaId: "", vendidoEm: null, obs: `Liberado pelo suporte técnico (${motivo})`, atualizadoEm: agora, liberadoPor: q.nome + " (suporte técnico)" }, { merge: true });
+    alvo = imei;
+    det = `IMEI ${imei} voltou ao estoque${x.vendaId ? " (estava preso a uma venda encerrada ou apagada)" : ""} · ${motivo}`;
+  } else if (acao === "resetAtendimento") {
+    stPode(q, "resetSolution");
+    precisaMotivo();
+    const at = await stAtendimentoPor(b.protocolo || b.atendimentoId), a = at.data() || {}, modo = b.modo === "encerrar" ? "encerrar" : "fila";
+    if (modo === "encerrar" && a.status === "CONCLUIDO") throw stErro("Este atendimento já está concluído.", 409);
+    const msg = modo === "fila" ? "O seu atendimento voltou para a fila e o próximo atendente disponível continua daqui. Não precisa abrir outro chat." : "Encerramos este atendimento pelo suporte técnico. Se ainda precisar de ajuda, é só abrir um novo chat.";
+    const msgs = [...a.msgs || [], { de: "bot", t: msg, em: agora, auto: true }];
+    const ops = [{ ref: at.ref, d: modo === "fila" ? { status: "HUMANO", naoLidoSuporte: true, naoLidoUser: true, encaminhadoEm: agora, atualizadoEm: agora, resetTecnicoEm: agora, msgs } : { status: "CONCLUIDO", concluidoEm: agora, concluidoPor: q.nome + " (suporte técnico)", naoLidoUser: true, atualizadoEm: agora, resetTecnicoEm: agora, msgs }, merge: true }];
+    if (modo === "fila") ops.push({ ref: stCol("crmAtrib").doc("portal_" + at.id), d: { uid: "", nome: "", liberadoEm: agora, liberadoPor: q.nome + " (suporte técnico)" }, merge: true });
+    await stCommitLotes(ops);
+    alvo = "atendimento " + (a.protocolo || at.id);
+    det = `Atendimento ${a.protocolo || at.id} ${modo === "fila" ? "voltou para a fila do SOLUTION, sem atendente preso" : "encerrado"} · ${motivo}`;
+  } else if (acao === "resetFilaSolution") {
+    stPode(q, "resetSolution");
+    precisaMotivo();
+    const [ats, pres] = await Promise.all([stCol("atendimentos").where("status", "==", "HUMANO").get(), stCol("plataforma").doc("presencaCrm").get()]);
+    const p = pres.data() || {}, atrs = [], ops = [];
+    for (const parte of stPartes(ats.docs.map((d) => stCol("crmAtrib").doc("portal_" + d.id)), 100)) atrs.push(...await db.getAll(...parte));
+    for (const s2 of atrs) {
+      const x = s2.data();
+      if (!x?.uid || x.finalizadoEm) continue;
+      if (!onlineDe(p, x.fila || "suporte").some((o) => o.uid === x.uid)) ops.push({ ref: s2.ref, d: { uid: "", nome: "", uidAnterior: x.uid, nomeAnterior: x.nome || "", liberadoEm: agora, liberadoPor: q.nome + " (suporte técnico)" }, merge: true });
+    }
+    if (ops.length) await stCommitLotes(ops);
+    alvo = "fila do SOLUTION";
+    det = `${ats.size} atendimento(s) na fila · ${ops.length} estavam presos a atendente fora do ar e voltaram para a distribuição · ${motivo}`;
+    resp.liberados = ops.length;
+  } else if (acao === "resetPresencaSolution") {
+    stPode(q, "resetSolution");
+    precisaMotivo();
+    const ref = stCol("plataforma").doc("presencaCrm"), p = (await ref.get()).data() || {}, quem = stTxt(b.uid, 60);
+    const alvos = Object.keys(p).filter((k) => p[k] && typeof p[k] === "object" && (!quem || k === quem));
+    if (quem && !alvos.length) throw stErro("Esta pessoa não aparece na presença do SOLUTION.", 404);
+    if (alvos.length) await ref.set(Object.fromEntries(alvos.map((k) => [k, { ...p[k], status: "off", em: 0, resetEm: agora, resetPor: q.nome }])), { merge: true });
+    alvo = quem ? p[quem]?.nome || quem : "SOLUTION";
+    det = `${quem ? (p[quem]?.nome || quem) + " saiu" : alvos.length + " pessoa(s) saíram"} da presença do SOLUTION (quem estiver usando volta sozinho em até 1 minuto) · ${motivo}`;
   } else throw stErro("Ação técnica desconhecida.");
-  await stAudit(q, "Ação técnica: " + ({ resetSenha: "reset de senha", linkSenha: "link de redefinição de senha", bloquearUsuario: "bloqueou acesso", desbloquearUsuario: "desbloqueou acesso", bloquearLoja: "bloqueou loja", desbloquearLoja: "desbloqueou loja", bloquearCliente: "bloqueou cliente", desbloquearCliente: "desbloqueou cliente", encerrarSessoes: "encerrou sessões", resetMfa: "redefiniu o Google Authenticator", resetVendas: "reset de vendas", resetGeral: "RESET GERAL DO SISTEMA" })[acao], chamadoId || alvo, det, { alvoAcao: alvo, critica: ["bloquearLoja", "resetGeral", "resetVendas", "bloquearCliente"].includes(acao) });
+  await stAudit(q, "Ação técnica: " + ({ resetSenha: "reset de senha", linkSenha: "link de redefinição de senha", bloquearUsuario: "bloqueou acesso", desbloquearUsuario: "desbloqueou acesso", bloquearLoja: "bloqueou loja", desbloquearLoja: "desbloqueou loja", bloquearCliente: "bloqueou cliente", desbloquearCliente: "desbloqueou cliente", encerrarSessoes: "encerrou sessões", resetMfa: "redefiniu o Google Authenticator", resetVendas: "reset de vendas", resetGeral: "RESET GERAL DO SISTEMA", encerrarSessoesEquipe: "encerrou sessões da equipe", liberarImei: "liberou IMEI", resetAtendimento: "reset de atendimento do SOLUTION", resetFilaSolution: "reset da fila do SOLUTION", resetPresencaSolution: "reset da presença do SOLUTION" })[acao], chamadoId || alvo, det, { alvoAcao: alvo, critica: ["bloquearLoja", "resetGeral", "resetVendas", "bloquearCliente", "encerrarSessoesEquipe", "resetFilaSolution", "resetPresencaSolution"].includes(acao) });
   if (!b.interno) await stCol("logs").add({ em: agora, uid: q.uid, nome: q.nome, acao: "Suporte técnico · " + acao, alvo, detalhe: det }).catch(() => {
   });
   if (chamadoId) await stInterno(chamadoId, { porNome: q.nome, porUid: q.uid, texto: `Ação técnica executada: ${det}`, sistema: true }).catch(() => {
@@ -12204,6 +12547,14 @@ async function handlerSuporteTecnico(req, res) {
         return res.json(await stFechar(q, b));
       case "ia":
         return res.json(await stIAAcao(q, b));
+      case "cancelarVenda":
+        return res.json(await stCancelarVendaTec(q, b));
+      case "vendasUsuario":
+        return res.json(await stVendasUsuario(q, b));
+      case "cancelarVendaDireta":
+        return res.json(await stCancelarVendaDireta(q, b));
+      case "solutionEstado":
+        return res.json(await stSolutionEstado(q));
       case "diagnosticar":
         return res.json(await stDiagnosticar(q, b));
       case "acaoTecnica":
@@ -12276,7 +12627,7 @@ async function handlerSuporteTecnico(req, res) {
         return res.json({ ok: true, usuario: { uid: u.id, nome: u.nome || "", role: u.role || "", matricula: u.codigo || "", email: String(u.email || "").replace(/^(.{2})[^@]*/, "$1***"), ativo: u.ativo === true, bloqueadoPeloDono: !!u.bloqueadoPeloDono, motivoBloqueio: u.motivoBloqueio || "", lojaId: u.lojaId || "", lojaNome: loja.nome || "", lojaBloqueada: !!loja.bloqueada } });
       }
       case "lojas": {
-        if (!q.perms.has("bloquearLoja") && !q.perms.has("resetVendas") && !q.perms.has("relatoriosTodos")) throw stErro("Sem permissão.", 403);
+        if (!q.perms.has("bloquearLoja") && !q.perms.has("resetVendas") && !q.perms.has("relatoriosTodos") && !q.perms.has("resetSolution")) throw stErro("Sem permissão.", 403);
         const l = (await stCol("lojas").get()).docs.map((d) => ({ id: d.id, nome: d.data().nome || d.id, bloqueada: !!d.data().bloqueada, motivoBloqueio: d.data().motivoBloqueio || "", cidade: d.data().cidade || "" }));
         return res.json({ ok: true, lojas: l.sort((a, b2) => a.nome.localeCompare(b2.nome)) });
       }
@@ -12321,6 +12672,7 @@ async function handlerIaProxy(req, res) {
     if (!corpo.messages.length) return res.status(400).json({ erro: "Pedido de IA vazio." });
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + chave, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
     const j = await r.json().catch(() => ({}));
+    if (r.ok && !(corpo.response_format && /json/.test(String(corpo.response_format.type || "")))) for (const ch of j.choices || []) if (ch?.message && typeof ch.message.content === "string") ch.message.content = textoLimpoIA(ch.message.content);
     return res.status(r.status).json(j);
   } catch (e) {
     return res.status(e.status || 500).json({ erro: e.message });
