@@ -9852,6 +9852,16 @@ async function handler34(req, res) {
     if (req.integracao?.repetida) return res.json({ ok: true, repetido: true });
     const b = req.body || {};
     if (b.acao === "ping") return res.json({ ok: true, servidor: "NexumCell \xB7 Minhas Metas" });
+    // 13/12: o Minhas Metas passou para o DATACON. O DATACON pede uma vez o que já estava aqui desta empresa (só leitura; nada é apagado).
+    if (b.acao === "exportar") {
+      const cod = idSeguro(b.empresaCodigo);
+      if (!cod) throw erro18("C\xF3digo da empresa n\xE3o informado.");
+      const pre = `dc${cod}_`, faixa = (c) => db.collection(c).where("escopo", ">=", pre).where("escopo", "<", pre + "\uF8FF").get();
+      const lista = (s) => s.docs.map((d) => { const { expiraEm, ...x } = d.data() || {}; return { id: d.id, ...x }; }).filter((x) => String(x.escopo || "").startsWith(pre));
+      const mesHoje = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 7), [ano, mm] = mesHoje.split("-").map(Number), mesAnt = new Date(Date.UTC(ano, mm - 2, 1)).toISOString().slice(0, 7);
+      const [esc, pl, ps, cp, fc, dr] = await Promise.all(["metasEscopos", "metasPlano", "metasPessoas", "metasCampanhas", "metasFechamento", "metasDiario"].map(faixa));
+      return res.json({ ok: true, escopos: lista(esc), planos: lista(pl), pessoas: lista(ps), campanhas: lista(cp), fechamentos: lista(fc), diario: lista(dr).filter((f) => f.mes === mesHoje || f.mes === mesAnt) });
+    }
     const mes = String(b.mes || ""), cod = idSeguro(b.empresaCodigo), empresaNome = limpa(b.empresaNome, 80) || "Empresa DATACON";
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw erro18("M\xEAs inv\xE1lido.");
     if (!cod) throw erro18("C\xF3digo da empresa n\xE3o informado.");
