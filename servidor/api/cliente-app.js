@@ -94,8 +94,8 @@ export async function rouboBot(token, tipo, relato, bo) {
     bloqueados.push(tk);
     await pushAparelho(tk).catch(() => {});
   }
-  if (v) await registrarBot(ap, v, `Comunicou ${T.toLowerCase()} pelo chat do app. A assistente bloqueou ${bloqueados.length} aparelho(s).${bo ? ' BO: ' + bo : ''}`, agora);
-  try { await db.collection('chamados').add({ em: agora, assunto: `${T} comunicado pelo app`, setor: 'Suporte', cliente: v?.clienteNome || '', imei: ap.imei || '', desc: `Cliente comunicou ${T.toLowerCase()} pela assistente do app. Aparelhos bloqueados: ${bloqueados.length}.${relato ? ' Relato: ' + relato : ''}${bo ? ' BO: ' + bo : ''}`, status: 'ABERTO', por: 'Assistente do app', vendaId: ap.vendaId || '' }); } catch (e) {}
+  if (v) await registrarBot(ap, v, `Comunicou ${T.toLowerCase()} pelo chat do app. A NAOMI bloqueou ${bloqueados.length} aparelho(s).${bo ? ' BO: ' + bo : ''}`, agora);
+  try { await db.collection('chamados').add({ em: agora, assunto: `${T} comunicado pelo app`, setor: 'Suporte', cliente: v?.clienteNome || '', imei: ap.imei || '', desc: `Cliente comunicou ${T.toLowerCase()} pela NAOMI no app. Aparelhos bloqueados: ${bloqueados.length}.${relato ? ' Relato: ' + relato : ''}${bo ? ' BO: ' + bo : ''}`, status: 'ABERTO', por: 'Assistente do app', vendaId: ap.vendaId || '' }); } catch (e) {}
   return { ok: true, bloqueados: bloqueados.length, tipo: T };
 }
 
@@ -140,18 +140,18 @@ export async function liberarBot(token, pedido) {
   if (cfg.botLiberar !== 'nao' && !usados[n] && H.maior <= maxDias && bomPagador) {
     const ate = agora + 24 * 3600000;
     await aref.set({ liberadoAte: ate, liberacoesBot: { ...usados, [n]: { em: agora, ate } } }, { merge: true });
-    await registrarBot(ap, v, `Liberado 24 h pela assistente (parcela ${n} em atraso há ${H.maior} dia(s))`, agora);
+    await registrarBot(ap, v, `Liberado 24 h pela NAOMI (parcela ${n} em atraso há ${H.maior} dia(s))`, agora);
     await pushAparelho(String(token)).catch(() => {});
     return { ok: true, liberadoAte: ate, horas: 24 };
   }
   const sugestao = H.pctEmDia != null && H.pctEmDia >= 0.8 && H.atr.length === 1 ? 48 : 24;
-  const motivoBot = usados[n] ? `já usou a liberação automática da parcela ${n}` : H.maior > maxDias ? `atraso de ${H.maior} dias (a assistente libera até ${maxDias})` : 'mais da metade das parcelas pagas com atraso';
+  const motivoBot = usados[n] ? `já usou a liberação automática da parcela ${n}` : H.maior > maxDias ? `atraso de ${H.maior} dias (a NAOMI libera até ${maxDias})` : 'mais da metade das parcelas pagas com atraso';
   const ref = db.collection('liberacoes').doc('lib_' + String(token).slice(0, 16) + '_' + n), ja = (await ref.get()).data();
   if (ja?.status === 'PENDENTE') return { ok: false, pendente: true, sugestao: ja.sugestaoHoras };
   await ref.set({ token: String(token), vendaId: ap.vendaId, numero: v.numero, clienteNome: v.clienteNome || '', lojaId: v.lojaId || '', lojaNome: v.lojaNome || '',
     parcela: n, diasAtraso: H.maior, parcelasAtraso: H.atr.length, pagas: H.pagas, pagasEmDia: H.emDia, sugestaoHoras: sugestao, motivoBot,
     pedidoCliente: String(pedido || '').slice(0, 300), status: 'PENDENTE', em: agora });
-  await registrarBot(ap, v, `Pediu liberação pelo app; a assistente não liberou (${motivoBot}). Pedido enviado ao suporte.`, agora);
+  await registrarBot(ap, v, `Pediu liberação pelo app; a NAOMI não liberou (${motivoBot}). Pedido enviado ao suporte.`, agora);
   return { ok: false, pendente: true, sugestao };
 }
 

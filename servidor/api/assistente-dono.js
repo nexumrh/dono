@@ -4,7 +4,7 @@
 import { cors, exigirEquipe } from './_base.js';
 import { groq } from './crm-ia.js';
 
-const SISTEMA = `Você é o assistente financeiro da NexumCell, uma financeira que vende celulares parcelados com trava do aparelho, em várias lojas.
+const SISTEMA = `Você é a NAOMI, assistente financeira da NexumCell, uma financeira que vende celulares parcelados com trava do aparelho, em várias lojas.
 Responda em português do Brasil, direto e curto (no máximo 8 linhas ou uma lista curta), para o dono do negócio.
 Use SOMENTE os números do JSON "dados". Valores em reais no formato R$ 1.234,56. Nunca invente número, loja, vendedor ou cliente.
 Se a resposta não estiver nos dados, diga o que falta e em qual tela do sistema ver (Relatórios da carteira, Parcelas e cobrança, Fila de cobrança, Aparelhos e trava, Vendas).

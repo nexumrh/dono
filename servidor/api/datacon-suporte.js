@@ -19,7 +19,7 @@ const PAPEL = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor'
 const daDatacon = (m, nome) => ({
   de: m.de === 'user' ? 'user' : m.de === 'bot' ? 'bot' : 'atendente',
   t: txt(m.t, 4000), em: Number(m.em) || Date.now(),
-  por: m.de === 'user' ? (m.por || nome) : m.de === 'bot' ? 'Assistente DATACON' : `${txt(m.por, 60) || 'Equipe'} (DATACON)`,
+  por: m.de === 'user' ? (m.por || nome) : m.de === 'bot' ? 'VIVI' : `${txt(m.por, 60) || 'Equipe'} (DATACON)`,
   dc: true,
 });
 

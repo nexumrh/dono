@@ -76,7 +76,7 @@ export async function crmIaAutomatica() {
     try {
       const conversa = msgs.slice(-14).map((m) => `${m.de === 'cliente' ? 'Cliente' : 'NexumCell'}: ${String(m.texto || '').slice(0, 500)}`).join('\n');
       const x = await responder(base, 'chat do app', c.clienteNome || 'Cliente', await fichaDe({ token: s.id, numero: c.vendaNumero }), conversa);
-      await s.ref.collection('msgs').add({ de: 'suporte', texto: x.resposta, em: Date.now(), porNome: 'Assistente NexumCell', auto: true, ia: true });
+      await s.ref.collection('msgs').add({ de: 'suporte', texto: x.resposta, em: Date.now(), porNome: 'NAOMI', auto: true, ia: true });
       await s.ref.set({ naoLidoCliente: true, ultimaMsg: x.resposta.slice(0, 200), iaUltimaEm: Date.now(), ...(x.humano ? { iaHumano: true } : {}) }, { merge: true });
       pushNotificacao(s.id, 'NexumCell respondeu', x.resposta.slice(0, 120)).catch(() => {});
       r.iaApp++; if (x.humano) r.iaHumano++;
@@ -101,9 +101,9 @@ export async function crmIaAutomatica() {
         if (ver < 1.2) x.acoes = x.acoes.filter((a) => !NOVAS.includes(a));
         if (x.acoes.length) x.humano = false;
         const em = Date.now();
-        await db.collection('waSaida').add({ numero: s.id, texto: x.resposta, status: 'PENDENTE', em, por: 'Assistente NexumCell (IA)', ia: true });
-        for (const [i, a] of x.acoes.entries()) await db.collection('waSaida').add({ numero: s.id, auto: a, cpf: c.cpf || '', texto: '', status: 'PENDENTE', em: em + 1 + i, por: 'Assistente NexumCell (IA)', ia: true });
-        await s.ref.collection('msgs').add({ de: 'equipe', t: x.resposta, em: Date.now(), por: 'Assistente NexumCell (IA)', auto: true, ia: true });
+        await db.collection('waSaida').add({ numero: s.id, texto: x.resposta, status: 'PENDENTE', em, por: 'NAOMI (IA)', ia: true });
+        for (const [i, a] of x.acoes.entries()) await db.collection('waSaida').add({ numero: s.id, auto: a, cpf: c.cpf || '', texto: '', status: 'PENDENTE', em: em + 1 + i, por: 'NAOMI (IA)', ia: true });
+        await s.ref.collection('msgs').add({ de: 'equipe', t: x.resposta, em: Date.now(), por: 'NAOMI (IA)', auto: true, ia: true });
         await s.ref.set({ ultimaMsg: x.resposta.slice(0, 200), ultimaDe: 'equipe', iaUltimaEm: Date.now(), ...(x.humano ? { iaHumano: true } : {}) }, { merge: true });
         r.iaWa++; if (x.humano) r.iaHumano++;
       } catch (e) { console.error('ia wa', e.message); if (/sem chave/.test(e.message)) return { iaAuto: e.message }; }

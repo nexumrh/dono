@@ -4808,7 +4808,7 @@ async function statusServidor(){
   el.innerHTML='<span class="spin"></span> Conferindo o servidor…';
   try{ const s=await apiServ('avisos',{acao:'status'}), b=(ok,t)=>badge((ok?'✓ ':'✗ ')+t,ok?'green':'gray');
     el.innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap">${badge('Servidor: '+(s.plataforma||'?')+(s.simulado?' (demonstração)':''),'navy')} ${b(s.asaas,'Asaas'+(s.asaasSandbox?' (sandbox)':' (PRODUÇÃO)')+(s.asaasOrigem==='painel'?' · chave do painel':''))} ${b(s.email,'E-mail Brevo')} ${b(s.sms,'SMS Brevo')} ${b(s.whatsapp,'WhatsApp Brevo')}
-      ${Object.entries(s.modelos||{}).map(([k,v])=>b(v,'modelo '+k)).join(' ')} ${b(s.notaFiscal,'Nota fiscal')} ${b(s.zapsign,'ZapSign')} ${b(s.ia,'IA do assistente')}</div>`; }
+      ${Object.entries(s.modelos||{}).map(([k,v])=>b(v,'modelo '+k)).join(' ')} ${b(s.notaFiscal,'Nota fiscal')} ${b(s.zapsign,'ZapSign')} ${b(s.ia,'IA da NAOMI')}</div>`; }
   catch(e){ el.innerHTML=`<div class="warn">O servidor não respondeu: ${esc(e.message)}. Confira o endereço e os segredos (GUIA-CLOUDFLARE.md).</div>`; }
 }
 async function testarBrevo(btn){
@@ -6855,7 +6855,7 @@ Object.assign(ACT,{ editarLicenca:d=>editarLicenca(d.id), renovarLicenca:d=>reno
    Botão flutuante nos portais do Vendedor e do Gerente. O assistente resolve sozinho (faturas, aparelho bloqueado,
    alterações cadastrais e dúvidas, com IA). Só chama um atendente humano em último caso, com protocolo AAAA + número.
    A LIBERAÇÃO do aparelho é só pelo suporte: o vendedor/gerente pede aqui e o suporte libera no Atendimentos. */
-const AT_ST={BOT:'Com o assistente',HUMANO:'Com o atendente',CONCLUIDO:'Concluído'};
+const AT_ST={BOT:'Com a NAOMI',HUMANO:'Com o atendente',CONCLUIDO:'Concluído'};
 const CH={id:null,doc:null,unsub:null,tela:'inicio',dig:false};
 const atHora=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
 const atMsg=(de,t,botoes)=>({de,t:String(t).slice(0,3000),em:Date.now(),por:de==='user'?S.me.nome:de==='atendente'?S.me.nome:'',...(botoes?{botoes}:{})});
@@ -6895,7 +6895,7 @@ function chatIniciar(){
   #atP .dig i{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:#8A93A8;animation:atd 1s infinite}#atP .dig i:nth-child(2){animation-delay:.2s}#atP .dig i:nth-child(3){animation-delay:.4s}
   @keyframes atd{0%,80%,100%{opacity:.3}40%{opacity:1}}#atP .pw{text-align:center;font-size:11px;color:#8A93A8;padding:4px 0 8px;background:#fff}
   @media(max-width:600px){#atP{right:12px;bottom:84px}#atB{right:12px;bottom:14px}}</style>`);
-  document.body.insertAdjacentHTML('beforeend',`<div id="atP" role="dialog" aria-label="Atendimento"><div class="h"><b>Atendimento ${esc(MARCA)}<small id="atSub">Tire suas dúvidas a qualquer hora</small></b><button data-atc="lista" title="Meus atendimentos" aria-label="Meus atendimentos">☰</button><button data-atc="fechar" aria-label="Minimizar">×</button></div>
+  document.body.insertAdjacentHTML('beforeend',`<div id="atP" role="dialog" aria-label="Atendimento"><div class="h"><b>Atendimento ${esc(MARCA)}<small id="atSub">NAOMI, sua assistente virtual</small></b><button data-atc="lista" title="Meus atendimentos" aria-label="Meus atendimentos">☰</button><button data-atc="fechar" aria-label="Minimizar">×</button></div>
     <div class="c" id="atC"></div><div class="in" id="atIn"><textarea id="atT" rows="1" placeholder="Escreva uma mensagem..." aria-label="Mensagem"></textarea><button id="atEnv" aria-label="Enviar">➤</button></div><div class="pw">Powered by <b>${esc(MARCA)}</b></div></div>
     <button id="atB" aria-label="Abrir o atendimento" title="Atendimento"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M17 9h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4a2 2 0 0 1-2-2v-1"/></svg><i></i></button>`);
   $('#atB').onclick=()=>{ const p=$('#atP'); p.classList.toggle('on'); if(p.classList.contains('on')){ $('#atB').classList.remove('novo'); atRender(); } };
@@ -6922,13 +6922,13 @@ async function atRender(){
     $('#atIn').classList.add('off'); return;
   }
   const d=CH.doc;
-  if(!d){ sub.textContent='Tire suas dúvidas a qualquer hora';
-    c.innerHTML=`<div class="m bot"><div class="bb">Olá, ${esc(primeiroNome(S.me.nome))}! Sou o assistente da ${esc(MARCA)}. Resolvo na hora: <b>faturas</b> dos clientes, <b>aparelho bloqueado</b>, <b>alterações cadastrais</b> e dúvidas do sistema.</div></div><button class="ini" data-atc="novo">Iniciar chat</button><button class="ini sec" data-atc="lista">Meus atendimentos</button>`;
+  if(!d){ sub.textContent='NAOMI, sua assistente virtual';
+    c.innerHTML=`<div class="m bot"><div class="bb">Olá, ${esc(primeiroNome(S.me.nome))}! Sou a NAOMI, assistente virtual da ${esc(MARCA)}. Resolvo na hora: <b>faturas</b> dos clientes, <b>aparelho bloqueado</b>, <b>alterações cadastrais</b> e dúvidas do sistema.</div></div><button class="ini" data-atc="novo">Iniciar chat</button><button class="ini sec" data-atc="lista">Meus atendimentos</button>`;
     $('#atIn').classList.add('off'); return; }
   sub.textContent=`Protocolo ${d.protocolo} · ${AT_ST[d.status]}`;
   let h='', dia='';
   (d.msgs||[]).forEach((m,i)=>{ const dd=new Date(m.em).toLocaleDateString('pt-BR'); if(dd!==dia){ dia=dd; h+=`<div class="dia">${dd}</div>`; }
-    h+=`<div class="m ${m.de}"><div class="bb">${m.de==='atendente'?`<b style="display:block;font-size:12px;color:#9A5F0C">Atendente${m.por?' · '+esc(m.por):''}</b>`:''}${esc(m.t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div></div><div class="hr">${atHora(m.em)}</div>`;
+    h+=`<div class="m ${m.de}"><div class="bb">${m.de==='bot'?'<b style="display:block;font-size:12px;color:#1F5FE8">NAOMI</b>':''}${m.de==='atendente'?`<b style="display:block;font-size:12px;color:#9A5F0C">Atendente${m.por?' · '+esc(m.por):''}</b>`:''}${esc(m.t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div></div><div class="hr">${atHora(m.em)}</div>`;
     if(i===d.msgs.length-1&&m.botoes&&d.status==='BOT'&&!CH.dig) h+=`<div class="ops">${m.botoes.map(b=>`<button data-atb="${esc(b.id)}">${esc(b.t)}</button>`).join('')}</div>`; });
   if(CH.dig) h+=`<div class="m bot"><div class="bb dig"><i></i><i></i><i></i></div></div>`;
   if(d.status==='CONCLUIDO'){ h+=`<div class="dia">Atendimento concluído.</div>`;
@@ -6983,7 +6983,7 @@ async function atBotao(id,rotulo){
   if(id==='suporte') return atBot('Pode escrever a sua dúvida (ex.: “como instalo a trava?”, “o QR code não abre”, “como faço uma venda?”).',VOLTAR,{categoria:'Suporte',fluxo:{passo:'ia',ia:0}});
   if(id.startsWith('ct:')){ const [,acao,vid]=id.split(':'); return atContrato(acao,vid); }
   if(id==='resolvido') return atSalvar({status:'CONCLUIDO',concluidoEm:Date.now(),msgs:[...d.msgs,atMsg('bot','Que bom que deu certo! Atendimento encerrado. Se precisar, é só abrir um novo chat.')]});
-  if(id==='atendente') return atHumano('Pediu um atendente depois das respostas do assistente.');
+  if(id==='atendente') return atHumano('Pediu um atendente depois das respostas da NAOMI.');
   if(id==='enviar_cliente') return atEnviarCliente();
   if(id.startsWith('lib:')) return atPedirLiberacao(id.slice(4));
   if(id.startsWith('cad:')){ const campo=id.slice(4); return atBot(`Qual é o novo ${campo.toLowerCase()}?`,VOLTAR,{fluxo:{...d.fluxo,passo:'cad_valor',campo}}); }
@@ -7075,7 +7075,7 @@ async function atHumano(resumo,pedido={},extra=''){
 }
 
 /* ---- IA: assistente de autoajuda (Groq). Só chama humano em último caso. ---- */
-const PROMPT_AT=()=>`Você é o assistente virtual de suporte da ${MARCA}, sistema de venda de celular parcelado com trava do aparelho. Fala com um ${S.me.role==='GERENTE'?'gerente':'vendedor'} de loja parceira (${lojaNome(S.me.lojaId)}). Responda em português do Brasil, curto, cordial e com passos numerados quando for “como faço”. Nunca invente valores, prazos ou regras: se não souber, diga que não tem certeza.
+const PROMPT_AT=()=>`Você é a NAOMI, assistente virtual de suporte da ${MARCA}, sistema de venda de celular parcelado com trava do aparelho. Fala com um ${S.me.role==='GERENTE'?'gerente':'vendedor'} de loja parceira (${lojaNome(S.me.lojaId)}). Responda em português do Brasil, curto, cordial e com passos numerados quando for “como faço”. Nunca invente valores, prazos ou regras: se não souber, diga que não tem certeza.
 Como o sistema funciona: Nova venda (cadastro do cliente, foto do documento, selfie/biometria, proposta vai para análise de crédito da ${MARCA}); depois de aprovada, escolher aparelho, entrada mínima, gerar contrato, cliente assina, receber a entrada e instalar a trava pelo QR code (o celular precisa estar restaurado de fábrica; na tela de boas-vindas tocar 6 vezes no espaço vazio para abrir o leitor de QR, conectar no Wi-Fi). O cliente paga as parcelas por PIX no app ${MARCA} do celular ou no portal do cliente; pagando, libera sozinho. Com atraso: aviso, depois redes sociais limitadas, depois bloqueio total. Liberação manual (24 h, código sem internet) é só pelo suporte da ${MARCA}. Comissão: o gerente paga e registra com comprovante; o vendedor confirma em Comissões.
 Se o pedido exigir alguém da equipe (liberar aparelho, mudar dado de contrato, erro no sistema que você não sabe resolver, reclamação, cancelamento, estorno), ou se o usuário insistir que não resolveu, responda só: [ATENDENTE] e um resumo de uma linha do problema.
 Quando o cliente estiver com o aparelho bloqueado ou com um dos problemas abaixo, oriente o gerente/vendedor assim e ofereça a mensagem pronta para ele encaminhar ao cliente (não cite números de código internos):
@@ -7155,11 +7155,11 @@ PAGES.atendimentos = async () => {
   const porAt={}; av.filter(a=>a.atendente).forEach(a=>{ const x=porAt[a.atendente]||(porAt[a.atendente]={n:0,s:0}); x.n++; x.s+=a.pesquisa.nota; });
   const kpis=`<div class="grid g4 mb"><div class="card kpi"><div class="small muted">Nota média</div><div class="big">${media?media.toFixed(1)+' ★':'—'}</div><div class="small muted">${av.length} avaliação(ões)</div></div>
     <div class="card kpi"><div class="small muted">Satisfeitos (4 e 5 ★)</div><div class="big">${av.length?sat+'%':'—'}</div></div>
-    <div class="card kpi"><div class="small muted">Resolvidos pelo assistente</div><div class="big">${conc.length?Math.round(bot*100/conc.length)+'%':'—'}</div><div class="small muted">${bot} de ${conc.length} concluídos</div></div>
+    <div class="card kpi"><div class="small muted">Resolvidos pela NAOMI</div><div class="big">${conc.length?Math.round(bot*100/conc.length)+'%':'—'}</div><div class="small muted">${bot} de ${conc.length} concluídos</div></div>
     <div class="card kpi"><div class="small muted">1ª resposta do atendente</div><div class="big">${tr.length?tmr+' min':'—'}</div><div class="small muted">tempo médio</div></div></div>
     ${Object.keys(porAt).length?`<p class="small muted">Por atendente: ${Object.entries(porAt).map(([n,x])=>`${esc(n)} ${(x.s/x.n).toFixed(1)}★ (${x.n})`).join(' · ')}</p>`:''}`;
-  $('#view').innerHTML=kpis+`<p class="muted" style="margin-top:-4px">Chats dos vendedores e gerentes. O assistente resolve a maioria; aqui chegam só os que precisam de um atendente (liberação de aparelho, alteração cadastral e casos que a IA não resolveu).</p>
-  <div class="tabs">${[['HUMANO','Aguardando atendente'],['BOT','Com o assistente'],['CONCLUIDO','Concluídos']].map(([k,t])=>`<button data-act="filtro" data-k="at" data-v="${k}" class="${f===k?'on':''}">${t} (${g[k].length})</button>`).join('')}</div>
+  $('#view').innerHTML=kpis+`<p class="muted" style="margin-top:-4px">Chats dos vendedores e gerentes. A NAOMI resolve a maioria; aqui chegam só os que precisam de um atendente (liberação de aparelho, alteração cadastral e casos que a IA não resolveu).</p>
+  <div class="tabs">${[['HUMANO','Aguardando atendente'],['BOT','Com a NAOMI'],['CONCLUIDO','Concluídos']].map(([k,t])=>`<button data-act="filtro" data-k="at" data-v="${k}" class="${f===k?'on':''}">${t} (${g[k].length})</button>`).join('')}</div>
   <div class="card tablewrap"><table><tr><th>Protocolo</th><th>Quem</th><th>Assunto</th><th>Contrato</th><th>Atualizado</th><th></th></tr>
   ${g[f].map(a=>`<tr><td class="mono"><b>${esc(a.protocolo)}</b>${a.naoLidoSuporte?' '+badge('nova mensagem','red'):''}</td><td>${esc(a.nome)}<div class="small muted">${esc(ROLES[a.role]||'')} · ${esc(a.lojaNome||'')}</div></td><td>${esc(a.categoria||'—')}<div class="small muted">${esc(a.pedido?.resumo||'')}</div></td><td>${a.contrato?`nº ${a.contrato.numero} · ${esc(a.contrato.cliente||'')}`:'—'}</td><td>${relT(a.atualizadoEm)}${a.pesquisa?`<div class="small">${'★'.repeat(a.pesquisa.nota)}</div>`:''}</td>
     <td class="right"><button class="btn sm ${a.status==='HUMANO'?'gold':''}" data-act="abrirAtendimento" data-id="${a.id}">Abrir</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nada por aqui</td></tr>'}</table></div>`;
@@ -7176,7 +7176,7 @@ async function abrirAtendimento(id){
       <p class="small muted" style="margin-top:0">${esc(a.nome)} · ${esc(ROLES[a.role]||'')} · ${esc(a.lojaNome||'')} · aberto ${fmtDT(a.criadoEm)}${c.numero?` · contrato <a href="#" data-act="verVenda" data-id="${c.vendaId}">nº ${c.numero}</a> (${esc(c.cliente||'')})`:''}</p>
       ${a.pedido?.resumo?`<div class="msg mb small"><b>Pedido:</b> ${esc(a.pedido.resumo)}</div>`:''}
       ${podeLib?`<div class="row mb"><button class="btn sm" data-act="atLib" data-id="${id}" data-q="24h">Liberar 24 h</button><button class="btn sm" data-act="atLib" data-id="${id}" data-q="codigo">Gerar código sem internet</button><button class="btn sm green" data-act="atLib" data-id="${id}" data-q="liberar">Liberar (manual)</button><button class="btn sm" data-act="atLib" data-id="${id}" data-q="auto">Voltar ao automático</button></div>`:''}
-      <div id="atConv" style="max-height:340px;overflow:auto;background:var(--soft,#F4F6FB);border-radius:10px;padding:10px">${(a.msgs||[]).map(m=>`<div style="display:flex;justify-content:${m.de==='user'?'flex-start':'flex-end'};margin:5px 0"><div style="max-width:80%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;background:${m.de==='user'?'#fff':m.de==='atendente'?'#FFF8EA':'#E6EEFF'};border:1px solid var(--line)"><b style="display:block;font-size:11px;color:var(--mut)">${m.de==='user'?esc(a.nome):m.de==='atendente'?'Atendente · '+esc(m.por||''):'Assistente'} · ${fmtDT(m.em)}</b>${esc(m.t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div></div>`).join('')}</div>
+      <div id="atConv" style="max-height:340px;overflow:auto;background:var(--soft,#F4F6FB);border-radius:10px;padding:10px">${(a.msgs||[]).map(m=>`<div style="display:flex;justify-content:${m.de==='user'?'flex-start':'flex-end'};margin:5px 0"><div style="max-width:80%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;background:${m.de==='user'?'#fff':m.de==='atendente'?'#FFF8EA':'#E6EEFF'};border:1px solid var(--line)"><b style="display:block;font-size:11px;color:var(--mut)">${m.de==='user'?esc(a.nome):m.de==='atendente'?'Atendente · '+esc(m.por||''):'NAOMI'} · ${fmtDT(m.em)}</b>${esc(m.t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</div></div>`).join('')}</div>
       ${ativo?`<div class="row mt"><select id="atRp" style="flex:1;min-height:34px"><option value="">Respostas automáticas…</option>${resp.map((r,i)=>`<option value="${i}">${esc(r.titulo)}</option>`).join('')}</select></div>
       <label class="mt">Resposta<textarea id="atResp" rows="3">${esc(rasc)}</textarea></label>
       <div class="row mt" style="justify-content:flex-end"><button class="btn" data-act="atConcluir" data-id="${id}">Concluir</button><button class="btn" data-act="atResponder" data-id="${id}" data-fim="1">Enviar e concluir</button><button class="btn gold" data-act="atResponder" data-id="${id}">Enviar</button></div>`:''}`;
@@ -7506,7 +7506,7 @@ PAGES.ajuda = async () => {
       ${vis.map(a=>`<details class="card mb" style="padding:12px 16px"><summary style="font-weight:700;cursor:pointer">${esc(a.t)}${a.v?'':''}</summary><div style="white-space:pre-wrap;margin-top:8px">${esc(a.x)}</div>
         ${yt(a.v)?`<div style="position:relative;padding-top:56%;margin-top:10px"><iframe src="https://www.youtube-nocookie.com/embed/${yt(a.v)}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px" allowfullscreen loading="lazy" title="${esc(a.t)}"></iframe></div>`:a.v?`<a href="${esc(a.v)}" target="_blank" rel="noopener">Ver vídeo</a>`:''}
         ${a.id&&can('DONO')?`<div class="row mt"><button class="btn sm" data-act="ajudaNovo" data-id="${a.id}">Editar</button></div>`:''}</details>`).join('')||'<p class="empty">Nada encontrado. Tente outra palavra ou fale com o suporte.</p>'}
-      ${['VENDEDOR','GERENTE'].includes(S.me.role)?'<div class="card"><b>Não achou?</b> Abra o chat de atendimento no botão azul do canto da tela: o assistente responde na hora.</div>':''}
+      ${['VENDEDOR','GERENTE'].includes(S.me.role)?'<div class="card"><b>Não achou?</b> Abra o chat de atendimento no botão azul do canto da tela: a NAOMI, assistente virtual, responde na hora.</div>':''}
     </div><div><div class="card"><h2>Status do sistema</h2><div id="stBox" class="small muted">Conferindo…</div><button class="btn sm mt" data-act="ajudaStatus">Conferir de novo</button>
       <p class="small muted mt">Se algo estiver vermelho, tente de novo em alguns minutos. Continuando, avise o suporte pelo chat.</p></div>${cardCodigos()}</div></div>`;
   $('#ajq').addEventListener('input',e=>{ S.filtro.ajq=e.target.value; clearTimeout(S._ajT); S._ajT=setTimeout(()=>{ const pos=e.target.selectionStart; render().then?.(()=>{ const i=$('#ajq'); if(i){ i.focus(); i.setSelectionRange(pos,pos); } }); },350); });
@@ -10082,21 +10082,21 @@ async function vendaConcluidaTela(id){
 
 
 /* ===================== PEDIDOS DE LIBERAÇÃO DO APP (nov/2026) =====================
-   O cliente pede pelo chat do app. A assistente libera 24 h sozinha quando o histórico permite;
+   O cliente pede pelo chat do app. A NAOMI libera 24 h sozinha quando o histórico permite;
    quando não libera, o pedido aparece aqui para o suporte ou o dono liberar 24 h ou 48 h. */
 PAGES.liberacoes=async()=>{
   const l=(await DB.list('liberacoes').catch(()=>[])).sort((a,b)=>b.em-a.em);
   const pend=l.filter(x=>x.status==='PENDENTE'), fim=l.filter(x=>x.status!=='PENDENTE').slice(0,30);
   const pct=x=>x.pagas?Math.round((x.pagasEmDia||0)/x.pagas*100)+'% em dia':'sem parcela paga ainda';
-  $('#view').innerHTML=`<p class="muted" style="margin-top:-4px">O cliente pede pelo chat do app. A assistente libera 24 h sozinha quando o histórico é bom (1 vez por parcela). Os casos que ela não liberou ficam aqui.</p>
+  $('#view').innerHTML=`<p class="muted" style="margin-top:-4px">O cliente pede pelo chat do app. A NAOMI libera 24 h sozinha quando o histórico é bom (1 vez por parcela). Os casos que ela não liberou ficam aqui.</p>
   ${pend.length?pend.map(x=>`<div class="card mb" style="border-left:4px solid ${x.sugestaoHoras===48?'#0E9F6E':'#B45309'}">
     <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:240px">
       <b style="font-size:16px">${esc(x.clienteNome)}</b> <span class="muted">· contrato nº ${x.numero} · ${esc(x.lojaNome||'')}</span>
       <div class="small mt">Parcela ${x.parcela} em atraso há <b>${x.diasAtraso} dia(s)</b>${x.parcelasAtraso>1?` · ${x.parcelasAtraso} parcelas em atraso`:''} · pagas: ${x.pagas||0} (${pct(x)})</div>
-      <div class="small muted">A assistente não liberou: ${esc(x.motivoBot||'')}${x.pedidoCliente?` · cliente disse: “${esc(x.pedidoCliente)}”`:''} · ${relT(x.em)}</div>
+      <div class="small muted">A NAOMI não liberou: ${esc(x.motivoBot||'')}${x.pedidoCliente?` · cliente disse: “${esc(x.pedidoCliente)}”`:''} · ${relT(x.em)}</div>
       <div class="small mt">Sugestão pelo histórico: <b>${x.sugestaoHoras} h</b></div></div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${x.sugestaoHoras===24?'gold':''}" data-act="libDecidir" data-id="${x.id}" data-h="24">Liberar 24 h</button><button class="btn sm ${x.sugestaoHoras===48?'gold':''}" data-act="libDecidir" data-id="${x.id}" data-h="48">Liberar 48 h</button><button class="btn sm red" data-act="libDecidir" data-id="${x.id}" data-h="0">Recusar</button></div></div></div>`).join('')
-   :'<div class="card empty"><b>Nenhum pedido esperando</b>Quando a assistente não puder liberar, o pedido aparece aqui.</div>'}
+   :'<div class="card empty"><b>Nenhum pedido esperando</b>Quando a NAOMI não puder liberar, o pedido aparece aqui.</div>'}
   ${fim.length?`<h3 class="mt">Últimas decisões</h3><div class="card tablewrap"><table><tr><th>Cliente</th><th>Parcela</th><th>Decisão</th><th>Por</th><th>Quando</th></tr>${fim.map(x=>`<tr><td>${esc(x.clienteNome)} <span class="small muted">nº ${x.numero}</span></td><td>${x.parcela}</td><td>${x.status==='APROVADA'?badge('Liberado '+x.horas+' h','green'):badge('Recusado','red')}</td><td>${esc(x.porNome||'')}</td><td>${fmtDT(x.decididoEm)}</td></tr>`).join('')}</table></div>`:''}`;
 };
 Object.assign(ACT,{ libDecidir:async(d,b)=>{
@@ -10122,12 +10122,12 @@ try{ const g=NAV_GRUPOS.find(x=>x[0]==='Atendimento')||NAV_GRUPOS.find(x=>x[0]==
 /* configuração: prazo e liberação pela assistente do app (Dono) */
 { const _cb=PAGES.config; PAGES.config=async()=>{ await _cb(); if(!can('DONO')||!$('#view')) return; const c=S.cfg;
   const sn=(k,pad)=>`<select data-cfg="${k}"><option value="sim" ${(c[k]||pad)==='sim'?'selected':''}>Sim</option><option value="nao" ${(c[k]||pad)==='nao'?'selected':''}>Não</option></select>`;
-  const html=`<div class="card mt"><h2>Assistente do app: prazo e liberação</h2>
-    <p class="small muted">O cliente pede pelo chat do app. Prazo extra: 1 vez por parcela, perto do vencimento. Liberação: quando o aparelho está bloqueado por atraso, a assistente libera 24 h (1 vez por parcela) se o cliente pagou pelo menos metade das parcelas em dia; se não, o pedido vai para "Pedidos de liberação" e o suporte ou a NexumCell decide 24 h ou 48 h.</p>
+  const html=`<div class="card mt"><h2>NAOMI no app: prazo e liberação</h2>
+    <p class="small muted">O cliente pede pelo chat do app. Prazo extra: 1 vez por parcela, perto do vencimento. Liberação: quando o aparelho está bloqueado por atraso, a NAOMI libera 24 h (1 vez por parcela) se o cliente pagou pelo menos metade das parcelas em dia; se não, o pedido vai para "Pedidos de liberação" e o suporte ou a NexumCell decide 24 h ou 48 h.</p>
     <div class="grid g4">
       <label>Cliente pode pedir prazo extra${sn('prazoBot','sim')}</label>
       <label>Horas de prazo extra<input data-cfg="prazoBotHoras" type="number" min="12" max="72" value="${esc(c.prazoBotHoras??48)}"></label>
-      <label>Assistente libera 24 h sozinha${sn('botLiberar','sim')}</label>
+      <label>NAOMI libera 24 h sozinha${sn('botLiberar','sim')}</label>
       <label>Libera sozinha com atraso de até (dias)<input data-cfg="botLiberarMaxDias" type="number" min="1" max="60" value="${esc(c.botLiberarMaxDias??15)}"></label>
     </div></div>`;
   const ult=[...$('#view').querySelectorAll('[data-act="salvarConfig"]')].pop()?.closest('.row'); if(ult) ult.insertAdjacentHTML('beforebegin',html); else $('#view').insertAdjacentHTML('beforeend',html);
@@ -10153,7 +10153,7 @@ function saTexto(m){
   if(!t.startsWith('[Cliente transferido')) return esc(t);
   const ped=(t.match(/Pedido:\s*([^\n]*)/)||[])[1]||'';
   const conv=(t.split(/Conversa com a assistente:\s*/)[1]||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  return `<div style="font-size:12px;font-weight:700;letter-spacing:.3px;color:#1D4ED8;margin-bottom:4px">TRANSFERIDO PELA ASSISTENTE VIRTUAL</div>${ped?`<div><b>Pedido do cliente:</b> ${esc(ped)}</div>`:''}${conv.length?`<details style="margin-top:6px"><summary style="cursor:pointer;color:#475569">Ver a conversa com a assistente (${conv.length})</summary>${conv.map(l=>`<div style="margin-top:4px;color:#334155">${esc(l)}</div>`).join('')}</details>`:''}`;
+  return `<div style="font-size:12px;font-weight:700;letter-spacing:.3px;color:#1D4ED8;margin-bottom:4px">TRANSFERIDO PELA NAOMI (ASSISTENTE VIRTUAL)</div>${ped?`<div><b>Pedido do cliente:</b> ${esc(ped)}</div>`:''}${conv.length?`<details style="margin-top:6px"><summary style="cursor:pointer;color:#475569">Ver a conversa com a NAOMI (${conv.length})</summary>${conv.map(l=>`<div style="margin-top:4px;color:#334155">${esc(l)}</div>`).join('')}</details>`:''}`;
 }
 
 
@@ -11979,7 +11979,7 @@ ACT.fichaLoja=d=>fichaLoja(d.id);
 
 
 /* ======================= ASSISTENTE DO NEGÓCIO (IA com os números) e PREVISÃO DE ATRASO (nov/2026) ======================= */
-TABS.push({id:'assistente',label:'Assistente IA',roles:['DONO','FINANCEIRO']});
+TABS.push({id:'assistente',label:'NAOMI (IA)',roles:['DONO','FINANCEIRO']});
 NAV_GRUPOS[0][1].push('assistente');
 ['dono','financeiro'].forEach(k=>{ const t=PORTAIS[k]?.tabs; if(t&&!t.includes('assistente')) t.splice(Math.max(0,t.indexOf('painel')+1),0,'assistente'); });
 IC.assistente='<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM5 16l.6 1.4 1.4.6-1.4.6L5 20l-.6-1.4L3 18l1.4-.6z"/>';
@@ -12020,7 +12020,7 @@ const ASS_SUG=['Como está a empresa este mês comparado ao mês passado?','Qual
 const fmtIA=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^#+\s*(.+)$/gm,'<b>$1</b>').replace(/^\s*[-*]\s+/gm,'• ').replace(/\n/g,'<br>');
 PAGES.assistente=async()=>{
   const v=$('#view'); if(!can('DONO','FINANCEIRO')){ v.innerHTML='<div class="card">Somente a NexumCell e o financeiro.</div>'; return; }
-  v.innerHTML=`<div class="card as-top"><div><h2 style="margin:0">Assistente do negócio</h2><p class="small muted" style="margin:4px 0 0">Pergunte em português sobre vendas, recebimentos, atrasos, lojas e vendedores. A IA responde com os números do sistema de agora, calculados com o que você pode ver.</p></div><button class="btn sm" id="asAtu">Atualizar números</button></div>
+  v.innerHTML=`<div class="card as-top"><div><h2 style="margin:0">NAOMI, assistente do negócio</h2><p class="small muted" style="margin:4px 0 0">Pergunte em português sobre vendas, recebimentos, atrasos, lojas e vendedores. A IA responde com os números do sistema de agora, calculados com o que você pode ver.</p></div><button class="btn sm" id="asAtu">Atualizar números</button></div>
     <div class="card as-chat"><div id="asMsgs" class="as-msgs">${ASS.msgs.length?'':`<div class="as-vazio"><b>Sugestões para começar</b><div class="as-sug">${ASS_SUG.map(s=>`<button class="btn sm" data-assug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}</div>
     <form id="asF" class="as-f"><textarea id="asIn" rows="1" maxlength="600" placeholder="Ex.: qual loja vendeu mais este mês?"></textarea><button class="btn gold" id="asB">Perguntar</button></form>
     <p class="small muted" style="margin:8px 2px 0" id="asInfo">${ASS.em?'Números de '+fmtDT(ASS.em):'Os números são calculados quando você faz a primeira pergunta.'}</p></div>`;
@@ -12406,14 +12406,14 @@ const RX_USB=/\b(usb|cabo|computador|notebook|pc)\b.*\b(trava|instal)|\b(trava|i
   if(!RX_PEDE_AT.test(sem)) return _env6();
   ta.value=''; await atUser(t);
   const tentou=(f.ia||0)>=2||f.pediuAt>=1||f.tentou;
-  if(tentou) return atHumano('Pediu um atendente depois de tentar com a assistente.'+(f.ultimoAssunto?' Assunto: '+f.ultimoAssunto:''));
+  if(tentou) return atHumano('Pediu um atendente depois de tentar com a NAOMI.'+(f.ultimoAssunto?' Assunto: '+f.ultimoAssunto:''));
   return atBot('Posso resolver agora mesmo, quase sempre é mais rápido do que esperar a fila. Me diga em uma frase o que aconteceu (ou mande uma foto da tela pelo clipe), ou escolha o assunto:',[...MENU_AT,{id:'atendente_ja',t:'Já tentei, quero um atendente'}],{fluxo:{...f,passo:'ia',pediuAt:1}});
 }; }
 { const _bt6=atBotao; atBotao=async function(id,rotulo){
   const d=CH.doc; if(!d||d.status!=='BOT') return _bt6(id,rotulo);
   const f=d.fluxo||{};
   if(id==='guia_usb'){ await atUser(String(rotulo||'Instalar pelo cabo USB').replace(/^\W+\s*/,'')); return atGuiaUsb(); }
-  if(id==='atendente_ja'){ await atUser('Já tentei, quero um atendente'); return atHumano('Pediu um atendente (já tinha tentado com a assistente).'+(f.ultimoAssunto?' Assunto: '+f.ultimoAssunto:'')); }
+  if(id==='atendente_ja'){ await atUser('Já tentei, quero um atendente'); return atHumano('Pediu um atendente (já tinha tentado com a NAOMI).'+(f.ultimoAssunto?' Assunto: '+f.ultimoAssunto:'')); }
   if(id==='atendente'&&!f.tentou&&!f.pediuAt){ await atUser(String(rotulo||'Não resolveu').replace(/^\W+\s*/,''));
     return atBot('Vamos tentar mais uma vez antes de passar para a equipe. Me conte o que aparece na tela agora, a marca e o modelo do celular, ou mande uma foto pelo clipe.',[{id:'atendente_ja',t:'Prefiro falar com um atendente'},...VOLTAR],{fluxo:{...f,passo:'ia',tentou:1}}); }
   if(id==='trava'){ const r=await _bt6(id,rotulo); const ult=CH.doc.msgs?.[CH.doc.msgs.length-1]; if(ult?.botoes&&!ult.botoes.some(b=>b.id==='guia_usb')){ ult.botoes.splice(1,0,{id:'guia_usb',t:'Instalar pelo cabo USB'}); await atSalvar({msgs:CH.doc.msgs}); } return r; }
@@ -12573,7 +12573,7 @@ const BT_ZAP={id:'doc_zap',t:'Enviar ao cliente pelo WhatsApp'}, BT_OK={id:'reso
   CH.dig=true; atRender();
   try{ const r=await apiServ('venda-acoes',{acao:'cancelar',vendaId:f.vendaId,motivo:t,atendimentoId:CH.doc.id}); CH.dig=false;
     return atBot(`Pronto: a venda nº ${r.numero||c.numero} foi cancelada.${r.estoque?`\nO aparelho (IMEI ${r.estoque}) voltou para o estoque da loja.`:''}${r.apagadas?`\n${r.apagadas} cobrança(s) foram apagadas.`:''}`,[BT_OK,...VOLTAR],{fluxo:{}}); }
-  catch(e){ CH.dig=false; return atHumano(`Cancelamento · contrato nº ${c.numero} · ${c.cliente}: ${t} (o assistente não conseguiu: ${e.message})`,{tipo:'CANCELAMENTO',vendaId:f.vendaId}); }
+  catch(e){ CH.dig=false; return atHumano(`Cancelamento · contrato nº ${c.numero} · ${c.cliente}: ${t} (a NAOMI não conseguiu: ${e.message})`,{tipo:'CANCELAMENTO',vendaId:f.vendaId}); }
 }; }
 
 /* aparelho bloqueado: liberar 20 min para pagar + link */
@@ -13466,7 +13466,7 @@ async function protDetalhe(r){
     <dl class="kv mt"><dt>Cliente</dt><dd>${esc(s.clienteNome||'não informado')} ${s.clienteTel?'· '+esc(s.clienteTel):''}</dd><dt>Aparelho</dt><dd>${esc(s.aparelho||'')}</dd><dt>Valor</dt><dd>${brl(s.total||0)} · entrada ${brl(s.entrada||0)}</dd><dt>Mensal</dt><dd>${(s.mensal||[]).map(o=>`${o.n}x ${brl(o.v)}`).join(' · ')}</dd></dl></div>`; }
   const a=r.o, msgs=r.k==='portal'?(a.msgs||[]):r.k==='app'||r.k==='wa'?(await DB.list(`${r.k==='app'?'suporteApp':'waConversas'}/${a.id}/msgs`).catch(()=>[])):[], logs=await DB.list('logs',[['alvo','==',a.id]]).catch(()=>[]);
   return `<div class="card mt"><h2 style="margin:0">${PROT_T[r.k]} · protocolo ${esc(String(a.protocolo||r.id))}</h2><div class="small muted">${esc(a.nome||a.abertoPorNome||a.clienteNome||'')} · ${esc(a.status||'')} · ${fmtDT(a.criadoEm||a.atualizadoEm||a.em)}</div>
-    ${msgs.length?`<h3 class="mt">Conversa</h3><div style="max-height:360px;overflow:auto;border:1px solid var(--line,#E4E8F0);border-radius:10px;padding:8px 12px">${msgs.sort((x,y)=>(x.em||0)-(y.em||0)).map(m=>`<div class="small" style="padding:5px 0;border-bottom:1px solid #F1F3F7"><b>${esc(m.por||m.porNome||(['user','cliente'].includes(m.de)?'Cliente':m.de==='bot'||m.de==='robo'?'Assistente':'Equipe'))}</b> <span class="muted">${fmtDT(m.em)}</span><br>${esc(String(m.t||m.texto||'').slice(0,600))}</div>`).join('')}</div>`:''}
+    ${msgs.length?`<h3 class="mt">Conversa</h3><div style="max-height:360px;overflow:auto;border:1px solid var(--line,#E4E8F0);border-radius:10px;padding:8px 12px">${msgs.sort((x,y)=>(x.em||0)-(y.em||0)).map(m=>`<div class="small" style="padding:5px 0;border-bottom:1px solid #F1F3F7"><b>${esc(m.por||m.porNome||(['user','cliente'].includes(m.de)?'Cliente':m.de==='bot'?'NAOMI':m.de==='robo'?'Assistente':'Equipe'))}</b> <span class="muted">${fmtDT(m.em)}</span><br>${esc(String(m.t||m.texto||'').slice(0,600))}</div>`).join('')}</div>`:''}
     ${logs.length?`<h3 class="mt">Registros</h3><ul class="gx-tl">${logs.sort((x,y)=>(y.em||0)-(x.em||0)).map(linha).join('')}</ul>`:''}</div>`;
 }
 PAGES.protocolo=async()=>{
@@ -13583,7 +13583,7 @@ async function atContarTentativa(texto){
   try{ await DB.set('atendimentos',d.id,{tentativasBot:n}); }catch(e){}
   if(n<=AT_MAX_TENT) return false;
   await atUser(texto);
-  await atHumano(`O assistente não resolveu em ${AT_MAX_TENT} tentativas. Última mensagem: ${String(texto).slice(0,160)}`);
+  await atHumano(`A NAOMI não resolveu em ${AT_MAX_TENT} tentativas. Última mensagem: ${String(texto).slice(0,160)}`);
   return true;
 }
 { const _env7=atEnviar; atEnviar=async function(...a){

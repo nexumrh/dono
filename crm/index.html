@@ -379,7 +379,7 @@ const itemSel = () => C.itens.find(i => i.key === C.sel);
 async function atribuir(i, uid) { const u = C.equipe.find(x => x.id === uid); await DB.set('crmAtrib', i.key.replace(/[/:]/g, '_'), { key: i.key, uid: uid || '', nome: u?.nome || '', fila: i.fila, em: Date.now(), por: C.me.nome }); toast(u ? 'Atendimento passado para ' + u.nome.split(' ')[0] : 'Sem responsável'); }
 async function carregarMsgs(i) {
   const r = i.raw;
-  if (i.canal === 'portal') return pintarMsgs((r.msgs || []).map(m => ({ t: m.t, em: m.em, nos: m.de === 'atendente', de: m.de, quem: m.de === 'user' ? (m.por || i.nome) : m.de === 'bot' ? 'Assistente' : (m.por || 'NexumCell'), auto: m.auto })));
+  if (i.canal === 'portal') return pintarMsgs((r.msgs || []).map(m => ({ t: m.t, em: m.em, nos: m.de === 'atendente', de: m.de, quem: m.de === 'user' ? (m.por || i.nome) : m.de === 'bot' ? 'NAOMI' : (m.por || 'NexumCell'), auto: m.auto })));
   if (i.canal === 'app') { C.msgUn = F.m.onSnapshot(F.m.query(F.m.collection(F.db, 'suporteApp', i.id, 'msgs')), s => pintarMsgs(s.docs.map(d => d.data()).sort((a, b) => a.em - b.em).map(m => ({ t: m.texto, em: m.em, nos: m.de !== 'cliente', quem: m.de === 'cliente' ? i.nome : (m.porNome || 'Suporte'), auto: m.auto })))); return; }
   if (i.canal === 'wa') { C.msgUn = F.m.onSnapshot(F.m.query(F.m.collection(F.db, 'waConversas', i.id, 'msgs')), s => pintarMsgs(s.docs.map(d => d.data()).sort((a, b) => a.em - b.em).map(m => ({ t: m.t, em: m.em, nos: m.de !== 'cliente', de: m.de === 'robo' ? 'bot' : m.de, quem: m.de === 'cliente' ? i.nome : m.de === 'robo' ? 'Robô de triagem' : (m.por || 'NexumCell'), arquivo: m.arquivo, tipo: m.tipo })))); return; }
   if (i.canal === 'chamado') return pintarMsgs([{ t: `${r.assunto}\n\n${r.descricao || ''}`, em: r.criadoEm, quem: r.abertoPorNome }, ...(r.respostas || []).map(x => ({ t: x.texto, em: x.em, nos: x.uid !== r.abertoPor, quem: x.nome }))]);
@@ -388,7 +388,7 @@ async function carregarMsgs(i) {
     ...(b ? [{ t: `Biometria facial: ${b.status === 'APROVADA' ? 'rosto confere' : b.status === 'REPROVADA' ? 'rosto NÃO confere' : 'em dúvida, conferir as fotos na ficha'}${b.confianca != null ? ' (' + b.confianca + '%)' : ''}${b.observacao ? '\n' + b.observacao : ''}`, em: b.em, de: 'bot', quem: 'IA NexumCell' }] : []),
     ...(r.analise ? [{ t: (r.analise.motivos || []).map(m => (m.ok ? '✓ ' : m.alerta ? '! ' : '✗ ') + m.t).join('\n'), em: r.analise.em, de: 'bot', quem: 'Análise automática' }] : []),
     ...(r.historico || []).filter(h => h.por && !/Análise automática/.test(h.por) && h.obs !== 'Proposta criada').map(h => ({ t: h.obs, em: h.em, tipo: 'sis' }))]); }
-  if (i.canal === 'liberacao') return pintarMsgs([{ t: `Pediu para liberar o aparelho.${r.pedidoCliente ? '\nCliente: “' + r.pedidoCliente + '”' : ''}\nParcela ${r.parcela} em atraso há ${r.diasAtraso} dia(s) · ${r.pagas || 0} paga(s), ${r.pagasEmDia || 0} em dia.\nA assistente não liberou: ${r.motivoBot || '—'}`, em: r.em, quem: r.clienteNome }, ...(r.status !== 'PENDENTE' ? [{ t: r.status === 'APROVADA' ? `Liberado por ${r.horas} h.` : 'Pedido recusado' + (r.motivoRecusa ? ': ' + r.motivoRecusa : ''), em: r.decididoEm, nos: true, quem: r.porNome }] : [])]);
+  if (i.canal === 'liberacao') return pintarMsgs([{ t: `Pediu para liberar o aparelho.${r.pedidoCliente ? '\nCliente: “' + r.pedidoCliente + '”' : ''}\nParcela ${r.parcela} em atraso há ${r.diasAtraso} dia(s) · ${r.pagas || 0} paga(s), ${r.pagasEmDia || 0} em dia.\nA NAOMI não liberou: ${r.motivoBot || '—'}`, em: r.em, quem: r.clienteNome }, ...(r.status !== 'PENDENTE' ? [{ t: r.status === 'APROVADA' ? `Liberado por ${r.horas} h.` : 'Pedido recusado' + (r.motivoRecusa ? ': ' + r.motivoRecusa : ''), em: r.decididoEm, nos: true, quem: r.porNome }] : [])]);
   if (i.canal === 'preanalise') return pintarMsgs([{ t: `Pré-análise: ${r.aparelho || '—'}\nRenda ${brl(r.renda)} · ${r.profissao || ''} · entrada ${brl(r.entrada)}\n${r.cidade || ''} · ${fmtTel(r.telefone)}`, em: r.criadoEm, quem: r.nome }, ...(r.iaParecer ? [{ t: 'Parecer da IA: ' + r.iaParecer, em: r.respondidoEm, tipo: 'nota', quem: 'IA NexumCell' }] : []), ...(r.resposta ? [{ t: r.resposta, em: r.respondidoEm, nos: true, quem: r.respondidoPor }] : []), ...(r.compraOnline ? [{ t: `O cliente pediu para comprar sem ir à loja. CEP ${cepFmt(r.compraOnline.cep) || '—'}.${r.compraOnline.vendaId ? `\nVenda direta nº ${r.compraOnline.vendaNumero} iniciada por ${r.compraOnline.iniciadaPor || 'Comercial'}.` : '\nToque em Iniciar venda direta: o robô manda o link de documento e biometria, e a venda segue para a NexumCell instalar a trava e enviar.'}`, em: r.compraOnline.em, tipo: 'nota', quem: 'Site' }] : [])]);
   if (i.canal === 'lead') return pintarMsgs([{ t: r.mensagem || 'Interesse em ser loja parceira', em: r.criadoEm, quem: r.nome }, ...(r.historico || []).map(h => ({ t: h.obs || h.status, em: h.em, nos: true, tipo: 'nota', quem: h.por }))]);
 }
@@ -1013,7 +1013,7 @@ function vConfig(el) {
   el.innerHTML = topoKb('Respostas e automações', dono() ? `<button class="btn" id="cfOk">${I('ok')}Salvar</button>` : '') + `<div style="padding:20px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;align-content:start">
     ${caixa('Respostas rápidas', 'Uma por linha: <b>Grupo | Título | Texto</b>. Variáveis: {nome}, {atendente}, {protocolo}, {portalCliente}, {linkContrato}, {linkPre}, {linkSite}. No chat, digite / para abrir.', `<textarea class="inp" id="cfR" rows="14" ${ro}>${esc(r.flatMap(([g, x]) => x.map(([t, m]) => `${g} | ${t} | ${m.replace(/\n/g, '\\n')}`)).join('\n'))}</textarea>`)}
     <div style="display:grid;gap:14px;align-content:start">${caixa('Links de resolução', 'Uma por linha: <b>Título | link</b>. Os links entram na mensagem já com os dados do cliente.', `<textarea class="inp" id="cfL" rows="6" ${ro}>${esc(l.map(([t, u]) => `${t} | ${u}`).join('\n'))}</textarea>`)}
-    ${caixa('Mensagem automática', 'Vai sozinha quando a assistente passa o atendimento para a equipe.', `<textarea class="inp" id="cfA" rows="4" ${ro}>${esc(C.cfg.msgAck || MSG_ACK)}</textarea>`)}</div></div>`;
+    ${caixa('Mensagem automática', 'Vai sozinha quando a NAOMI passa o atendimento para a equipe.', `<textarea class="inp" id="cfA" rows="4" ${ro}>${esc(C.cfg.msgAck || MSG_ACK)}</textarea>`)}</div></div>`;
   ligaMenu(el);
   if ($('#cfOk')) $('#cfOk').onclick = async () => {
     const g = {}; $('#cfR').value.split('\n').map(x => x.split('|').map(s => s.trim())).filter(x => x.length >= 3 && x[2]).forEach(([gr, t, ...m]) => (g[gr] = g[gr] || []).push([t, m.join(' | ').replace(/\\n/g, '\n')]));
@@ -1431,7 +1431,7 @@ vConfig = function (el) {
     <div style="display:grid;gap:14px;align-content:start">
     ${caixa('Respostas rápidas', 'Agora ficam numa tela própria, com categorias, atalhos e as suas respostas pessoais.', `<button class="btn sec" id="cfRq">${I('raio')}Abrir respostas rápidas</button>`)}
     ${caixa('Links de resolução', 'Uma por linha: <b>Título | link</b>. Os links entram na mensagem já com os dados do cliente.', `<textarea class="inp" id="cfL" rows="6" ${ro}>${esc(l.map(([t, u]) => `${t} | ${u}`).join('\n'))}</textarea>`)}
-    ${caixa('Mensagem automática', 'Vai sozinha quando a assistente passa o atendimento para a equipe.', `<textarea class="inp" id="cfA" rows="4" ${ro}>${esc(c.msgAck || MSG_ACK)}</textarea>`)}</div></div>`;
+    ${caixa('Mensagem automática', 'Vai sozinha quando a NAOMI passa o atendimento para a equipe.', `<textarea class="inp" id="cfA" rows="4" ${ro}>${esc(c.msgAck || MSG_ACK)}</textarea>`)}</div></div>`;
   ligaMenu(el);
   $('#cfRq').onclick = () => { C.view = 'respostas'; desenhar(); };
   $('#iaTb').onclick = async e => { const q = $('#iaTq').value.trim(); if (!q) return; e.currentTarget.disabled = true; $('#iaTr').innerHTML = `<p class="hint">${I('ia')} Pensando…</p>`;
@@ -1830,7 +1830,7 @@ autoAck = async function () {
 };
 /* ---------- conversas dos portais: a mensagem automática não conta como resposta ---------- */
 { const _cp = conv.portal; conv.portal = a => { const it = _cp(a), ms = (a.msgs || []).filter(m => !m.auto && m.de !== 'bot'), u = ms[ms.length - 1] || {};
-  if (a.status === 'BOT') { it.etapa = 'fim'; it.bot = true; it.nl = false; it.sub = 'Com a assistente virtual · ' + (a.lojaNome || ''); }
+  if (a.status === 'BOT') { it.etapa = 'fim'; it.bot = true; it.nl = false; it.sub = 'Com a NAOMI · ' + (a.lojaNome || ''); }
   else if (it.etapa !== 'fim') it.etapa = !ms.some(m => m.de === 'atendente') ? 'novo' : u.de === 'user' ? 'atendendo' : 'aguardando';
   it.ultima = u.t || it.ultima; it.ultimaDe = u.de === 'user' ? 'cli' : 'nos'; if (u.em) it.em = Math.max(+u.em, +(a.encaminhadoEm || 0));
   it.codigos = (a.msgs || []).filter(m => m.de === 'user').flatMap(m => codigosNoTexto(m.t));
@@ -1862,7 +1862,7 @@ function escolherCodigo(i) {
 function vCodigos(el) {
   const q = (C.cdQ || '').toLowerCase().trim(), grupos = {};
   Object.entries(ERROS_NX).filter(([c, e]) => !q || (c + ' ' + e.t + ' ' + e.x + ' ' + e.v.join(' ') + ' ' + e.chat).toLowerCase().includes(q)).forEach(([c, e]) => (grupos[e.g] = grupos[e.g] || []).push([c, e]));
-  el.innerHTML = topoKb('Códigos de erro', `<a class="btn sec" href="${AJUDA_URL}" target="_blank" rel="noopener">${I('externo')}Página pública de ajuda</a>`) + `<div class="cd-pg"><p class="hint" style="margin:0 0 12px">Quando o vendedor ou o gerente mandar um código no chat, a assistente já responde sozinha com o passo a passo. Aqui está a lista completa para o suporte: o que é, o que a loja faz, como orientar e a mensagem para o cliente.</p>
+  el.innerHTML = topoKb('Códigos de erro', `<a class="btn sec" href="${AJUDA_URL}" target="_blank" rel="noopener">${I('externo')}Página pública de ajuda</a>`) + `<div class="cd-pg"><p class="hint" style="margin:0 0 12px">Quando o vendedor ou o gerente mandar um código no chat, a NAOMI já responde sozinha com o passo a passo. Aqui está a lista completa para o suporte: o que é, o que a loja faz, como orientar e a mensagem para o cliente.</p>
     <div class="busca" style="margin-bottom:14px;max-width:520px">${I('busca')}<input class="inp" id="cdPq" placeholder="Buscar por número ou assunto" value="${esc(C.cdQ || '')}"></div>
     ${Object.entries(ERROS_GRP_NX).filter(([g]) => grupos[g]).map(([g, n]) => `<h3 class="cd-g">${esc(n)}</h3><div class="cd-grid">${grupos[g].map(([c, e]) => `<div class="cd-card"><div class="cd-top"><span class="cd-n">${c}</span><b>${esc(e.t)}</b></div><p>${esc(e.x)}</p>
       <ol class="cd-ol">${e.v.map(p => `<li>${esc(p)}</li>`).join('')}</ol><div class="cd-sup"><b>Suporte:</b> ${esc(e.chat)}</div>
@@ -1951,7 +1951,7 @@ async function vSaude(el) { if (!el) return;
 { const _dsS = desenhar; desenhar = function () { if (C.me && $('#app') && ['sala', 'saude'].includes(C.view)) { if (!$('#kb')) $('#app').innerHTML = `<nav class="nav" id="nav"></nav><section class="kb" id="kb"></section>`; desenharNav(); return C.view === 'sala' ? vSala($('#kb')) : vSaude($('#kb')); } return _dsS(); }; }
 
 /* ---------- 5) Assistente IA na ficha: resumo, sugestão e códigos ---------- */
-function conversaTexto(i) { const quem = m => m.tipo === 'nota' ? 'Nota interna da equipe' : m.de === 'bot' ? 'Assistente virtual' : m.nos ? `Atendente NexumCell${m.quem ? ' (' + m.quem + ')' : ''}` : `${['portal', 'chamado'].includes(i.canal) ? 'Loja' : 'Cliente'}${m.quem ? ' (' + m.quem + ')' : ''}`;
+function conversaTexto(i) { const quem = m => m.tipo === 'nota' ? 'Nota interna da equipe' : m.de === 'bot' ? 'NAOMI (assistente virtual)' : m.nos ? `Atendente NexumCell${m.quem ? ' (' + m.quem + ')' : ''}` : `${['portal', 'chamado'].includes(i.canal) ? 'Loja' : 'Cliente'}${m.quem ? ' (' + m.quem + ')' : ''}`;
   return (C._msgs || []).filter(m => m.t && m.tipo !== 'sis').slice(-40).map(m => `${quem(m)}: ${String(m.t).replace(/\s+/g, ' ').slice(0, 900)}`).join('\n').slice(-9000); }
 textoFicha = function () { const pf = $('#pf'); if (!pf) return ''; const c = pf.cloneNode(true); c.querySelector('#iaPf')?.remove(); c.querySelectorAll('button,select,script,style').forEach(x => x.remove()); return (c.textContent || '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').replace(/\n{2,}/g, '\n').trim().slice(0, 2500); };
 textoConversa = async function () { const i = itemSel(); return i ? conversaTexto(i) : ''; };
@@ -2228,7 +2228,7 @@ async function painelRelatorio(el) {
   const l = (await DB.list('relatoriosCrm', [['data', '>=', de]]).catch(() => [])).sort((a, b) => b.data.localeCompare(a.data)); const box = $('#rlBox', el); if (!box) return;
   const r = l[0], mm = m => m == null ? '—' : m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + ' h ' + String(Math.round(m % 60)).padStart(2, '0');
   box.innerHTML = `<div class="sat-h"><div><h3>${I('relat')}Relatório do dia${r ? ' · ' + r.data.split('-').reverse().join('/') : ''}</h3><p class="hint">Fechado todo dia às 19h e enviado por e-mail à NexumCell. Os dias anteriores ficam aqui.</p></div><div style="display:flex;gap:6px;align-items:center">${l.length > 1 ? `<select class="inp" id="rlDia" style="width:auto;padding:6px 8px;font-size:13px">${l.map(x => `<option value="${x.data}">${x.data.split('-').reverse().join('/')}</option>`).join('')}</select>` : ''}${dono() ? `<button class="btn sec sm" id="rlGera">${I('reabrir')}Atualizar agora</button>` : ''}</div></div><div id="rlC"></div>`;
-  const pinta = x => { $('#rlC', box).innerHTML = !x ? '<p class="hint">Ainda não há relatório. O primeiro sai hoje às 19h (ou toque em Atualizar agora).</p>' : `<div class="sat-k"><div><b>${x.chatsPortais}</b><span>Chats dos portais</span></div><div><b>${x.resolvidosAssistente}</b><span>Resolvidos só pela assistente</span></div><div><b>${mm(x.tmrMin)}</b><span>Tempo até a 1ª resposta</span></div><div><b>${x.finalizados}</b><span>Finalizados</span></div><div><b>${x.notaMedia == null ? '—' : String(x.notaMedia).replace('.', ',')}</b><span>Nota média (${x.avaliacoes})</span></div><div><b>${x.prioridade || 0}</b><span>Prioridade alta</span></div></div>
+  const pinta = x => { $('#rlC', box).innerHTML = !x ? '<p class="hint">Ainda não há relatório. O primeiro sai hoje às 19h (ou toque em Atualizar agora).</p>' : `<div class="sat-k"><div><b>${x.chatsPortais}</b><span>Chats dos portais</span></div><div><b>${x.resolvidosAssistente}</b><span>Resolvidos só pela NAOMI</span></div><div><b>${mm(x.tmrMin)}</b><span>Tempo até a 1ª resposta</span></div><div><b>${x.finalizados}</b><span>Finalizados</span></div><div><b>${x.notaMedia == null ? '—' : String(x.notaMedia).replace('.', ',')}</b><span>Nota média (${x.avaliacoes})</span></div><div><b>${x.prioridade || 0}</b><span>Prioridade alta</span></div></div>
     ${x.porAtendente?.length ? `<table class="sat-t"><tr><th>Atendente</th><th>Finalizados</th><th>Avaliações</th><th>Nota</th></tr>${x.porAtendente.map(p => `<tr><td><b>${esc(p.nome)}</b></td><td>${p.finalizados}</td><td>${p.avaliacoes}</td><td>${p.media == null ? '—' : String(p.media).replace('.', ',')}</td></tr>`).join('')}</table>` : ''}`; };
   pinta(r); const sel = $('#rlDia', box); if (sel) sel.onchange = () => pinta(l.find(x => x.data === sel.value));
   const g = $('#rlGera', box); if (g) g.onclick = async () => { g.disabled = true; try { await api('crm-ia', { acao: 'relatorioHoje' }); toast('Relatório atualizado'); box.remove(); painelRelatorio(el); } catch (e) { toast(/404|Ação/.test(e.message) ? 'Cole o servidor novo no Worker para gerar o relatório.' : e.message, true); g.disabled = false; } };
@@ -2556,7 +2556,7 @@ const TXT_USB_CRM = 'Trava pelo cabo USB (quando o QR não funciona ou aparece "
 /* 1) mensagens do portal com foto, arquivo e guia */
 { const _cm = carregarMsgs; carregarMsgs = async function (i) {
   if (i.canal !== 'portal') return _cm(i);
-  const r = i.raw; return pintarMsgs((r.msgs || []).map(m => ({ t: m.t, em: m.em, nos: m.de === 'atendente', de: m.de, quem: m.de === 'user' ? (m.por || i.nome) : m.de === 'bot' ? 'Assistente' : (m.por || 'NexumCell'), auto: m.auto, arquivo: m.arquivo || null, guia: m.guia || '' })));
+  const r = i.raw; return pintarMsgs((r.msgs || []).map(m => ({ t: m.t, em: m.em, nos: m.de === 'atendente', de: m.de, quem: m.de === 'user' ? (m.por || i.nome) : m.de === 'bot' ? 'NAOMI' : (m.por || 'NexumCell'), auto: m.auto, arquivo: m.arquivo || null, guia: m.guia || '' })));
 }; }
 { const _bo6 = bolha; bolha = function (m) { const h = _bo6(m); return m.guia === 'usb' ? h.replace(/<div class="h">/, `<div class="gu-tag">${I('usb')}Guia ilustrado da trava pelo USB (5 imagens)</div><div class="h">`) : h; }; }
 
@@ -2717,7 +2717,7 @@ async function enviarContrato(i) {
   mais.insertAdjacentHTML('beforeend', `<button class="ferr" id="tCtr" title="Mandar a cópia do contrato assinado (abre pronta para salvar em PDF)">${I('pdf')}Contrato (PDF)</button>`);
   $('#tCtr').onclick = () => enviarContrato(i); }; }
 { const _cm7 = carregarMsgs; carregarMsgs = async function (i) { if (i.canal !== 'portal') return _cm7(i); const r = i.raw;
-  return pintarMsgs((r.msgs || []).map(m => ({ t: m.t, em: m.em, nos: m.de === 'atendente', de: m.de, quem: m.de === 'user' ? (m.por || i.nome) : m.de === 'bot' ? 'Assistente' : (m.por || 'NexumCell'), auto: m.auto, arquivo: m.arquivo || null, guia: m.guia || '', doc: m.doc || null }))); }; }
+  return pintarMsgs((r.msgs || []).map(m => ({ t: m.t, em: m.em, nos: m.de === 'atendente', de: m.de, quem: m.de === 'user' ? (m.por || i.nome) : m.de === 'bot' ? 'NAOMI' : (m.por || 'NexumCell'), auto: m.auto, arquivo: m.arquivo || null, guia: m.guia || '', doc: m.doc || null }))); }; }
 { const _bo7 = bolha; bolha = function (m) { const h = _bo7(m); return m.doc?.url ? h.replace(/<div class="h">/, `<a class="gu-tag" href="${esc(m.doc.url)}" target="_blank" rel="noopener">${I('pdf')}Contrato nº ${esc(String(m.doc.numero || ''))} (PDF)</a><div class="h">`) : h; }; }
 
 /* ===================== CRM v8 (nov/2026): o suporte e o financeiro resolvem tudo pela ficha =====================
@@ -3421,9 +3421,9 @@ async function protDocs(P) {
 async function protMsgs(i) {
   const r = i.raw || {};
   if (i.canal === 'portal') { const a = await DB.get('atendimentos', i.id).catch(() => null) || r;
-    return (a.msgs || []).map(m => ({ em: m.em, quem: m.de === 'user' ? (m.por || a.nome || 'Loja') : m.de === 'atendente' ? (m.auto ? 'Sistema' : m.por || 'Atendente') : 'Assistente', eq: m.de === 'atendente' && !m.auto, t: m.t || '' })); }
-  if (i.canal === 'app') return (await DB.list(`suporteApp/${i.id}/msgs`).catch(() => [])).map(m => ({ em: m.em, quem: m.de === 'suporte' ? (m.auto ? 'Sistema' : m.porNome || 'Suporte') : m.de === 'bot' ? 'Assistente' : (r.clienteNome || 'Cliente'), eq: m.de === 'suporte' && !m.auto, t: m.texto || m.t || '' }));
-  if (i.canal === 'wa') return (await DB.list(`waConversas/${i.id}/msgs`).catch(() => [])).map(m => ({ em: m.em, quem: m.de === 'equipe' ? (m.por || 'Equipe') : m.de === 'bot' ? 'Assistente' : (r.nome || 'Cliente'), eq: m.de === 'equipe' && !m.auto, t: m.t || m.texto || '' }));
+    return (a.msgs || []).map(m => ({ em: m.em, quem: m.de === 'user' ? (m.por || a.nome || 'Loja') : m.de === 'atendente' ? (m.auto ? 'Sistema' : m.por || 'Atendente') : 'NAOMI', eq: m.de === 'atendente' && !m.auto, t: m.t || '' })); }
+  if (i.canal === 'app') return (await DB.list(`suporteApp/${i.id}/msgs`).catch(() => [])).map(m => ({ em: m.em, quem: m.de === 'suporte' ? (m.auto ? 'Sistema' : m.porNome || 'Suporte') : m.de === 'bot' ? 'NAOMI' : (r.clienteNome || 'Cliente'), eq: m.de === 'suporte' && !m.auto, t: m.texto || m.t || '' }));
+  if (i.canal === 'wa') return (await DB.list(`waConversas/${i.id}/msgs`).catch(() => [])).map(m => ({ em: m.em, quem: m.de === 'equipe' ? (m.por || 'Equipe') : m.de === 'bot' ? 'NAOMI' : (r.nome || 'Cliente'), eq: m.de === 'equipe' && !m.auto, t: m.t || m.texto || '' }));
   if (i.canal === 'chamado') { const c = await DB.get('chamados', i.id).catch(() => null) || r;
     return [{ em: c.criadoEm, quem: c.abertoPorNome || 'Loja', eq: false, t: [c.assunto, c.descricao].filter(Boolean).join('\n') }, ...(c.respostas || []).map(x => ({ em: x.em, quem: x.nome || '', eq: x.uid !== c.abertoPor, t: x.texto || '' }))]; }
   return [];
@@ -3451,7 +3451,7 @@ async function protAutorizacoes(i, msgs) {
   el.innerHTML = `<div class="fx-h"><div class="ib" style="width:56px;height:56px;border-radius:16px;background:#0E74901A;color:#0E7490;border:0">${I('chat')}</div><div><h3>${esc(CANAIS[i.canal]?.[0] || 'Atendimento')} · ${esc(i.nome || '')}</h3><span class="hint">Protocolo <b class="mono">${esc(String(prot))}</b> · ${i.etapa === 'fim' ? 'finalizado' : 'aberto'}${i.raw?.criadoEm ? ' · aberto em ' + fdtC(i.raw.criadoEm) : ''}</span></div></div>
     <div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">${noCrm ? `<button class="btn sm" id="laAb">${I('chat')}Abrir a conversa</button>` : ''}<button class="btn sec sm" id="laCp">Copiar o resumo</button></div>
     <div class="loc-box"><div class="pf-sec" style="border-left:4px solid #15803D;padding-left:12px"><h4>O que foi autorizado (${aut.length + ditos.length})</h4>${autH}</div>
-      <div class="pf-sec"><h4>O que foi dito (${msgs.length} mensagens)</h4><div style="max-height:460px;overflow:auto">${msgs.map(m => `<div style="padding:7px 0;border-bottom:1px solid var(--line2)"><b style="color:${m.eq ? '#9A5F0C' : m.quem === 'Assistente' || m.quem === 'Sistema' ? '#64748B' : 'inherit'}">${esc(m.quem)}</b> <span class="hint">· ${fdtC(m.em)}</span><div style="white-space:pre-wrap;font-size:13px;margin-top:2px">${esc(m.t)}</div></div>`).join('') || '<p class="hint">Sem mensagens.</p>'}</div></div></div>`;
+      <div class="pf-sec"><h4>O que foi dito (${msgs.length} mensagens)</h4><div style="max-height:460px;overflow:auto">${msgs.map(m => `<div style="padding:7px 0;border-bottom:1px solid var(--line2)"><b style="color:${m.eq ? '#9A5F0C' : m.quem === 'NAOMI' || m.quem === 'Sistema' ? '#64748B' : 'inherit'}">${esc(m.quem)}</b> <span class="hint">· ${fdtC(m.em)}</span><div style="white-space:pre-wrap;font-size:13px;margin-top:2px">${esc(m.t)}</div></div>`).join('') || '<p class="hint">Sem mensagens.</p>'}</div></div></div>`;
   $('#laAb') && ($('#laAb').onclick = () => abrir(i.key));
   $('#laCp').onclick = () => navigator.clipboard?.writeText(resumo).then(() => toast('Resumo copiado'));
 }; }
@@ -4254,7 +4254,7 @@ async function iaPost(corpo) { const u = F.auth.currentUser; if (!u && !window._
   const r = await fetch(SERV + '/api/crm-ia', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify(corpo) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.erro || 'erro ' + r.status), { status: r.status, espera: +j.espera || 0 }); return j; }
 // conversa enxuta: as últimas 16 mensagens, até 4 mil letras
-conversaTexto = function (i) { const quem = m => m.tipo === 'nota' ? 'Nota interna da equipe' : m.de === 'bot' ? 'Assistente virtual' : m.nos ? `Atendente NexumCell${m.quem ? ' (' + m.quem + ')' : ''}` : `${['portal', 'chamado'].includes(i.canal) ? 'Loja' : 'Cliente'}${m.quem ? ' (' + m.quem + ')' : ''}`;
+conversaTexto = function (i) { const quem = m => m.tipo === 'nota' ? 'Nota interna da equipe' : m.de === 'bot' ? 'NAOMI (assistente virtual)' : m.nos ? `Atendente NexumCell${m.quem ? ' (' + m.quem + ')' : ''}` : `${['portal', 'chamado'].includes(i.canal) ? 'Loja' : 'Cliente'}${m.quem ? ' (' + m.quem + ')' : ''}`;
   return (C._msgs || []).filter(m => m.t && m.tipo !== 'sis').slice(-16).map(m => `${quem(m)}: ${String(m.t).replace(/\s+/g, ' ').slice(0, 500)}`).join('\n').slice(-4000); };
 { const _tfIa = textoFicha; textoFicha = function () { return String(_tfIa() || '').slice(0, 1500); }; }
 { const _apiIa = api; api = async function (rota, corpo) {

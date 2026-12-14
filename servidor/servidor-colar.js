@@ -1416,7 +1416,7 @@ async function relatorioDiarioCrm(cfg = {}, forcar = false) {
   if (brevoLigado() && process.env.DONO_EMAIL) {
     const tr = (a, b) => `<tr><td style="padding:5px 10px 5px 0;color:#5B6478">${a}</td><td style="padding:5px 0;text-align:right"><b>${b}</b></td></tr>`;
     const html = `<div style="font-family:Arial,sans-serif;color:#0A1733;max-width:640px"><h2 style="margin:0 0 4px">Atendimento de hoje \xB7 ${h.split("-").reverse().join("/")}</h2><p style="color:#5B6478;margin:0 0 14px">Resumo autom\xE1tico do CRM da NexumCell.</p>
-      <table style="width:100%;border-collapse:collapse;margin-bottom:14px">${tr("Chats dos portais abertos", dados.chatsPortais)}${tr("Resolvidos s\xF3 pela assistente", dados.resolvidosAssistente)}${tr("Passaram para a equipe", dados.comEquipe)}${tr("Tempo m\xE9dio at\xE9 a 1\xAA resposta", minFmt(dados.tmrMin))}${tr("Chamados", dados.chamados)}${tr("Conversas no WhatsApp", dados.whatsapp)}${tr("Finalizados", dados.finalizados)}${tr("Nota m\xE9dia", dados.notaMedia == null ? "\u2014" : dados.notaMedia + " de 5 (" + dados.avaliacoes + ")")}${tr("Marcados como prioridade", dados.prioridade)}</table>
+      <table style="width:100%;border-collapse:collapse;margin-bottom:14px">${tr("Chats dos portais abertos", dados.chatsPortais)}${tr("Resolvidos s\xF3 pela NAOMI", dados.resolvidosAssistente)}${tr("Passaram para a equipe", dados.comEquipe)}${tr("Tempo m\xE9dio at\xE9 a 1\xAA resposta", minFmt(dados.tmrMin))}${tr("Chamados", dados.chamados)}${tr("Conversas no WhatsApp", dados.whatsapp)}${tr("Finalizados", dados.finalizados)}${tr("Nota m\xE9dia", dados.notaMedia == null ? "\u2014" : dados.notaMedia + " de 5 (" + dados.avaliacoes + ")")}${tr("Marcados como prioridade", dados.prioridade)}</table>
       <h3 style="margin:0 0 6px;font-size:15px">Quem atendeu</h3><table style="width:100%;margin-bottom:14px">${dados.porAtendente.map((p) => tr(p.nome, `${p.finalizados} finalizado(s) \xB7 nota ${p.media ?? "\u2014"}`)).join("") || tr("Ningu\xE9m finalizou atendimentos hoje", "")}</table>
       <h3 style="margin:0 0 6px;font-size:15px">Erros mais comuns</h3><table style="width:100%;margin-bottom:14px">${dados.erros.map((e) => tr(`${e.c} \xB7 ${e.t}`, e.n)).join("") || tr("Nenhum c\xF3digo de erro hoje", "")}</table>
       ${dados.errosLoja.length ? `<h3 style="margin:0 0 6px;font-size:15px">Erros repetidos na mesma loja</h3><table style="width:100%">${dados.errosLoja.map((e) => tr(e.k, e.n + "x")).join("")}</table>` : ""}</div>`;
@@ -4253,7 +4253,7 @@ async function handler14(req, res) {
       parcelas
     };
     const r = await groqChat(chave, [
-      { role: "system", content: origem === "app" ? "Voc\xEA \xE9 a assistente virtual da NexumCell dentro do app do cliente, no celular financiado. Responda em portugu\xEAs do Brasil, em texto simples, sem markdown, sem asteriscos e sem listas com s\xEDmbolos; no m\xE1ximo 4 frases curtas. Use s\xF3 os DADOS DO CONTRATO; nunca invente valores, datas, promo\xE7\xF5es ou regras e n\xE3o prometa descontos nem libera\xE7\xE3o. Valores sempre no formato R$ 0,00 e datas dd/mm/aaaa. Nunca cite telefone, WhatsApp, e-mail ou site. Caminhos que existem no app: aba Parcelas \u2192 Pagar com PIX ou Cart\xE3o ou boleto em cada parcela; aba Parcelas \u2192 Quitar com PIX; aba Parcelas \u2192 Atualizar; aba Contrato \u2192 Baixar contrato assinado e Mudar dia do vencimento; aba Suporte \u2192 Iniciar atendimento. O aparelho libera sozinho alguns minutos depois que o pagamento \xE9 confirmado. Se o caso precisar de uma pessoa (defeito, roubo, contesta\xE7\xE3o, pagamento que n\xE3o caiu depois de 30 minutos), diga para tocar em N\xE3o, logo abaixo da resposta, que a assistente chama a equipe." : "Voc\xEA \xE9 o assistente da loja de celulares parcelados NexumCell no portal do cliente. Responda em portugu\xEAs do Brasil, curto (at\xE9 3 frases), educado e s\xF3 com base nos DADOS DO CONTRATO. Nunca invente valores, datas, promo\xE7\xF5es ou regras. N\xE3o prometa descontos nem libera\xE7\xE3o. Se n\xE3o souber ou for algo que precisa de uma pessoa, oriente a falar com a loja pelo WhatsApp informado em telefoneLoja, exatamente como est\xE1 nos dados. Bot\xF5es que existem no portal: Pagar (gera PIX), Quitar com PIX, Mudar dia do vencimento, Meu aparelho deu defeito, Roubo/furto/perda, Meus dados (LGPD), Recibo." },
+      { role: "system", content: origem === "app" ? "Voc\xEA \xE9 a NAOMI, assistente virtual da NexumCell dentro do app do cliente, no celular financiado. Responda em portugu\xEAs do Brasil, em texto simples, sem markdown, sem asteriscos e sem listas com s\xEDmbolos; no m\xE1ximo 4 frases curtas. Use s\xF3 os DADOS DO CONTRATO; nunca invente valores, datas, promo\xE7\xF5es ou regras e n\xE3o prometa descontos nem libera\xE7\xE3o. Valores sempre no formato R$ 0,00 e datas dd/mm/aaaa. Nunca cite telefone, WhatsApp, e-mail ou site. Caminhos que existem no app: aba Parcelas \u2192 Pagar com PIX ou Cart\xE3o ou boleto em cada parcela; aba Parcelas \u2192 Quitar com PIX; aba Parcelas \u2192 Atualizar; aba Contrato \u2192 Baixar contrato assinado e Mudar dia do vencimento; aba Suporte \u2192 Iniciar atendimento. O aparelho libera sozinho alguns minutos depois que o pagamento \xE9 confirmado. Se o caso precisar de uma pessoa (defeito, roubo, contesta\xE7\xE3o, pagamento que n\xE3o caiu depois de 30 minutos), diga para tocar em N\xE3o, logo abaixo da resposta, que a NAOMI chama a equipe." : "Voc\xEA \xE9 a NAOMI, assistente virtual da loja de celulares parcelados NexumCell no portal do cliente. Responda em portugu\xEAs do Brasil, curto (at\xE9 3 frases), educado e s\xF3 com base nos DADOS DO CONTRATO. Nunca invente valores, datas, promo\xE7\xF5es ou regras. N\xE3o prometa descontos nem libera\xE7\xE3o. Se n\xE3o souber ou for algo que precisa de uma pessoa, oriente a falar com a loja pelo WhatsApp informado em telefoneLoja, exatamente como est\xE1 nos dados. Bot\xF5es que existem no portal: Pagar (gera PIX), Quitar com PIX, Mudar dia do vencimento, Meu aparelho deu defeito, Roubo/furto/perda, Meus dados (LGPD), Recibo." },
       { role: "system", content: "DADOS DO CONTRATO: " + JSON.stringify(contexto) },
       { role: "user", content: String(pergunta) }
     ], { temperatura: 0.2, max: 400, preferido: MODELO2 });
@@ -6633,7 +6633,7 @@ async function crmIaAutomatica() {
     try {
       const conversa = msgs.slice(-14).map((m) => `${m.de === "cliente" ? "Cliente" : "NexumCell"}: ${String(m.texto || "").slice(0, 500)}`).join("\n");
       const x = await responder(base2, "chat do app", c.clienteNome || "Cliente", await fichaDe({ token: s.id, numero: c.vendaNumero }), conversa);
-      await s.ref.collection("msgs").add({ de: "suporte", texto: x.resposta, em: Date.now(), porNome: "Assistente NexumCell", auto: true, ia: true });
+      await s.ref.collection("msgs").add({ de: "suporte", texto: x.resposta, em: Date.now(), porNome: "NAOMI", auto: true, ia: true });
       await s.ref.set({ naoLidoCliente: true, ultimaMsg: x.resposta.slice(0, 200), iaUltimaEm: Date.now(), ...x.humano ? { iaHumano: true } : {} }, { merge: true });
       pushNotificacao(s.id, "NexumCell respondeu", x.resposta.slice(0, 120)).catch(() => {
       });
@@ -6672,9 +6672,9 @@ async function crmIaAutomatica() {
         if (ver < 1.2) x.acoes = x.acoes.filter((a) => !NOVAS.includes(a));
         if (x.acoes.length) x.humano = false;
         const em = Date.now();
-        await db.collection("waSaida").add({ numero: s.id, texto: x.resposta, status: "PENDENTE", em, por: "Assistente NexumCell (IA)", ia: true });
-        for (const [i, a] of x.acoes.entries()) await db.collection("waSaida").add({ numero: s.id, auto: a, cpf: c.cpf || "", texto: "", status: "PENDENTE", em: em + 1 + i, por: "Assistente NexumCell (IA)", ia: true });
-        await s.ref.collection("msgs").add({ de: "equipe", t: x.resposta, em: Date.now(), por: "Assistente NexumCell (IA)", auto: true, ia: true });
+        await db.collection("waSaida").add({ numero: s.id, texto: x.resposta, status: "PENDENTE", em, por: "NAOMI (IA)", ia: true });
+        for (const [i, a] of x.acoes.entries()) await db.collection("waSaida").add({ numero: s.id, auto: a, cpf: c.cpf || "", texto: "", status: "PENDENTE", em: em + 1 + i, por: "NAOMI (IA)", ia: true });
+        await s.ref.collection("msgs").add({ de: "equipe", t: x.resposta, em: Date.now(), por: "NAOMI (IA)", auto: true, ia: true });
         await s.ref.set({ ultimaMsg: x.resposta.slice(0, 200), ultimaDe: "equipe", iaUltimaEm: Date.now(), ...x.humano ? { iaHumano: true } : {} }, { merge: true });
         r.iaWa++;
         if (x.humano) r.iaHumano++;
@@ -9052,9 +9052,9 @@ async function rouboBot(token, tipo, relato, bo) {
     await pushAparelho(tk).catch(() => {
     });
   }
-  if (v) await registrarBot(ap, v, `Comunicou ${T.toLowerCase()} pelo chat do app. A assistente bloqueou ${bloqueados.length} aparelho(s).${bo ? " BO: " + bo : ""}`, agora);
+  if (v) await registrarBot(ap, v, `Comunicou ${T.toLowerCase()} pelo chat do app. A NAOMI bloqueou ${bloqueados.length} aparelho(s).${bo ? " BO: " + bo : ""}`, agora);
   try {
-    await db.collection("chamados").add({ em: agora, assunto: `${T} comunicado pelo app`, setor: "Suporte", cliente: v?.clienteNome || "", imei: ap.imei || "", desc: `Cliente comunicou ${T.toLowerCase()} pela assistente do app. Aparelhos bloqueados: ${bloqueados.length}.${relato ? " Relato: " + relato : ""}${bo ? " BO: " + bo : ""}`, status: "ABERTO", por: "Assistente do app", vendaId: ap.vendaId || "" });
+    await db.collection("chamados").add({ em: agora, assunto: `${T} comunicado pelo app`, setor: "Suporte", cliente: v?.clienteNome || "", imei: ap.imei || "", desc: `Cliente comunicou ${T.toLowerCase()} pela NAOMI no app. Aparelhos bloqueados: ${bloqueados.length}.${relato ? " Relato: " + relato : ""}${bo ? " BO: " + bo : ""}`, status: "ABERTO", por: "Assistente do app", vendaId: ap.vendaId || "" });
   } catch (e) {
   }
   return { ok: true, bloqueados: bloqueados.length, tipo: T };
@@ -9112,13 +9112,13 @@ async function liberarBot(token, pedido) {
   if (cfg.botLiberar !== "nao" && !usados[n] && H.maior <= maxDias && bomPagador) {
     const ate = agora + 24 * 36e5;
     await aref.set({ liberadoAte: ate, liberacoesBot: { ...usados, [n]: { em: agora, ate } } }, { merge: true });
-    await registrarBot(ap, v, `Liberado 24 h pela assistente (parcela ${n} em atraso h\xE1 ${H.maior} dia(s))`, agora);
+    await registrarBot(ap, v, `Liberado 24 h pela NAOMI (parcela ${n} em atraso h\xE1 ${H.maior} dia(s))`, agora);
     await pushAparelho(String(token)).catch(() => {
     });
     return { ok: true, liberadoAte: ate, horas: 24 };
   }
   const sugestao = H.pctEmDia != null && H.pctEmDia >= 0.8 && H.atr.length === 1 ? 48 : 24;
-  const motivoBot = usados[n] ? `j\xE1 usou a libera\xE7\xE3o autom\xE1tica da parcela ${n}` : H.maior > maxDias ? `atraso de ${H.maior} dias (a assistente libera at\xE9 ${maxDias})` : "mais da metade das parcelas pagas com atraso";
+  const motivoBot = usados[n] ? `j\xE1 usou a libera\xE7\xE3o autom\xE1tica da parcela ${n}` : H.maior > maxDias ? `atraso de ${H.maior} dias (a NAOMI libera at\xE9 ${maxDias})` : "mais da metade das parcelas pagas com atraso";
   const ref = db.collection("liberacoes").doc("lib_" + String(token).slice(0, 16) + "_" + n), ja = (await ref.get()).data();
   if (ja?.status === "PENDENTE") return { ok: false, pendente: true, sugestao: ja.sugestaoHoras };
   await ref.set({
@@ -9139,7 +9139,7 @@ async function liberarBot(token, pedido) {
     status: "PENDENTE",
     em: agora
   });
-  await registrarBot(ap, v, `Pediu libera\xE7\xE3o pelo app; a assistente n\xE3o liberou (${motivoBot}). Pedido enviado ao suporte.`, agora);
+  await registrarBot(ap, v, `Pediu libera\xE7\xE3o pelo app; a NAOMI n\xE3o liberou (${motivoBot}). Pedido enviado ao suporte.`, agora);
   return { ok: false, pendente: true, sugestao };
 }
 async function biometria(token) {
@@ -10002,7 +10002,7 @@ var daDatacon = (m, nome) => ({
   de: m.de === "user" ? "user" : m.de === "bot" ? "bot" : "atendente",
   t: txt7(m.t, 4e3),
   em: Number(m.em) || Date.now(),
-  por: m.de === "user" ? m.por || nome : m.de === "bot" ? "Assistente DATACON" : `${txt7(m.por, 60) || "Equipe"} (DATACON)`,
+  por: m.de === "user" ? m.por || nome : m.de === "bot" ? "VIVI" : `${txt7(m.por, 60) || "Equipe"} (DATACON)`,
   dc: true
 });
 async function abrir(b) {
@@ -10202,7 +10202,7 @@ async function limite(uid) {
   if (n > 40) throw erro20("Muitas perguntas seguidas. Espere alguns minutos ou chame um atendente.", 429);
   await ref.set({ h, n }, { merge: true });
 }
-var PROMPT = (a, eu, extra) => `Voc\xEA \xE9 a assistente virtual de suporte da NexumCell e conversa com um ${eu.role === "GERENTE" ? "gerente" : "vendedor"} de loja parceira (${a.lojaNome || "loja parceira"}), n\xE3o com o cliente final. A NexumCell vende celular parcelado com trava do aparelho, faz an\xE1lise de cr\xE9dito pr\xF3pria e oferece empr\xE9stimo.
+var PROMPT = (a, eu, extra) => `Voc\xEA \xE9 a NAOMI, assistente virtual de suporte da NexumCell, e conversa com um ${eu.role === "GERENTE" ? "gerente" : "vendedor"} de loja parceira (${a.lojaNome || "loja parceira"}), n\xE3o com o cliente final. A NexumCell vende celular parcelado com trava do aparelho, faz an\xE1lise de cr\xE9dito pr\xF3pria e oferece empr\xE9stimo.
 Responda em portugu\xEAs do Brasil, com educa\xE7\xE3o, frases curtas e passos numerados quando for "como fa\xE7o". V\xE1 direto ao ponto: primeiro a solu\xE7\xE3o, depois os detalhes. No m\xE1ximo 8 linhas. N\xE3o use emojis. Nunca invente valores, prazos, regras ou telas: se n\xE3o souber, diga que vai chamar um atendente.
 Como o sistema funciona: Nova venda tem 8 passos (documento, biometria, contato, an\xE1lise, aparelho, contrato, entrada e trava). A trava \xE9 instalada pelo QR code na tela de boas-vindas do celular restaurado de f\xE1brica (tocar 6 vezes), ou pelo computador com cabo USB quando aparece "app bloqueado para proteger o dispositivo". O cliente paga as parcelas pelo Pix no app NexumCell (aba Parcelas) e o aparelho libera sozinho minutos depois. Liberar ou remover a trava manualmente, mudar dado de contrato, estorno, cancelamento e acordo s\xE3o feitos s\xF3 pela equipe NexumCell. Vendas s\xF3 no notebook autorizado da loja, dentro da loja. Cada CPF pode ter um aparelho financiado em aberto. Uma licen\xE7a a cada 12 parcelas.
 C\xF3digos de erro do sistema (quando a pessoa citar um n\xFAmero, explique o que \xE9 e o passo a passo para resolver, direto na conversa; n\xE3o mande links de ajuda):
@@ -10347,7 +10347,7 @@ async function handler37(req, res) {
 
 // api/assistente-dono.js
 init_base();
-var SISTEMA = `Voc\xEA \xE9 o assistente financeiro da NexumCell, uma financeira que vende celulares parcelados com trava do aparelho, em v\xE1rias lojas.
+var SISTEMA = `Voc\xEA \xE9 a NAOMI, assistente financeira da NexumCell, uma financeira que vende celulares parcelados com trava do aparelho, em v\xE1rias lojas.
 Responda em portugu\xEAs do Brasil, direto e curto (no m\xE1ximo 8 linhas ou uma lista curta), para o dono do neg\xF3cio.
 Use SOMENTE os n\xFAmeros do JSON "dados". Valores em reais no formato R$ 1.234,56. Nunca invente n\xFAmero, loja, vendedor ou cliente.
 Se a resposta n\xE3o estiver nos dados, diga o que falta e em qual tela do sistema ver (Relat\xF3rios da carteira, Parcelas e cobran\xE7a, Fila de cobran\xE7a, Aparelhos e trava, Vendas).
@@ -12911,7 +12911,7 @@ async function hxConversa(canal, id) {
     const a = (await db.collection("atendimentos").doc(id).get()).data();
     if (!a) throw erroHx("Conversa n\xE3o encontrada.", 404);
     if (a.origem === "DATACON") throw erroHx("Conversas do DATACON n\xE3o saem por aqui: os dados s\xE3o da empresa cliente.", 403);
-    const msgs = (a.msgs || []).filter((m) => m && m.t && !m.interna).map((m) => ({ quem: m.de === "user" ? a.nome || a.abertoPorNome || "Voc\xEA" : m.de === "bot" ? "Assistente NexumCell" : "NexumCell" + (m.por && !m.auto ? " (" + String(m.por).split(" ")[0] + ")" : ""), t: m.t, em: m.em }));
+    const msgs = (a.msgs || []).filter((m) => m && m.t && !m.interna).map((m) => ({ quem: m.de === "user" ? a.nome || a.abertoPorNome || "Voc\xEA" : m.de === "bot" ? "NAOMI" : "NexumCell" + (m.por && !m.auto ? " (" + String(m.por).split(" ")[0] + ")" : ""), t: m.t, em: m.em }));
     return { titulo: "Atendimento do portal", protocolo: a.protocolo || id.slice(0, 8).toUpperCase(), msgs, cliente: await hxEmailUsuario(a.abertoPor), rotuloCliente: "Quem abriu o atendimento", loja: await hxEmailLoja(a.lojaId) };
   }
   if (canal === "app") {
