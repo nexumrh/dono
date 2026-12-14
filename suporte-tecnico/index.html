@@ -105,8 +105,8 @@ const PRI = { CRITICA: 'Crítica', ALTA: 'Alta', MEDIA: 'Média', BAIXA: 'Baixa'
 const PRI_CL = { CRITICA: 'crit', ALTA: 'bad', MEDIA: 'warn', BAIXA: '' };
 const STATUS = { ABERTO: 'Aberto', EM_ATENDIMENTO: 'Em atendimento', EM_ANALISE: 'Em atendimento', AGUARDANDO_SOLICITANTE: 'Aguardando o solicitante', PAUSADO: 'SLA pausado', REABERTO: 'Reaberto', RESOLVIDO: 'Resolvido', FECHADO: 'Fechado' };
 const STATUS_CL = { ABERTO: 'pri', EM_ATENDIMENTO: 'warn', EM_ANALISE: 'warn', AGUARDANDO_SOLICITANTE: '', PAUSADO: '', REABERTO: 'bad', RESOLVIDO: 'ok', FECHADO: 'ok' };
-const ROLE = { VENDEDOR: 'Vendedor', GERENTE: 'Gerente', SUPORTE: 'SOLUTION', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial', TECNICO: 'Técnico', DONO: 'Dono', CLIENTE: 'Cliente' };
-const PERM_NOME = { responder: 'Responder chamados', nota: 'Notas internas', status: 'Mudar status e prioridade', resetSenha: 'Reset de senha', linkSenha: 'Link de redefinição de senha', kbCriar: 'Escrever artigos', escalar: 'Escalar e transferir', diagnostico: 'Diagnóstico', bloquearUsuario: 'Bloquear vendedor/gerente', incidentes: 'Incidentes', resetMfa: 'Redefinir Google Authenticator', bloquearLoja: 'Bloquear loja', bloquearCliente: 'Bloquear cliente', bloquearEquipe: 'Ações na equipe NexumCell (SOLUTION etc.)', sessoes: 'Encerrar sessões', avisos: 'Avisos aos sistemas', resetVendas: 'Reset de vendas', redistribuir: 'Redistribuir (supervisor)', kbAprovar: 'Aprovar artigos', relatoriosTodos: 'Relatórios da equipe', monitor: 'Monitoramento' };
+const ROLE = { VENDEDOR: 'Vendedor', GERENTE: 'Gerente', SUPORTE: 'SOLUTION', FINANCEIRO: 'Financeiro', COMERCIAL: 'Comercial', TECNICO: 'Técnico', DONO: 'NexumCell', CLIENTE: 'Cliente' };
+const PERM_NOME = { responder: 'Responder chamados', nota: 'Notas internas', status: 'Mudar status e prioridade', resetSenha: 'Reset de senha', linkSenha: 'Link de redefinição de senha', kbCriar: 'Escrever artigos', escalar: 'Escalar e transferir', diagnostico: 'Diagnóstico', bloquearUsuario: 'Bloquear vendedor/gerente', incidentes: 'Incidentes', resetMfa: 'Redefinir Google Authenticator', bloquearLoja: 'Bloquear loja', bloquearCliente: 'Bloquear cliente', bloquearEquipe: 'Ações na equipe NexumCell (SOLUTION etc.)', sessoes: 'Encerrar sessões', avisos: 'Avisos aos sistemas', resetVendas: 'Reset de vendas', redistribuir: 'Redistribuir (supervisor)', kbAprovar: 'Aprovar artigos', relatoriosTodos: 'Relatórios da equipe', monitor: 'Monitoramento', resetSolution: 'Resets do SOLUTION (atendimento, fila e presença)' };
 
 /* ---------- ícones (sem emojis) ---------- */
 const P = {
@@ -187,6 +187,12 @@ async function executar(btn, fn, okMsg) {
   finally { if (b && b.isConnected) { b.disabled = false; b.innerHTML = t0; } }
 }
 
+// 12/12: o reset geral do Dono (config/sistema.forcarAtualizacaoEm) também recarrega o suporte técnico
+async function checarReset() {
+  try { const sis = await DB.get('config', 'sistema'), f = +sis?.forcarAtualizacaoEm || 0, vis = +localStorage.getItem('nx_forcar') || 0;
+    if (f && !vis) localStorage.setItem('nx_forcar', String(f));
+    else if (f > vis && f < Date.now() + 60000) { localStorage.setItem('nx_forcar', String(f)); toast('A equipe técnica atualizou o sistema. Recarregando…'); setTimeout(() => location.reload(), 1200); } } catch (e) { }
+}
 /* ---------- estado ---------- */
 const S = { me: null, perms: new Set(), eq: null, ch: new Map(), equipe: [], notifs: [], monitor: null, incidentes: [], kb: [], avisos: [], cfg: null, view: 'dash', arg: '', sub: {}, unsub: [], f: { status: 'abertos', pri: '', nivel: '', cat: '', tec: '', loja: '', per: '30', q: '' }, per: '30', lidasLocal: new Set(), primeiraCarga: true, vistosNovos: new Set(), disp: false, charts: [] };
 try { Object.assign(S.f, JSON.parse(localStorage.getItem('stnc:f') || '{}')); S.lidasLocal = new Set(JSON.parse(localStorage.getItem('stnc:lidas') || '[]')); } catch (e) { }
@@ -280,7 +286,7 @@ function gravarTela(aoTerminar) {
 function telaLogin(msg = '', ok = false) {
   S.unsub.forEach(f => { try { f(); } catch (e) { } }); S.unsub = [];
   $('#root').innerHTML = `<main class="lg"><div class="w"><div class="logo"><img src="${LOGO}" alt="NEXUM"><i></i><span>SUPORTE TÉCNICO</span></div>
-    <form class="c" id="lgF" novalidate><h1>Central de Suporte Técnico</h1><p class="sub">Acesso do Dono e da equipe técnica da NexumCell.</p>
+    <form class="c" id="lgF" novalidate><h1>Central de Suporte Técnico</h1><p class="sub">Acesso da NexumCell e da equipe técnica da NexumCell.</p>
       <label class="l" for="lgE">E-mail ou matrícula</label><input class="inp" id="lgE" autocomplete="username" placeholder="seu@email.com ou M1234567" required>
       <label class="l" for="lgS">Senha</label><div class="row" style="flex-wrap:nowrap"><input class="inp" id="lgS" type="password" autocomplete="current-password" required><button type="button" class="btn sec" id="lgV" aria-label="Mostrar senha">${I('olho')}</button></div>
       <button class="btn" id="lgGo" style="width:100%;margin-top:16px;height:46px">${I('cadeado')}Entrar</button>
@@ -310,13 +316,14 @@ async function entrou(user) {
   const email = String(user.email || '').toLowerCase(), souDono = !!email && email === DONO_EMAIL;
   $('#root').innerHTML = `<main class="lg"><div class="w" style="color:#fff;text-align:center">Carregando…</div></main>`;
   const u = await DB.get('users', user.uid).catch(() => null);
-  if (!souDono && !(u && u.role === 'TECNICO' && u.ativo === true)) { await F.au.signOut(F.auth); return telaLogin(u && u.role === 'TECNICO' ? 'Seu acesso de técnico está desativado. Fale com o Dono.' : 'Este acesso não é da equipe técnica. Vendedores, gerentes e o SOLUTION usam os seus próprios portais.'); }
+  if (!souDono && !(u && u.role === 'TECNICO' && u.ativo === true)) { await F.au.signOut(F.auth); return telaLogin(u && u.role === 'TECNICO' ? 'Seu acesso de técnico está desativado. Fale com a NexumCell.' : 'Este acesso não é da equipe técnica. Vendedores, gerentes e o SOLUTION usam os seus próprios portais.'); }
   if (!(await portaoMfa(user))) return;
   if (!souDono && u.senhaTemporaria) await trocarSenhaPrimeiroAcesso(user);
   let eu; try { eu = await api('eu'); } catch (e) { await F.au.signOut(F.auth).catch(() => { }); return telaLogin(e.message); }
-  S.me = { uid: user.uid, email, nome: eu.nome || u?.nome || 'Dono', role: eu.role, matricula: eu.matricula || '' }; S.perms = new Set(eu.perms || []); S.eq = eu.equipe || null;
+  S.me = { uid: user.uid, email, nome: eu.nome || u?.nome || 'NexumCell', role: eu.role, matricula: eu.matricula || '' }; S.perms = new Set(eu.perms || []); S.eq = eu.equipe || null;
   S.disp = !!S.eq?.disponivel;
   montarApp(); ligarDados(); if (S.me.role === 'TECNICO') { batimento(); setInterval(batimento, 120000); }
+  setTimeout(checarReset, 8000); setInterval(checarReset, 60000);
 }
 async function batimento() { if (S.me?.role !== 'TECNICO') return; try { await DB.set('suporteEquipe', S.me.uid, { disponivel: S.disp, vistoEm: Date.now() }); } catch (e) { console.warn('batimento', e.code); } }
 async function sair() { try { if (S.me?.role === 'TECNICO') await DB.set('suporteEquipe', S.me.uid, { disponivel: false, vistoEm: Date.now() }); } catch (e) { } await F.au.signOut(F.auth); location.hash = ''; }
@@ -385,7 +392,7 @@ async function portaoMfa(u){
         <button class="mf-btn" id="mfaOk" disabled>Confirmar</button><div class="mf-rw"><button class="mf-ln" id="mfaPerdi">Perdi ou troquei de celular</button><button class="mf-ln cz" id="mfaSair">Usar outra conta</button></div><div id="mfaAj"></div>`;
       ligarCaixas(async c=>{ await chamar({acao:'totp',codigo:c}); await u.getIdToken(true); fim(true); },C.querySelector('#mfaOk'));
       C.querySelector('#mfaSair').onclick=sair;
-      C.querySelector('#mfaPerdi').onclick=()=>{ C.querySelector('#mfaAj').innerHTML=`<div class="mf-ajuda">Peça ao <b>Dono</b> ou a um técnico N2/N3 para redefinir o seu Google Authenticator (Ações técnicas → Redefinir Google Authenticator). Depois, entre de novo: você confirma um código no e-mail e cadastra o app no celular novo.<br><br>Se você é o Dono, crie no Cloudflare a variável <b>MFA_DESLIGADO = 1</b>, entre, redefina o seu autenticador e apague a variável.</div>`; }; }
+      C.querySelector('#mfaPerdi').onclick=()=>{ C.querySelector('#mfaAj').innerHTML=`<div class="mf-ajuda">Peça à <b>NexumCell</b> ou a um técnico N2/N3 para redefinir o seu Google Authenticator (Ações técnicas → Redefinir Google Authenticator). Depois, entre de novo: você confirma um código no e-mail e cadastra o app no celular novo.<br><br>Se você é a NexumCell, crie no Cloudflare a variável <b>MFA_DESLIGADO = 1</b>, entre, redefina o seu autenticador e apague a variável.</div>`; }; }
     // B) 1º acesso, passo 1: código por e-mail
     function telaEmail(){ C.innerHTML=`<div class="mf-ic">${IC.mail}</div><h2>Ative a verificação em duas etapas</h2><p class="mf-sub" id="mfaTx">Primeiro confirmamos que é você. Enviando um código para o seu e-mail…</p>${caixas}
         <button class="mf-btn" id="mfaOk" disabled>Continuar</button><div class="mf-rw"><button class="mf-ln" id="mfaRe" disabled>Reenviar código</button><button class="mf-ln cz" id="mfaSair">Usar outra conta</button></div>`;
@@ -417,13 +424,13 @@ async function portaoMfa(u){
 /* ---------- casca do app: menu, topo, sininho ---------- */
 const MENU = [
   ['Visão geral', [['dash', 'Dashboard executivo', 'dash'], ['central', 'Central de chamados', 'central'], ['fila', 'Fila por nível', 'fila'], ['meus', 'Meu painel', 'eu'], ['supervisor', 'Painel do supervisor', 'sup', () => pode('redistribuir')]]],
-  ['Operação', [['incidentes', 'Incidentes e problemas', 'inc', () => pode('incidentes') || dono()], ['monitor', 'Monitoramento', 'mon', () => pode('monitor')], ['kb', 'Base de conhecimento', 'kb'], ['acoes', 'Ações técnicas', 'acao', () => ['resetSenha', 'linkSenha', 'bloquearUsuario', 'bloquearLoja', 'bloquearCliente', 'sessoes', 'resetMfa', 'resetVendas'].some(pode)], ['avisos', 'Avisos aos sistemas', 'aviso', () => pode('avisos')]]],
+  ['Operação', [['incidentes', 'Incidentes e problemas', 'inc', () => pode('incidentes') || dono()], ['monitor', 'Monitoramento', 'mon', () => pode('monitor')], ['kb', 'Base de conhecimento', 'kb'], ['acoes', 'Ações técnicas', 'acao', () => ['resetSenha', 'linkSenha', 'bloquearUsuario', 'bloquearLoja', 'bloquearCliente', 'sessoes', 'resetMfa', 'resetVendas', 'resetSolution', 'responder'].some(pode)], ['avisos', 'Avisos aos sistemas', 'aviso', () => pode('avisos')], ['respostas', 'Respostas prontas', 'copiar'], ['publicacoes', 'Registro de publicações', 'flag'], ['plantao', 'Plantão', 'relogio']]],
   ['Gestão', [['relatorios', 'Relatórios', 'rel'], ['equipe', 'Equipe técnica', 'equipe'], ['auditoria', 'Auditoria', 'aud', () => dono() || pode('relatoriosTodos')], ['config', 'Configurações e SLA', 'cfg', () => dono()]]]
 ];
-const TITULO = { dash: 'Dashboard executivo', central: 'Central de chamados', fila: 'Fila por nível', meus: 'Meu painel', supervisor: 'Painel do supervisor', incidentes: 'Incidentes e problemas recorrentes', monitor: 'Monitoramento do sistema', kb: 'Base de conhecimento', acoes: 'Ações técnicas', avisos: 'Avisos aos sistemas', relatorios: 'Relatórios', equipe: 'Equipe técnica', auditoria: 'Auditoria', config: 'Configurações e SLA', c: 'Chamado' };
+const TITULO = { dash: 'Dashboard executivo', central: 'Central de chamados', fila: 'Fila por nível', meus: 'Meu painel', supervisor: 'Painel do supervisor', incidentes: 'Incidentes e problemas recorrentes', monitor: 'Monitoramento do sistema', kb: 'Base de conhecimento', acoes: 'Ações técnicas', avisos: 'Avisos aos sistemas', relatorios: 'Relatórios', equipe: 'Equipe técnica', auditoria: 'Auditoria', config: 'Configurações e SLA', respostas: 'Respostas prontas', publicacoes: 'Registro de publicações', plantao: 'Plantão', c: 'Chamado' };
 function montarApp() {
   $('#root').innerHTML = `<div class="app"><aside class="side" id="side"><div class="br"><img src="${LOGO}" alt="NEXUM"><div>CELL<small>SUPORTE TÉCNICO</small></div></div><nav id="nav"></nav>
-      <div class="me"><b>${esc(S.me.nome)}</b>${esc(dono() ? 'Dono' : `Técnico ${S.eq?.nivel || ''}${S.eq?.supervisor ? ' · supervisor' : ''}`)}${S.me.matricula ? ' · ' + esc(S.me.matricula) : ''}
+      <div class="me"><b>${esc(S.me.nome)}</b>${esc(dono() ? 'NexumCell' : `Técnico ${S.eq?.nivel || ''}${S.eq?.supervisor ? ' · supervisor' : ''}`)}${S.me.matricula ? ' · ' + esc(S.me.matricula) : ''}
       <div style="margin-top:10px"><button class="btn sm sec" id="btSair" style="background:transparent;color:#C9D3EA;border-color:rgba(255,255,255,.2)">${I('sair')}Sair</button></div></div></aside>
     <section><header class="top"><button class="ib menu-b" id="btMenu" aria-label="Menu">${I('menu')}</button><h2 id="tit"></h2><span class="sp"></span>
       ${S.me.role === 'TECNICO' ? `<button class="disp ${S.disp ? 'on' : ''}" id="btDisp" title="Disponível recebe chamados da distribuição automática"><i></i><span>${S.disp ? 'Disponível' : 'Indisponível'}</span></button>` : ''}
@@ -452,7 +459,7 @@ function agendar() { clearTimeout(_tmDes); _tmDes = setTimeout(() => desenhar(fa
 function desenhar(trocou) {
   if (!$('#main')) return; desenharMenu(); desenharSino(); desenharAvisoTopo();
   // não redesenha uma tela onde a pessoa está digitando
-  if (!trocou && ['c', 'config', 'equipe', 'acoes', 'avisos'].includes(S.view)) { if (S.view === 'c') atualizarDetalhe(); return; }
+  if (!trocou && ['c', 'config', 'equipe', 'acoes', 'avisos', 'respostas', 'publicacoes', 'plantao'].includes(S.view)) { if (S.view === 'c') atualizarDetalhe(); return; }
   if (!trocou && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && $('#main').contains(document.activeElement)) return;
   $('#tit').textContent = S.view === 'c' ? 'Chamado ' + S.arg : TITULO[S.view];
   const y = trocou ? 0 : window.scrollY;
@@ -614,7 +621,7 @@ PAG.central = () => {
   $('#main').innerHTML = `<div class="filtros"><input class="inp busca" id="fQ" placeholder="Buscar por protocolo, usuário, matrícula, loja, técnico, categoria, venda ou texto" value="${esc(f.q)}">
       ${sel('fSt', f.status, [['abertos', 'Em aberto'], ['todos', 'Todos'], ['semdono', 'Sem responsável'], ['atrasados', 'Atrasados'], ['aguardando', 'Aguardando resposta'], ['ABERTO', 'Aberto'], ['EM_ATENDIMENTO', 'Em atendimento'], ['REABERTO', 'Reaberto'], ['reabertos', 'Já reabertos'], ['resolvidos', 'Resolvidos e fechados']])}
       ${sel('fPri', f.pri, [['', 'Toda prioridade'], ...Object.entries(PRI)])}${sel('fNv', f.nivel, [['', 'Todo nível'], ['N1', 'N1'], ['N2', 'N2'], ['N3', 'N3']])}
-      ${sel('fCat', f.cat, [['', 'Toda categoria'], ...cats.map(c => [c, c])])}${sel('fTec', f.tec, [['', 'Todo técnico'], ['-', 'Sem responsável'], ...S.equipe.map(t => [t.id, t.nome]), ...(dono() ? [[S.me.uid, S.me.nome + ' (Dono)']] : [])])}
+      ${sel('fCat', f.cat, [['', 'Toda categoria'], ...cats.map(c => [c, c])])}${sel('fTec', f.tec, [['', 'Todo técnico'], ['-', 'Sem responsável'], ...S.equipe.map(t => [t.id, t.nome]), ...(dono() ? [[S.me.uid, S.me.nome + ' (NexumCell)']] : [])])}
       ${sel('fLoja', f.loja, [['', 'Toda loja'], ...lojas.map(x => [x, x])])}${seletorPeriodo(f.per, 'fPer')}
       <button class="btn sec" id="fLimpa">${I('x')}Limpar</button><button class="btn sec" id="fXls">${I('down')}Excel</button></div>
     <p class="hint" style="margin:0 0 8px">${l.length} chamado(s)</p>${tabelaChamados(l)}`;
@@ -677,13 +684,14 @@ function atualizarDetalhe(forcar) {
   if ((c.tecnicoUid === S.me.uid || (dono() && !c.tecnicoUid)) && c.naoLidoTecnico) F.m.updateDoc(DB.doc('suporteTecnico', c.id), { naoLidoTecnico: false }).catch(() => { });
   const s = slaDe(c), meu = c.tecnicoUid === S.me.uid, ab = aberto(c);
   $('#dHd').innerHTML = `<div class="hd"><button class="btn sec sm" onclick="history.length>1?history.back():location.hash='central'">${I('voltar')}Voltar</button>
-    <div style="flex:1;min-width:240px"><div class="row" style="gap:8px"><span class="prot">${esc(c.protocolo || c.id)}</span>${pillSt(c.status)}${pillPri(c.prioridade)}${pillNivel(c.nivel || 'N1')}${c.incidenteId ? `<a class="pill warn" href="#incidentes/${esc(c.incidenteId)}">${I('inc')} ${esc(c.incidenteTitulo || 'incidente')}</a>` : ''}${c.v2 ? '' : '<span class="pill">chamado antigo</span>'}</div>
+    <div style="flex:1;min-width:240px"><div class="row" style="gap:8px"><span class="prot">${esc(c.protocolo || c.id)}</span>${pillSt(c.status)}${pillPri(c.prioridade)}${pillNivel(c.nivel || 'N1')}${c.incidenteId ? `<a class="pill warn" href="#incidentes/${esc(c.incidenteId)}">${I('inc')} ${esc(c.incidenteTitulo || 'incidente')}</a>` : ''}${fornAberto(c) ? `<span class="pill warn">${I('relogio')} N4 · aguardando ${esc(c.fornecedor.nome)}</span>` : ''}${c.v2 ? '' : '<span class="pill">chamado antigo</span>'}</div>
       <h1 style="margin-top:6px">${esc(c.categoria || (c.tipo === 'RESET' ? 'Reset de senha' : 'Problema'))}${c.subcategoria ? ' · ' + esc(c.subcategoria) : ''}</h1>
       <div class="row" style="margin-top:6px;gap:14px"><span class="sla ${s.cls}">${I('relogio')} ${esc(s.txt)}</span><span class="mut sm">Aberto ${fdt(c.criadoEm)} por ${esc(c.criadoPor || '—')}</span><span class="mut sm">Responsável: <b>${esc(c.tecnicoNome || 'ninguém (na fila)')}</b></span></div>
       ${ab && c.sla ? `<div class="bar ${s.cls === 'bad' ? 'bad' : s.cls === 'warn' ? 'warn' : ''}" style="margin-top:8px;max-width:420px"><i style="width:${s.pct}%"></i></div>` : ''}</div></div>
     <div class="row no-print" style="margin-bottom:12px;gap:6px">
       ${ab && !meu ? `<button class="btn sm" id="aAssumir">${I('eu')}Assumir</button>` : ''}
       ${ab && pode('escalar') ? `<button class="btn sm sec" id="aTransf">${I('transf')}Escalar / transferir</button>` : ''}
+      ${ab && pode('escalar') && !fornAberto(c) ? `<button class="btn sm sec" id="aForn">${I('link')}Acionar fornecedor (N4)</button>` : ''}${ab && pode('status') && fornAberto(c) ? `<button class="btn sm sec" id="aFornRet">${I('check')}Retorno do fornecedor</button>` : ''}
       ${ab && pode('redistribuir') ? `<button class="btn sm sec" id="aAtrib">${I('sup')}Atribuir</button>` : ''}
       ${ab && pode('status') ? `<button class="btn sm sec" id="aStatus">${I(pausado(c) ? 'play' : 'pause')}${pausado(c) ? 'Retomar SLA' : 'Status / pausar SLA'}</button><button class="btn sm sec" id="aPri">${I('flag')}Prioridade</button>` : ''}
       ${pode('incidentes') ? `<button class="btn sm sec" id="aInc">${I('inc')}Incidente</button>` : ''}
@@ -712,7 +720,7 @@ function desenharCorpo(c) {
     el.innerHTML = `<div class="msgs" id="dMsgs">${l.map(m => mensagemHtml(m)).join('') || '<div class="vazio">Sem mensagens.</div>'}${c.avaliacao?.em ? `<div class="mg sis"><div class="h"><b>Avaliação do solicitante</b><span>${fdt(c.avaliacao.em)}</span></div><div class="x">Nota ${c.avaliacao.nota}/5${c.avaliacao.resolvido === false ? ' · disse que NÃO resolveu' : ' · resolvido'}${c.avaliacao.comentario ? '\n' + esc(c.avaliacao.comentario) : ''}</div></div>` : ''}</div>`;
     const ms = $('#dMsgs'); ms.scrollTop = ms.scrollHeight;
   } else if (D.aba === 'interno') {
-    el.innerHTML = `<p class="hint">Notas internas só aparecem para a equipe técnica e o Dono. O solicitante e o SOLUTION não veem.</p><div class="msgs">${D.int.map(m => mensagemHtml(m, true)).join('') || '<div class="vazio">Nenhuma nota interna.</div>'}</div>`;
+    el.innerHTML = `<p class="hint">Notas internas só aparecem para a equipe técnica e a NexumCell. O solicitante e o SOLUTION não veem.</p><div class="msgs">${D.int.map(m => mensagemHtml(m, true)).join('') || '<div class="vazio">Nenhuma nota interna.</div>'}</div>`;
   } else if (D.aba === 'hist') {
     el.innerHTML = `<div class="card"><div class="tl">${D.aud.map(a => `<div class="e"><div class="w">${fdt(a.em)}</div><div><b>${esc(a.acao)}</b> · ${esc(a.nome || '')}${a.role === 'IA' ? ' <span class="ia-tag">' + I('ia') + 'IA</span>' : a.role === 'SISTEMA' ? ' <span class="pill">automático</span>' : ''}<div class="mut sm">${esc(a.det || '')}</div></div></div>`).join('') || '<div class="vazio">Sem registros.</div>'}</div></div>`;
   } else if (D.aba === 'diag') {
@@ -720,7 +728,7 @@ function desenharCorpo(c) {
     el.innerHTML = `<div class="card"><div class="row"><h3 style="margin:0">Diagnóstico inteligente</h3><span class="sp"></span>${pode('diagnostico') ? `<button class="btn sm" id="dRodar">${I('diag')}Rodar diagnóstico agora</button>` : '<span class="hint">Diagnóstico a partir do N2.</span>'}</div>
       <p class="hint">Só lê os dados autorizados (cadastro do usuário, loja, venda, erros do portal, monitoramento, chamados parecidos e base de conhecimento). Nenhuma correção é feita sem um técnico.</p>
       ${d ? `<div class="row" style="margin:8px 0"><span class="pill ${d.impacto === 'alto' ? 'bad' : d.impacto === 'médio' ? 'warn' : ''}">Impacto ${esc(d.impacto)}</span><span class="mut sm">por ${esc(d.por)} em ${fdt(d.em)}</span>${(d.modulos || []).map(x => `<span class="pill">${esc(x)}</span>`).join('')}</div>
-        <h3 style="margin-top:12px">Achados (${d.achados.length})</h3>${d.achados.length ? d.achados.map(a => `<div style="padding:8px 0;border-bottom:1px solid var(--line2)"><span class="pill ${a.g === 'alta' ? 'bad' : a.g === 'media' ? 'warn' : ''}">${esc(a.g)}</span> <b>${esc(a.t)}</b><div class="mut sm">${esc(a.d)}</div></div>`).join('') : '<p class="hint">Nada de errado nos dados autorizados.</p>'}
+        <h3 style="margin-top:12px">Achados (${d.achados.length})</h3>${d.achados.length ? d.achados.map((a, i) => `<div style="padding:8px 0;border-bottom:1px solid var(--line2)"><span class="pill ${a.g === 'alta' ? 'bad' : a.g === 'media' ? 'warn' : ''}">${esc(a.g)}</span> <b>${esc(a.t)}</b><div class="mut sm">${esc(a.d)}</div>${a.sol ? `<div class="sm" style="margin-top:4px"><b>Solução:</b> ${esc(a.sol)}</div>` : ''}<div class="row" style="gap:6px;margin-top:6px">${a.msg && pode('responder') ? `<button class="btn sm" data-msol="${i}">${I('enviar')}Mandar ao solicitante</button>` : ''}${a.acao && c.usuarioUid && pode(a.acao === 'desbloquearUsuario' ? 'bloquearUsuario' : a.acao === 'desbloquearLoja' ? 'bloquearLoja' : a.acao) ? `<button class="btn sm sec" data-dac="${esc(a.acao)}">${esc((AC_NOME[a.acao] || a.acao).split(' (')[0])}</button>` : ''}</div></div>`).join('') : '<p class="hint">Nada de errado nos dados autorizados.</p>'}
         ${d.parecerIA ? `<h3 style="margin-top:14px">Parecer da IA <span class="ia-tag">${I('ia')}gerado pela IA · revise</span></h3><div class="ia-box">${esc(d.parecerIA)}</div>` : ''}
         <h3 style="margin-top:14px">Recomendações</h3><ul>${(d.recomendacoes || []).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
         ${(d.causas || []).length ? `<h3>Causas prováveis (classificação)</h3><ul>${d.causas.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
@@ -728,12 +736,17 @@ function desenharCorpo(c) {
         <h3 style="margin-top:14px">Artigos da base</h3>${(d.artigos || []).length ? d.artigos.map(a => `<div><a href="#kb/${esc(a.id)}">${esc(a.titulo)}</a> <span class="mut sm">${a.s}%</span></div>`).join('') : '<p class="hint">Nenhum artigo aprovado parecido.</p>'}
         ${D.diag.length > 1 ? `<p class="hint" style="margin-top:12px">${D.diag.length - 1} diagnóstico(s) anterior(es) no histórico.</p>` : ''}` : '<div class="vazio">Nenhum diagnóstico rodado ainda.</div>'}</div>`;
     $('#dRodar') && ($('#dRodar').onclick = e => executar(e.currentTarget, () => api('diagnosticar', { id: c.id }), 'Diagnóstico concluído.').catch(() => { }));
+    $$('[data-msol]', el).forEach(b => b.onclick = () => { const a = d.achados[+b.dataset.msol];
+      const m = modal(`<h3>Mandar a solução ao solicitante</h3><p class="hint">${esc(a.t)}</p><label class="l">Mensagem (revise antes de enviar)</label><textarea class="inp" id="msT" style="min-height:140px">${esc(rpPreencher(a.msg, c))}</textarea><div class="row" style="gap:10px;margin-top:8px"><label class="row sm" style="gap:5px"><input type="checkbox" id="msE" checked>E-mail</label><label class="row sm" style="gap:5px"><input type="checkbox" id="msS" checked>Sininho do portal</label></div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn sec" id="msC">Colocar na resposta</button><button class="btn" id="msOk">${I('enviar')}Enviar agora</button></div>`);
+      $('#msC', m).onclick = () => { const t = $('#msT', m).value; m.remove(); D.aba = 'conversa'; D.modo = 'pub'; montarComposer(t); atualizarDetalhe(true); };
+      $('#msOk', m).onclick = e => { const t = $('#msT', m).value.trim(); if (t.length < 3) return toast('Escreva a mensagem.', true); executar(e.currentTarget, () => api('responder', { id: c.id, texto: t, email: $('#msE', m).checked, sistema: $('#msS', m).checked, anexos: [] }), 'Solução enviada ao solicitante.').then(() => m.remove()).catch(() => { }); }; });
+    $$('[data-dac]', el).forEach(b => b.onclick = () => acaoTecnica(b.dataset.dac, { uid: c.usuarioUid, nome: c.usuarioNome, lojaId: c.lojaId, lojaNome: c.lojaNome, chamadoId: c.id }, b));
   } else if (D.aba === 'ia') {
     el.innerHTML = `<div class="card"><h3>Assistente de IA <span class="ia-tag">${I('ia')}toda ação da IA fica registrada</span></h3><p class="hint">A IA sugere; quem decide e envia é o técnico. Ela não marca nada como resolvido.</p>
       <div class="row" style="margin:10px 0">${pode('responder') ? `<button class="btn sm sec" data-ia="resumo">${I('nota')}Resumir histórico</button><button class="btn sm sec" data-ia="resposta">${I('enviar')}Sugerir resposta</button><button class="btn sm sec" data-ia="procedimento">${I('acao')}Sugerir procedimento</button><button class="btn sm sec" data-ia="classificar">${I('flag')}Revisar classificação</button>` : '<span class="hint">Sem permissão para usar a IA.</span>'}</div>
       ${c.classificacao?.resumo ? `<div class="ia-box" style="margin-bottom:10px"><b>Classificação na abertura (${c.classificacao.origem === 'ia' ? 'IA' : 'regras'}):</b> ${esc(c.classificacao.resumo)}${(c.classificacao.codigos || []).length ? '\nCódigos de erro: ' + esc(c.classificacao.codigos.join(', ')) : ''}</div>` : ''}
       <div id="iaOut">${D.ia ? iaHtml(D.ia) : ''}</div></div>`;
-    $$('[data-ia]').forEach(b => b.onclick = async () => { const tipo = b.dataset.ia; const r = await executar(b, () => api('ia', { id: c.id, tipo })).catch(() => null); if (!r) return; D.ia = { tipo, ...r }; $('#iaOut').innerHTML = iaHtml(D.ia); ligarIA(c); });
+    $$('[data-ia]').forEach(b => b.onclick = async () => { const tipo = b.dataset.ia; const r = await executar(b, () => api('ia', { id: c.id, tipo })).catch(() => null); if (!r) return; D.ia = { tipo, ...r, ...(r.texto ? { texto: iaTxtLimpo(r.texto) } : {}) }; $('#iaOut').innerHTML = iaHtml(D.ia); ligarIA(c); });
     ligarIA(c);
   }
 }
@@ -743,19 +756,28 @@ function iaHtml(r) {
 }
 function ligarIA(c) {
   if (!D.ia) return;
-  $('#iaUsar') && ($('#iaUsar').onclick = () => { D.aba = 'conversa'; D.modo = 'pub'; montarComposer(D.ia.texto); atualizarDetalhe(true); $('#cpTx')?.focus(); });
+  $('#iaUsar') && ($('#iaUsar').onclick = () => { D.aba = 'conversa'; D.modo = 'pub'; montarComposer(D.ia.texto); atualizarDetalhe(true); const ta = $('#cpTx'); if (ta) { ta.value = D.ia.texto; ta.scrollIntoView({ block: 'center' }); ta.focus(); } toast('Resposta da IA no campo. Revise e toque em Responder.'); });
   $('#iaCopiar') && ($('#iaCopiar').onclick = () => navigator.clipboard?.writeText(D.ia.texto).then(() => toast('Copiado.')));
   $('#iaNota') && ($('#iaNota').onclick = e => executar(e.currentTarget, () => api('nota', { id: c.id, texto: `[Sugestão da IA, revisada por ${S.me.nome}]\n${D.ia.texto}` }), 'Nota salva.').catch(() => { }));
   $('#iaAplPri') && ($('#iaAplPri').onclick = e => executar(e.currentTarget, () => api('prioridade', { id: c.id, prioridade: D.ia.sugestao.prioridade, motivo: 'Sugestão da IA aceita pelo técnico: ' + (D.ia.sugestao.resumo || '') }), 'Prioridade atualizada.').catch(() => { }));
+}
+const fornAberto = c => !!(c.fornecedor && !c.fornecedor.retornoEm);
+function fornCartao(c) {
+  const l = [...(c.fornecedoresHist || [])].reverse(), atual = fornAberto(c) ? c.fornecedor : null;
+  const item = (f, aberto) => `<div style="padding:6px 0;border-bottom:1px solid var(--line2)"><div class="row" style="gap:6px"><b>${esc(f.nome)}</b>${aberto ? '<span class="pill warn">aguardando</span>' : f.resolveu ? '<span class="pill ok">resolveu</span>' : '<span class="pill">respondeu</span>'}</div>
+    <div class="sm mut">${fdt(f.abertoEm)} por ${esc(f.porNome || '—')}${f.protocolo ? ' · protocolo <span class="mono">' + esc(f.protocolo) + '</span>' : ''}${aberto ? ' · esperando há ' + minFmt((Date.now() - f.abertoEm) / 6e4) : ' · espera de ' + minFmt(f.esperaMin || 0)}</div>
+    <div class="sm" style="white-space:pre-wrap">${esc(f.pedido || '')}</div>${f.retorno ? `<div class="sm" style="white-space:pre-wrap;margin-top:4px"><b>Retorno:</b> ${esc(f.retorno)}</div>` : ''}</div>`;
+  return (atual ? item(atual, true) : '') + l.map(f => item(f, false)).join('');
 }
 function desenharLado(c) {
   const kv = l => `<div class="kv">${l.filter(x => x[1] !== undefined && x[1] !== null && x[1] !== '').map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>`;
   const s = c.sla || {}, viol = s.violacoes || [], aval = c.avaliacao;
   const acoesUsuario = c.usuarioUid && ['resetSenha', 'linkSenha', 'bloquearUsuario', 'sessoes', 'resetMfa'].some(pode);
   $('#dSide').innerHTML = `<div class="card"><h3>${I('user')} Solicitante</h3>${kv([['Nome', esc(c.usuarioNome || '—')], ['Perfil', esc(ROLE[c.role] || c.role || '—')], ['Matrícula', c.matricula ? `<span class="mono">${esc(c.matricula)}</span>` : ''], ['E-mail', esc(c.usuarioEmail || '')], ['Loja', esc(c.lojaNome || '')], ['Departamento', esc(c.departamento || '')], ['Origem', esc(c.origem || 'SOLUTION')]])}
-      ${acoesUsuario ? `<div class="row" style="margin-top:10px;gap:6px">${pode('resetSenha') ? `<button class="btn sm sec" data-ac="resetSenha">${I('chave')}Reset de senha</button>` : ''}${pode('linkSenha') ? `<button class="btn sm sec" data-ac="linkSenha">${I('mail')}Link de senha</button>` : ''}${pode('bloquearUsuario') ? `<button class="btn sm sec" data-ac="bloquearUsuario">${I('cadeado')}Bloquear</button><button class="btn sm sec" data-ac="desbloquearUsuario">${I('aberto')}Desbloquear</button>` : ''}${pode('sessoes') ? `<button class="btn sm sec" data-ac="encerrarSessoes">${I('sair')}Encerrar sessões</button>` : ''}${pode('resetMfa') ? `<button class="btn sm sec" data-ac="resetMfa">${I('escudo')}Redefinir autenticador</button>` : ''}${c.lojaId && pode('bloquearLoja') ? `<button class="btn sm sec" data-ac="bloquearLoja">${I('loja')}Bloquear loja</button>` : ''}</div>` : ''}</div>
+      ${acoesUsuario ? `<div class="row" style="margin-top:10px;gap:6px">${pode('resetSenha') ? `<button class="btn sm sec" data-ac="resetSenha">${I('chave')}Reset de senha</button>` : ''}${pode('linkSenha') ? `<button class="btn sm sec" data-ac="linkSenha">${I('mail')}Link de senha</button>` : ''}${pode('bloquearUsuario') ? `<button class="btn sm sec" data-ac="bloquearUsuario">${I('cadeado')}Bloquear</button><button class="btn sm sec" data-ac="desbloquearUsuario">${I('aberto')}Desbloquear</button>` : ''}${pode('sessoes') ? `<button class="btn sm sec" data-ac="encerrarSessoes">${I('sair')}Encerrar sessões</button>` : ''}${pode('resetMfa') ? `<button class="btn sm sec" data-ac="resetMfa">${I('escudo')}Redefinir autenticador</button>` : ''}${c.lojaId && pode('bloquearLoja') ? `<button class="btn sm sec" data-ac="bloquearLoja">${I('loja')}Bloquear loja</button>` : ''}</div>` : ''}${c.usuarioUid && ['VENDEDOR', 'GERENTE'].includes(c.role) && pode('responder') ? `<div class="row" style="margin-top:8px"><button class="btn sm" id="aVendas">${I('loja')}Ver e cancelar vendas</button></div>` : ''}</div>
     <div class="card"><h3>${I('flag')} Classificação</h3>${kv([['Categoria', esc(c.categoria || '—')], ['Subcategoria', esc(c.subcategoria || '')], ['Módulo', esc(c.modulo || '')], ['Prioridade', pillPri(c.prioridade)], ['Gravidade', c.gravidade ? c.gravidade + ' / 4' : ''], ['Nível', pillNivel(c.nivel || 'N1')], ['Classificado por', c.classificacao ? (c.classificacao.origem === 'ia' ? 'IA' : 'regras') + (c.classificacao.manual ? ' + ajuste manual' : '') : '']])}</div>
     <div class="card"><h3>${I('relogio')} SLA</h3>${kv([['1ª resposta até', fdt(s.primeiraRespostaAte)], ['Respondido em', c.primeiraRespostaEm ? fdt(c.primeiraRespostaEm) + ' · ' + minFmt((c.primeiraRespostaEm - c.criadoEm) / 6e4) : ''], ['Resolver até', fdt(s.resolucaoAte)], ['Resolvido em', c.resolvidoEm ? fdt(c.resolvidoEm) + ' · ' + minFmt((c.resolvidoEm - c.criadoEm) / 6e4) : ''], ['Pausado', s.pausadoMs ? minFmt(s.pausadoMs / 6e4) + ' no total' : ''], ['Pausa atual', s.pausadoEm ? 'desde ' + fdt(s.pausadoEm) + (s.pausaMotivo ? ' · ' + esc(s.pausaMotivo) : '') : ''], ['Violações', viol.length ? viol.map(v => `<span class="pill bad">${v.tipo === 'RESOLUCAO' ? 'resolução' : '1ª resposta'} +${minFmt(v.atrasoMin)}</span>`).join(' ') : ''], ['Escalonamentos', (c.escalonamentos || []).map(e => `${e.de}→${e.para}${e.auto ? ' (auto)' : ''}`).join(', ')], ['Reaberturas', c.reaberturas || '']])}</div>
+    ${c.fornecedor || (c.fornecedoresHist || []).length ? `<div class="card"><h3>${I('link')} Fornecedor (N4)</h3>${fornCartao(c)}</div>` : ''}
     ${c.cliente || c.vendaProtocolo ? `<div class="card"><h3>${I('loja')} Cliente e venda</h3>${kv([['Cliente', esc(c.cliente?.nome || '')], ['CPF', esc(c.cliente?.cpfMasc || '')], ['Contratos', c.cliente ? `${c.cliente.contratos || 0} (${c.cliente.ativos || 0} ativos)` : ''], ['Venda', c.vendaProtocolo ? `<span class="mono">${esc(c.vendaProtocolo)}</span>` : ''], ['Status da venda', esc(c.vendaStatus || '')]])}${c.cliente && pode('bloquearCliente') ? `<p class="hint sm">Para bloquear este cliente use Ações técnicas → Cliente, com o CPF completo.</p>` : ''}</div>` : ''}
     ${c.contexto ? `<div class="card"><h3>${I('cam')} Contexto do erro</h3>${kv([['Tela', esc(c.contexto.tela || '')], ['Endereço', esc(c.contexto.url || '')], ['Erro', esc(c.contexto.erro || '')], ['Navegador', esc(c.contexto.navegador || '')]])}</div>` : ''}
     ${(c.possiveisDuplicados || []).length ? `<div class="card"><h3>${I('copiar')} Possíveis duplicados</h3>${c.possiveisDuplicados.map(x => `<a class="pill pri" href="#c/${esc(x)}" style="margin:2px">${esc(x)}</a>`).join('')}</div>` : ''}
@@ -765,6 +787,25 @@ function desenharLado(c) {
 function ligarAcoesDetalhe(c) {
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = e => fn(e.currentTarget); };
   on('aAssumir', b => executar(b, () => api('assumir', { id: c.id }), 'Chamado assumido.').catch(() => { }));
+  on('aForn', async b => {
+    const r = await executar(b, () => api('fornecedores')).catch(() => null); if (!r) return;
+    const m = modal(`<h3>Acionar fornecedor (N4)</h3><p class="hint">Use quando a solução depende de um serviço de fora. O SLA fica pausado até você registrar o retorno, e tudo fica na auditoria.</p>
+      <label class="l">Fornecedor</label><select class="inp" id="fN">${r.lista.map(n => `<option>${esc(n)}</option>`).join('')}</select>
+      <div id="fOutroBox" hidden><label class="l">Nome do fornecedor</label><input class="inp" id="fO" maxlength="80"></div>
+      <label class="l">Protocolo no fornecedor (se houver)</label><input class="inp" id="fP" maxlength="60">
+      <label class="l">Contato usado (e-mail, telefone ou portal, opcional)</label><input class="inp" id="fC" maxlength="120">
+      <label class="l">O que foi pedido</label><textarea class="inp" id="fT"></textarea>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="fOk">Registrar</button></div>`);
+    $('#fN', m).onchange = () => { $('#fOutroBox', m).hidden = $('#fN', m).value !== 'Outro'; };
+    $('#fOk', m).onclick = e => executar(e.currentTarget, () => api('fornecedorAcionar', { id: c.id, fornecedor: $('#fN', m).value, outro: $('#fO', m).value, protocolo: $('#fP', m).value, contato: $('#fC', m).value, pedido: $('#fT', m).value }), r2 => `Fornecedor ${r2.fornecedor} acionado. SLA pausado.`).then(() => m.remove()).catch(() => { });
+  });
+  on('aFornRet', () => {
+    const m = modal(`<h3>Retorno de ${esc(c.fornecedor.nome)}</h3><p class="hint">Acionado ${fdt(c.fornecedor.abertoEm)}${c.fornecedor.protocolo ? ' · protocolo ' + esc(c.fornecedor.protocolo) : ''}. Ao salvar, o SLA volta a contar.</p>
+      <label class="l">O que o fornecedor respondeu</label><textarea class="inp" id="rT"></textarea>
+      <label class="row sm" style="gap:6px;margin-top:8px"><input type="checkbox" id="rOk"> O retorno resolve o problema</label>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="rSalvar">Salvar retorno</button></div>`);
+    $('#rSalvar', m).onclick = e => executar(e.currentTarget, () => api('fornecedorRetorno', { id: c.id, retorno: $('#rT', m).value, resolveu: $('#rOk', m).checked }), r2 => `Retorno registrado (espera de ${minFmt(r2.esperaMin)}). SLA retomado.`).then(() => m.remove()).catch(() => { });
+  });
   on('aTransf', async () => {
     const m = modal(`<h3>Escalar ou transferir</h3><p class="hint">Hoje: ${esc(c.nivel || 'N1')} · ${esc(c.tecnicoNome || 'na fila')}</p><label class="l">Nível</label><select class="inp" id="tN">${['N1', 'N2', 'N3'].filter(n => n !== (c.nivel || 'N1')).map(n => `<option>${n}</option>`).join('')}</select>
       <label class="l">Técnico (opcional)</label><select class="inp" id="tU"><option value="">Distribuição automática / fila</option>${S.equipe.filter(t => t.situacao === 'ATIVO').map(t => `<option value="${t.id}" data-nv="${t.nivel}">${esc(t.nome)} · ${t.nivel}${online(t) ? ' · on-line' : ''}</option>`).join('')}</select>
@@ -796,6 +837,7 @@ function ligarAcoesDetalhe(c) {
     $('#iOk', m).onclick = e => { const v = $('#iI', m).value; if (v === '__novo') { m.remove(); return editarIncidente({ titulo: `${c.categoria || ''}: ${String(c.descricao || '').slice(0, 60)}`, modulo: c.modulo, chamados: [c.id] }); } executar(e.currentTarget, () => api('vincular', { incidenteId: v, chamadoId: c.id }), 'Vinculado ao incidente.').then(() => m.remove()).catch(() => { }); };
   });
   on('aFechar', b => executar(b, () => api('fechar', { id: c.id }), 'Chamado fechado.').catch(() => { }));
+  on('aVendas', () => verVendas({ chamadoId: c.id, nome: c.usuarioNome }));
   on('aReabrir', async b => { const mot = await pedir({ titulo: 'Reabrir chamado', rotulo: 'Motivo da reabertura' }); if (mot) executar(b, () => api('reabrir', { id: c.id, motivo: mot }), 'Chamado reaberto.').catch(() => { }); });
   on('aKb', b => executar(b, () => api('kbDoChamado', { id: c.id }), r => r.ia ? 'Artigo redigido pela IA. Revise e aprove na Base de conhecimento.' : 'Artigo criado como rascunho.').catch(() => { }));
   $$('#dSide [data-ac]').forEach(b => b.onclick = () => acaoTecnica(b.dataset.ac, { uid: c.usuarioUid, nome: c.usuarioNome, lojaId: c.lojaId, lojaNome: c.lojaNome, chamadoId: c.id }, b));
@@ -809,16 +851,22 @@ function montarComposer(texto) {
     <textarea id="cpTx" placeholder="${pub ? 'Escreva a resposta para o vendedor ou gerente. Ela vai por e-mail e aparece no sininho do portal.' : 'Anotação interna para a equipe técnica.'}"></textarea>
     <div class="chips" id="cpAnx"></div>
     <div class="row" style="margin-top:8px;gap:6px"><label class="btn sm sec" style="cursor:pointer">${I('clip')}Anexar<input type="file" id="cpArq" multiple hidden accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"></label>
-      <button class="btn sm sec" id="cpPrint">${I('cam')}Print da tela</button><button class="btn sm sec" id="cpVid">${I('video')}Gravar vídeo da tela</button><span class="sp"></span>
+      <button class="btn sm sec" id="cpPrint">${I('cam')}Print da tela</button><button class="btn sm sec" id="cpVid">${I('video')}Gravar vídeo da tela</button>${pub ? `<button class="btn sm sec" id="cpRp">${I('copiar')}Resposta pronta</button><button class="btn sm sec" id="cpLk">${I('link')}Links dos portais</button><button class="btn sm sec" id="cpKit">${I('img')}Imagens e vídeos</button><button class="btn sm sec" id="cpIa">${I('ia')}Resposta da IA</button>` : ''}<span class="sp"></span>
       ${pub ? `<button class="btn sm sec" id="cpEnv">${I('enviar')}Responder</button>${c && aberto(c) ? `<button class="btn sm ok" id="cpRes">${I('check')}Responder e resolver</button>` : ''}` : `<button class="btn sm" id="cpEnv">${I('nota')}Salvar nota</button>`}</div></div>`;
   if (texto) $('#cpTx').value = texto;
   $('#cpPub').onclick = () => { D.modo = 'pub'; const t = $('#cpTx').value; montarComposer(t); };
   $('#cpInt').onclick = () => { D.modo = 'int'; const t = $('#cpTx').value; montarComposer(t); };
   desenharAnexosPendentes();
   const add = async files => { for (const f of files) { const item = { nome: f.name, tam: f.size, subindo: true }; D.anexos.push(item); desenharAnexosPendentes(); try { Object.assign(item, await subirArquivo(f), { subindo: false }); } catch (e) { D.anexos.splice(D.anexos.indexOf(item), 1); toast(e.message, true); } desenharAnexosPendentes(); } };
+  D.addAnexos = add;
   $('#cpArq').onchange = e => { add([...e.target.files]); e.target.value = ''; };
   $('#cpPrint').onclick = async () => { try { add([await capturarTela()]); } catch (e) { if (e.name !== 'NotAllowedError') toast(e.message, true); } };
   $('#cpVid').onclick = () => gravarTela(f => add([f]));
+  $('#cpRp') && ($('#cpRp').onclick = () => escolherRespostaPronta(c));
+  $('#cpLk') && ($('#cpLk').onclick = () => escolherLink(t => inserirNoComposer(t)));
+  $('#cpKit') && ($('#cpKit').onclick = () => escolherKit());
+  $('#cpIa') && ($('#cpIa').onclick = async e => { const r = await executar(e.currentTarget, () => api('ia', { id: D.id, tipo: 'resposta' })).catch(() => null); if (!r?.texto) return;
+    const ta = $('#cpTx'); if (!ta) return; const t = iaTxtLimpo(r.texto); ta.value = ta.value.trim() ? ta.value.trimEnd() + '\n\n' + t : t; ta.focus(); toast('Resposta da IA no campo. Revise e toque em Responder.'); if (r.midia) anexarKit(r.midia); });
   $('#cpTx').addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); add(fs); } });
   const pronto = () => { if (D.anexos.some(a => a.subindo)) { toast('Espere os anexos terminarem de subir.', true); return false; } return true; };
   const anx = () => D.anexos.filter(a => a.id).map(({ id, nome, tipo, tam, partes }) => ({ id, nome, tipo, tam, partes }));
@@ -924,37 +972,100 @@ function editarArtigo(a) {
     <div class="grid g2"><div><label class="l">Tipo</label><select class="inp" id="kTp2">${Object.entries(KB_TIPOS).map(([k, n]) => `<option value="${k}" ${(a.tipo || 'SOLUCAO') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div><label class="l">Categoria</label><select class="inp" id="kC"><option value="">—</option>${Object.keys(categorias()).map(c => `<option ${a.categoria === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
     <label class="l">Conteúdo (sintoma, causa e passo a passo)</label><textarea class="inp" id="kCt" style="min-height:240px">${esc(a.conteudo || '')}</textarea><label class="l">Palavras-chave (separadas por vírgula)</label><input class="inp" id="kTg" value="${esc((a.tags || []).join(', '))}">
     <label class="row sm" style="gap:6px;margin-top:10px"><input type="checkbox" id="kPub" ${a.publicoSolution ? 'checked' : ''}>Mostrar ao SOLUTION depois de aprovado (sem dados internos)</label>
-    <p class="hint">${pode('kbAprovar') ? 'Você pode aprovar o artigo depois de salvar.' : 'O artigo vai para aprovação de um supervisor ou do Dono.'}</p>
+    <p class="hint">${pode('kbAprovar') ? 'Você pode aprovar o artigo depois de salvar.' : 'O artigo vai para aprovação de um supervisor ou da NexumCell.'}</p>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="kOk">Salvar</button></div>`, { lg: true });
   $('#kOk', m).onclick = e => executar(e.currentTarget, () => api('kbSalvar', { id: a.id, titulo: $('#kT', m).value, tipo: $('#kTp2', m).value, categoria: $('#kC', m).value, conteudo: $('#kCt', m).value, tags: $('#kTg', m).value, publicoSolution: $('#kPub', m).checked }), 'Artigo salvo.').then(r => { m.remove(); location.hash = 'kb/' + r.id; }).catch(() => { });
 }
 
 /* ---------- ações técnicas ---------- */
-const AC_NOME = { resetSenha: 'Reset de senha (volta para a senha inicial)', linkSenha: 'Enviar link de redefinição de senha', bloquearUsuario: 'Bloquear acesso', desbloquearUsuario: 'Desbloquear acesso', encerrarSessoes: 'Encerrar todas as sessões', resetMfa: 'Redefinir o Google Authenticator', bloquearLoja: 'Bloquear loja', desbloquearLoja: 'Desbloquear loja', bloquearCliente: 'Bloquear cliente', desbloquearCliente: 'Desbloquear cliente', resetVendas: 'Reset de vendas recusadas e em análise', resetGeral: 'Reset geral do sistema' };
-const AC_EXPL = { resetSenha: 'A senha volta para a inicial (12345). No próximo acesso o portal pede uma senha nova.', linkSenha: 'Um link para criar senha nova vai ao e-mail do cadastro. Vale por 1 hora.', bloquearUsuario: 'A pessoa perde o acesso aos portais na hora e as sessões abertas são encerradas.', desbloquearUsuario: 'O acesso volta. Bloqueio feito pelo Dono só o Dono desfaz.', encerrarSessoes: 'Todos os aparelhos saem. A pessoa entra de novo com senha e verificação.', resetMfa: 'No próximo acesso a pessoa confirma um código no e-mail e cadastra o app de novo.', bloquearLoja: 'O gerente e os vendedores da loja ficam sem acesso até o desbloqueio.', desbloquearLoja: 'A loja e os acessos voltam a funcionar.', bloquearCliente: 'Novas vendas para o CPF e o autoatendimento do app (promessa, prazo, liberação) ficam bloqueados.', desbloquearCliente: 'O CPF volta ao normal.', resetVendas: 'Apaga as vendas recusadas e em análise (até 300). Não mexe em vendas aprovadas.', resetGeral: 'Ação crítica do Dono: força todos os portais a limparem o cache e recarregarem; pode encerrar as sessões da equipe e apagar vendas pendentes.' };
+const AC_NOME = { resetSenha: 'Reset de senha (volta para a senha inicial)', linkSenha: 'Enviar link de redefinição de senha', bloquearUsuario: 'Bloquear acesso', desbloquearUsuario: 'Desbloquear acesso', encerrarSessoes: 'Encerrar todas as sessões', resetMfa: 'Redefinir o Google Authenticator', bloquearLoja: 'Bloquear loja', desbloquearLoja: 'Desbloquear loja', bloquearCliente: 'Bloquear cliente', desbloquearCliente: 'Desbloquear cliente', resetVendas: 'Reset de vendas recusadas e em análise', resetGeral: 'Reset geral do sistema', liberarImei: 'Liberar IMEI preso no estoque', resetAtendimento: 'Atendimento do SOLUTION travado', resetFilaSolution: 'Destravar a fila do SOLUTION', resetPresencaSolution: 'Tirar da presença do SOLUTION', encerrarSessoesEquipe: 'Encerrar as sessões da equipe' };
+const AC_EXPL = { resetSenha: 'O sistema gera uma senha provisória nova, que aparece na mensagem pronta. No próximo acesso o portal pede uma senha nova.', linkSenha: 'Um link para criar senha nova vai ao e-mail do cadastro. Vale por 1 hora.', bloquearUsuario: 'A pessoa perde o acesso aos portais na hora e as sessões abertas são encerradas.', desbloquearUsuario: 'O acesso volta. Bloqueio feito pela NexumCell só a NexumCell desfaz.', encerrarSessoes: 'Todos os aparelhos saem. A pessoa entra de novo com senha e verificação.', resetMfa: 'No próximo acesso a pessoa confirma um código no e-mail e cadastra o app de novo.', bloquearLoja: 'O gerente e os vendedores da loja ficam sem acesso até o desbloqueio.', desbloquearLoja: 'A loja e os acessos voltam a funcionar.', bloquearCliente: 'Novas vendas para o CPF e o autoatendimento do app (promessa, prazo, liberação) ficam bloqueados.', desbloquearCliente: 'O CPF volta ao normal.', resetVendas: 'Apaga as vendas recusadas e em análise (até 300 por vez). Antes de apagar, guarda uma cópia de cada venda; o IMEI reservado volta ao estoque e o token do aparelho é cancelado. Não mexe em vendas aprovadas.', liberarImei: 'O aparelho volta a ficar disponível no estoque da loja. Só funciona se a venda ligada ao IMEI foi cancelada, recusada, retomada ou apagada.', resetAtendimento: 'Volta o atendimento para a fila, sem atendente preso, e o vendedor recebe um aviso no chat. Ou encerra o atendimento, se ele já não serve.', resetFilaSolution: 'Os atendimentos que estavam com um atendente fora do ar voltam para a distribuição. Quem está on-line continua com os seus.', resetPresencaSolution: 'A pessoa sai da lista de on-line do SOLUTION. Se ela estiver mesmo usando o CRM, volta sozinha em até 1 minuto.', encerrarSessoesEquipe: 'Todos da equipe NexumCell saem e entram de novo com senha e verificação.', resetGeral: 'Ação crítica da NexumCell: força todos os portais (vendedor, gerente, SOLUTION, CRM, financeiro e este) a limparem o cache e recarregarem em até 1 minuto; pode encerrar as sessões da equipe e apagar vendas recusadas e em análise.' };
+// 12/12: ações longas (sessões da equipe) vêm em partes; a tela pede a próxima parte até terminar
+async function acaoComContinuacao(corpo) {
+  let r = await api('acaoTecnica', corpo); const dets = [r.det];
+  while (r.continuar) { const k = r.continuar; toast(`Encerrando as sessões da equipe: ${k.offset} de ${k.total}…`); r = await api('acaoTecnica', { acao2: k.acao2, offset: k.offset, motivo: corpo.motivo, chamadoId: corpo.chamadoId || '' }); dets.push(r.det); }
+  return { ...r, det: dets.filter(Boolean).join(' · ') };
+}
 async function acaoTecnica(acao, alvo = {}, btn) {
   const precisaMotivo = !['resetSenha', 'linkSenha', 'encerrarSessoes', 'resetMfa'].includes(acao) || true;
   const quem = alvo.nome ? `<p><b>${esc(alvo.nome)}</b>${alvo.matricula ? ' · ' + esc(alvo.matricula) : ''}${alvo.lojaNome && /Loja/.test(acao) ? ' · ' + esc(alvo.lojaNome) : ''}</p>` : '';
   const extraGeral = acao === 'resetGeral' ? `<label class="row sm" style="gap:6px"><input type="checkbox" id="gCache" checked>Limpar o cache de todos os portais</label><label class="row sm" style="gap:6px"><input type="checkbox" id="gSes">Encerrar as sessões de toda a equipe NexumCell</label><label class="row sm" style="gap:6px"><input type="checkbox" id="gVen">Apagar vendas recusadas e em análise</label><label class="l">Digite RESETAR para confirmar</label><input class="inp" id="gConf">` : '';
-  const m = modal(`<h3>${esc(AC_NOME[acao] || acao)}</h3>${quem}<p class="hint">${esc(AC_EXPL[acao] || '')}</p>${extraGeral}<label class="l">Motivo (fica na auditoria${alvo.chamadoId ? ' e no chamado' : ''})</label><textarea class="inp" id="acM"></textarea>
+  const extraNovo = acao === 'liberarImei' && !alvo.imei ? `<label class="l">IMEI do aparelho</label><input class="inp" id="xImei" inputmode="numeric" maxlength="20">` : acao === 'resetAtendimento' ? `<label class="l">Protocolo do atendimento</label><input class="inp" id="xProt" value="${esc(alvo.protocolo || '')}" inputmode="numeric"><label class="l">O que fazer</label><select class="inp" id="xModo"><option value="fila">Voltar para a fila (o próximo atendente continua)</option><option value="encerrar">Encerrar o atendimento</option></select>` : '';
+  const m = modal(`<h3>${esc(AC_NOME[acao] || acao)}</h3>${quem}<p class="hint">${esc(AC_EXPL[acao] || '')}</p>${extraGeral}${extraNovo}<label class="l">Motivo (fica na auditoria${alvo.chamadoId ? ' e no chamado' : ''})</label><textarea class="inp" id="acM"></textarea>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn ${/bloquear|reset|encerrar/i.test(acao) && !/desbloquear/.test(acao) ? 'bad' : ''}" id="acOk">Executar</button></div>`);
   $('#acOk', m).onclick = e => { const motivo = $('#acM', m).value.trim(); if (precisaMotivo && motivo.length < 4) return toast('Escreva o motivo.', true);
     const corpo = { acao2: acao, motivo, chamadoId: alvo.chamadoId || '', uid: alvo.uid, matricula: alvo.matricula, email: alvo.email, lojaId: alvo.lojaId, cpf: alvo.cpf };
     if (acao === 'resetGeral') Object.assign(corpo, { cache: $('#gCache', m).checked, sessoesEquipe: $('#gSes', m).checked, vendasPendentes: $('#gVen', m).checked, confirmacao: $('#gConf', m).value.trim() });
-    executar(e.currentTarget, () => api('acaoTecnica', corpo), 'Feito.').then(r => { m.remove(); toast(r.det || 'Feito.');
+    if (acao === 'liberarImei') { corpo.imei = alvo.imei || $('#xImei', m).value.trim(); if (corpo.imei.length < 6) return toast('Digite o IMEI.', true); }
+    if (acao === 'resetAtendimento') { corpo.protocolo = $('#xProt', m).value.trim(); corpo.modo = $('#xModo', m).value; if (!corpo.protocolo) return toast('Digite o protocolo do atendimento.', true); }
+    executar(e.currentTarget, () => acaoComContinuacao(corpo), 'Feito.').then(r => { m.remove(); toast(r.det || 'Feito.');
       if (r.mensagemPronta) { const m2 = modal(`<h3>Mensagem pronta para o solicitante</h3><textarea class="inp" id="mpT" style="min-height:120px">${esc(r.mensagemPronta)}</textarea><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-fechar>Fechar</button>${alvo.chamadoId ? '<button class="btn" id="mpUsar">Colocar na resposta</button>' : '<button class="btn" id="mpCp">Copiar</button>'}</div>`);
         $('#mpUsar', m2) && ($('#mpUsar', m2).onclick = () => { m2.remove(); D.aba = 'conversa'; D.modo = 'pub'; montarComposer($('#mpT', m2).value); atualizarDetalhe(true); });
         $('#mpCp', m2) && ($('#mpCp', m2).onclick = () => navigator.clipboard?.writeText($('#mpT', m2).value).then(() => toast('Copiado.'))); }
-      if (S.view === 'acoes') PAG.acoes.recarregar?.(); }).catch(() => { }); };
+      if (S.view === 'acoes') { PAG.acoes.recarregar?.(); if (/Solution|Atendimento/.test(acao)) desenharSolution($('#soOut')); } }).catch(() => { }); };
+}
+// ---------- 12/12: vendas do vendedor ou do gerente (ver e cancelar) ----------
+const VST = { ANALISE: ['Em análise', 'warn'], APROVADA: ['Aprovada', 'pri'], AGUARDANDO_ENTRADA: ['Aguardando entrada', 'warn'], INSTALANDO: ['Instalando a trava', 'warn'], ATIVA: ['Ativa', 'ok'], QUITADA: ['Quitada', 'ok'], CANCELADA: ['Cancelada', ''], REPROVADA: ['Recusada', 'bad'], RETOMADA: ['Retomada', 'bad'] };
+const brl = x => 'R$ ' + (+x || 0).toFixed(2).replace('.', ',');
+const podeCancelarVenda = () => ['TECNICO', 'DONO'].includes(S.me?.role) && pode('responder');
+async function verVendas(alvo = {}) {
+  const m = modal(`<h3>${I('loja')} Vendas${alvo.nome ? ' de ' + esc(alvo.nome) : ''}</h3><div class="row" style="gap:6px;margin:6px 0"><select class="inp" id="vvF" style="max-width:220px"><option value="">Todas (últimas 40)</option><option value="abertas">Só as que ainda podem ser canceladas</option></select><span class="sp"></span><span class="hint sm" id="vvT"></span></div><div id="vvL" style="max-height:62vh;overflow:auto"><p class="hint">Carregando…</p></div>
+    <p class="hint">Só cancela a venda que tem pedido do SOLUTION aprovado pela NexumCell. O servidor cancela, o contrato fica cancelado, o IMEI volta ao estoque, o repasse já pago vira estorno e o vendedor é avisado. Tudo fica na auditoria.</p><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
+  const carregar = async () => {
+    $('#vvL', m).innerHTML = '<p class="hint">Carregando…</p>';
+    let r; try { r = await api('vendasUsuario', { uid: alvo.uid || '', chamadoId: alvo.chamadoId || '', matricula: alvo.matricula || '', email: alvo.email || '', filtro: $('#vvF', m).value }); } catch (e) { $('#vvL', m).innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    $('#vvT', m).textContent = `${r.usuario.nome} · ${ROLE[r.usuario.role] || r.usuario.role}${r.usuario.matricula ? ' · ' + r.usuario.matricula : ''} · ${r.total} venda(s) no total`;
+    $('#vvL', m).innerHTML = r.vendas.map(v => { const [st, cl] = VST[v.status] || [v.status, ''];
+      return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div class="row" style="gap:6px"><b class="mono">${esc(v.protocolo)}</b><span class="pill ${cl}">${esc(st)}</span><span class="mut sm">${fdt(v.criadoEm)}</span><span class="sp"></span>${v.podeCancelar && podeCancelarVenda() ? `<button class="btn sm bad" data-cv="${esc(v.id)}" data-n="${esc(v.numero)}">${I('lixo')}Cancelar venda</button>` : ''}</div>
+        <div class="kv" style="margin-top:4px"><div>Cliente</div><div>${esc(v.cliente || '—')} ${esc(v.cpf)}</div><div>Aparelho</div><div>${esc(v.modelo || '—')}${v.imei ? ' · IMEI <span class="mono">' + esc(v.imei) + '</span>' : ''}</div><div>Contrato</div><div>${esc(v.contrato)}</div><div>Trava</div><div>${esc(v.trava)}</div><div>Entrada</div><div>${v.entrada.paga ? 'paga ' + brl(v.entrada.paga) : v.entrada.combinada ? 'combinada ' + brl(v.entrada.combinada) + ', não paga' : 'sem entrada'}</div>${v.vendedor && r.usuario.role === 'GERENTE' ? `<div>Vendedor</div><div>${esc(v.vendedor)}</div>` : ''}</div></div>`; }).join('') || '<div class="vazio">Nenhuma venda.</div>';
+    $$('[data-cv]', m).forEach(b => b.onclick = async () => {
+      const mot = await pedir({ titulo: `Cancelar a venda nº ${b.dataset.n}`, texto: 'Só funciona se a NexumCell já aprovou o pedido de cancelamento do SOLUTION para esta venda. O vendedor é avisado e, se o valor já foi repassado à loja, vira estorno.', rotulo: 'Motivo do cancelamento (fica na auditoria e vai ao vendedor)', btn: 'Cancelar a venda', perigo: true });
+      if (!mot) return;
+      executar(b, () => api('cancelarVendaDireta', { vendaId: b.dataset.cv, motivo: mot, chamadoId: alvo.chamadoId || '' }), x => `Venda nº ${x.numero} cancelada.${x.estoque ? ' O IMEI voltou ao estoque.' : ''}${(x.avisos || []).length ? ' Vendedor avisado ' + x.avisos.join(' e ') + '.' : ''}`).then(carregar).catch(() => { });
+    });
+  };
+  $('#vvF', m).onchange = carregar; carregar();
+}
+// ---------- 12/12: links dos portais, prontos para mandar ----------
+const PORTAIS = [
+  ['Portal do vendedor', 'https://nexumrh.github.io/vendedor/'], ['Portal do gerente', 'https://nexumrh.github.io/gerente/'], ['Ajuda do gerente', 'https://nexumrh.github.io/gerente/ajuda.html'],
+  ['SOLUTION (atendimento)', 'https://nexumrh.github.io/suporte/'], ['CRM do SOLUTION', 'https://nexumrh.github.io/dono/crm/'], ['Financeiro', 'https://nexumrh.github.io/financeiro/'],
+  ['Comercial NexumCell', 'https://nexumrh.github.io/comercial-nexumcell/'], ['App e área do cliente', 'https://nexumrh.github.io/cliente/'], ['Minhas Metas', 'https://nexumrh.github.io/metas/'],
+  ['Guia do sistema (passo a passo com imagens)', 'https://nexumrh.github.io/guia/'], ['Treinamento', 'https://nexumrh.github.io/dono/treino/'], ['Guias do treinamento', 'https://nexumrh.github.io/dono/treino/guias/'],
+  ['App da trava (Android, para instalar no aparelho)', 'https://nexumrh.github.io/dono/nexumcell-trava.apk'], ['Suporte técnico', 'https://nexumrh.github.io/dono/suporte-tecnico/'], ['Portal do Dono', 'https://nexumrh.github.io/dono/']];
+function escolherLink(aoEscolher) {
+  const m = modal(`<h3>${I('link')} Links dos portais</h3><p class="hint">Toque em Usar para colocar o link na resposta, ou em Copiar.</p><div style="max-height:60vh;overflow:auto">${PORTAIS.map(([n, u], i) => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line2);gap:6px"><div style="flex:1"><b>${esc(n)}</b><div class="mut sm mono">${esc(u)}</div></div><button class="btn sm sec" data-cp="${i}">${I('copiar')}Copiar</button>${aoEscolher ? `<button class="btn sm" data-us="${i}">Usar</button>` : ''}</div>`).join('')}</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
+  $$('[data-cp]', m).forEach(b => b.onclick = () => navigator.clipboard?.writeText(PORTAIS[+b.dataset.cp][1]).then(() => toast('Link copiado.')));
+  $$('[data-us]', m).forEach(b => b.onclick = () => { const [n, u] = PORTAIS[+b.dataset.us]; aoEscolher(`${n}: ${u}`); m.remove(); });
+}
+// ---------- 12/12: resets do SOLUTION ----------
+async function desenharSolution(el) {
+  if (!el) return; el.innerHTML = '<p class="hint">Carregando…</p>';
+  let r; try { r = await api('solutionEstado'); } catch (e) { el.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+  el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">${r.naFila} na fila</span><span class="pill ${r.esperando ? 'warn' : 'ok'}">${r.esperando} esperando resposta</span><span class="pill ok">${r.pessoas.filter(p => p.online).length} on-line</span></div>
+    <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn sm sec" id="soAt">${I('refresh')}Atendimento travado</button><button class="btn sm sec" id="soFi">${I('refresh')}Destravar a fila</button><button class="btn sm bad" id="soPr">${I('sair')}Tirar todos da presença</button></div>
+    <div style="margin-top:10px;max-height:220px;overflow:auto">${r.pessoas.map(p => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line2)"><div style="flex:1"><b>${esc(p.nome)}</b> <span class="mut sm">${esc(p.fila)} · ${p.online ? 'on-line' : 'fora do ar'} · visto ${fdt(p.em)}</span></div><button class="btn sm sec" data-pr="${esc(p.uid)}" data-nm="${esc(p.nome)}">Tirar da presença</button></div>`).join('') || '<p class="hint">Ninguém na presença agora.</p>'}</div>
+    <p class="hint">Senha, sessão e Google Authenticator de um atendente: busque pela matrícula no cartão Usuário.</p>`;
+  $('#soAt', el).onclick = () => acaoTecnica('resetAtendimento', {});
+  $('#soFi', el).onclick = () => acaoTecnica('resetFilaSolution', { nome: 'Fila do SOLUTION' });
+  $('#soPr', el).onclick = () => acaoTecnica('resetPresencaSolution', { nome: 'Todos do SOLUTION' });
+  $$('[data-pr]', el).forEach(b => b.onclick = () => acaoTecnica('resetPresencaSolution', { uid: b.dataset.pr, nome: b.dataset.nm }));
 }
 PAG.acoes = () => {
   $('#main').innerHTML = `<div class="grid g2">
     <div class="card"><h3>${I('user')} Usuário (vendedor, gerente ou equipe)</h3><div class="row"><input class="inp" id="auQ" placeholder="Matrícula (M1234567) ou e-mail" style="flex:1"><button class="btn" id="auB">${I('busca')}Buscar</button></div><div id="auOut" style="margin-top:12px"></div></div>
     <div class="card"><h3>${I('loja')} Lojas</h3>${pode('bloquearLoja') ? `<div class="row"><input class="inp" id="alQ" placeholder="Filtrar lojas" style="flex:1"><button class="btn sec" id="alB">${I('refresh')}Carregar</button></div><div id="alOut" style="margin-top:12px;max-height:420px;overflow:auto"></div>` : '<p class="hint">Bloqueio de loja: N3 ou Dono.</p>'}</div>
     <div class="card"><h3>${I('escudo')} Cliente (CPF)</h3>${pode('bloquearCliente') ? `<div class="row"><input class="inp" id="acCpf" placeholder="CPF do cliente" inputmode="numeric" style="flex:1"><button class="btn bad" id="acBl">Bloquear</button><button class="btn sec" id="acDb">Desbloquear</button></div><p class="hint">Bloqueia novas vendas para o CPF e o autoatendimento do app do cliente.</p>` : '<p class="hint">Bloqueio de cliente: N3 ou Dono.</p>'}</div>
-    <div class="card"><h3>${I('refresh')} Resets do sistema</h3>${pode('resetVendas') ? `<button class="btn sec" id="arV">${I('lixo')}Reset de vendas recusadas e em análise</button>` : '<p class="hint">Reset de vendas: N3 ou Dono.</p>'}${dono() ? `<div style="margin-top:10px"><button class="btn bad" id="arG">${I('inc')}Reset geral do sistema</button></div>` : ''}<p class="hint" style="margin-top:10px">Toda ação técnica pede o motivo e fica na auditoria, com quem fez, quando e de onde.</p></div></div>`;
-  const desenharU = u => { $('#auOut').innerHTML = `<div class="kv"><div>Nome</div><div><b>${esc(u.nome)}</b></div><div>Perfil</div><div>${esc(ROLE[u.role] || u.role)}</div><div>Matrícula</div><div class="mono">${esc(u.matricula)}</div><div>E-mail</div><div>${esc(u.email)}</div><div>Loja</div><div>${esc(u.lojaNome || '—')}${u.lojaBloqueada ? ' <span class="pill bad">loja bloqueada</span>' : ''}</div><div>Acesso</div><div>${u.ativo ? '<span class="pill ok">ativo</span>' : `<span class="pill bad">bloqueado</span> ${esc(u.motivoBloqueio || '')}${u.bloqueadoPeloDono ? ' (pelo Dono)' : ''}`}</div></div>
-      <div class="row" style="margin-top:12px;gap:6px">${[['resetSenha', 'chave'], ['linkSenha', 'mail'], [u.ativo ? 'bloquearUsuario' : 'desbloquearUsuario', u.ativo ? 'cadeado' : 'aberto'], ['encerrarSessoes', 'sair'], ['resetMfa', 'escudo']].filter(([a]) => pode(a === 'encerrarSessoes' ? 'sessoes' : a === 'desbloquearUsuario' ? 'bloquearUsuario' : a)).map(([a, ic]) => `<button class="btn sm sec" data-a="${a}">${I(ic)}${esc(AC_NOME[a].split(' (')[0])}</button>`).join('')}${u.lojaId && pode('bloquearLoja') ? `<button class="btn sm sec" data-a="${u.lojaBloqueada ? 'desbloquearLoja' : 'bloquearLoja'}">${I('loja')}${u.lojaBloqueada ? 'Desbloquear' : 'Bloquear'} a loja</button>` : ''}</div>`;
+    <div class="card"><h3>${I('refresh')} Resets do sistema</h3>${pode('resetVendas') ? `<button class="btn sec" id="arV">${I('lixo')}Reset de vendas recusadas e em análise</button><div style="margin-top:8px"><button class="btn sec" id="arI">${I('refresh')}Liberar IMEI preso no estoque</button></div>` : '<p class="hint">Reset de vendas e liberar IMEI: N3 ou Dono.</p>'}${dono() ? `<div style="margin-top:10px"><button class="btn bad" id="arG">${I('inc')}Reset geral do sistema</button></div>` : ''}<p class="hint" style="margin-top:10px">Toda ação técnica pede o motivo e fica na auditoria, com quem fez, quando e de onde.</p></div>
+    <div class="card"><h3>${I('user')} Resets do SOLUTION</h3>${pode('resetSolution') ? '<div id="soOut"></div>' : '<p class="hint">Resets do SOLUTION: N3 ou Dono.</p>'}</div>
+    <div class="card"><h3>${I('loja')} Vendas de um vendedor ou gerente</h3><div class="row"><input class="inp" id="avQ" placeholder="Matrícula (M1234567) ou e-mail" style="flex:1"><button class="btn" id="avB">${I('busca')}Ver vendas</button></div><p class="hint">Mostra status, contrato, trava e entrada. ${podeCancelarVenda() ? 'Você pode cancelar daqui.' : 'Cancelar: técnico ou Dono.'}</p></div>
+    <div class="card"><h3>${I('link')} Links dos portais</h3><p class="hint">Os endereços de todos os portais, prontos para copiar e mandar.</p><button class="btn sec" id="alk">${I('link')}Ver os links</button></div></div>`;
+  desenharSolution($('#soOut'));
+  const verV = () => { const v = $('#avQ').value.trim(); if (!v) return toast('Digite a matrícula ou o e-mail.', true); verVendas(v.includes('@') ? { email: v } : { matricula: v.toUpperCase() }); };
+  $('#avB').onclick = verV; $('#avQ').onkeydown = e => e.key === 'Enter' && verV(); $('#alk').onclick = () => escolherLink(null);
+  const desenharU = u => { $('#auOut').innerHTML = `<div class="kv"><div>Nome</div><div><b>${esc(u.nome)}</b></div><div>Perfil</div><div>${esc(ROLE[u.role] || u.role)}</div><div>Matrícula</div><div class="mono">${esc(u.matricula)}</div><div>E-mail</div><div>${esc(u.email)}</div><div>Loja</div><div>${esc(u.lojaNome || '—')}${u.lojaBloqueada ? ' <span class="pill bad">loja bloqueada</span>' : ''}</div><div>Acesso</div><div>${u.ativo ? '<span class="pill ok">ativo</span>' : `<span class="pill bad">bloqueado</span> ${esc(u.motivoBloqueio || '')}${u.bloqueadoPeloDono ? ' (pela NexumCell)' : ''}`}</div></div>
+      <div class="row" style="margin-top:12px;gap:6px">${[['resetSenha', 'chave'], ['linkSenha', 'mail'], [u.ativo ? 'bloquearUsuario' : 'desbloquearUsuario', u.ativo ? 'cadeado' : 'aberto'], ['encerrarSessoes', 'sair'], ['resetMfa', 'escudo']].filter(([a]) => pode(a === 'encerrarSessoes' ? 'sessoes' : a === 'desbloquearUsuario' ? 'bloquearUsuario' : a)).map(([a, ic]) => `<button class="btn sm sec" data-a="${a}">${I(ic)}${esc(AC_NOME[a].split(' (')[0])}</button>`).join('')}${u.lojaId && pode('bloquearLoja') ? `<button class="btn sm sec" data-a="${u.lojaBloqueada ? 'desbloquearLoja' : 'bloquearLoja'}">${I('loja')}${u.lojaBloqueada ? 'Desbloquear' : 'Bloquear'} a loja</button>` : ''}${['VENDEDOR', 'GERENTE'].includes(u.role) ? `<button class="btn sm sec" id="auVen">${I('loja')}Ver vendas</button>` : ''}</div>`;
+    $('#auVen') && ($('#auVen').onclick = () => verVendas({ uid: u.uid, nome: u.nome }));
     $$('#auOut [data-a]').forEach(b => b.onclick = () => acaoTecnica(b.dataset.a, { uid: u.uid, nome: u.nome, matricula: u.matricula, lojaId: u.lojaId, lojaNome: u.lojaNome }, b)); };
   const buscar = async b => { const v = $('#auQ').value.trim(); if (!v) return; const r = await executar(b, () => api('buscarUsuario', v.includes('@') ? { email: v } : { matricula: v.toUpperCase() })).catch(() => null); if (r) { S._ultUsuario = v; desenharU(r.usuario); } };
   $('#auB').onclick = e => buscar(e.currentTarget); $('#auQ').onkeydown = e => e.key === 'Enter' && buscar($('#auB'));
@@ -968,11 +1079,12 @@ PAG.acoes = () => {
   $('#acBl') && ($('#acBl').onclick = () => cpf().length === 11 ? acaoTecnica('bloquearCliente', { cpf: cpf(), nome: 'CPF ' + cpf().replace(/^(\d{3})\d{5}(\d{3})$/, '$1.***.**$2') }) : toast('Digite o CPF com 11 números.', true));
   $('#acDb') && ($('#acDb').onclick = () => cpf().length === 11 ? acaoTecnica('desbloquearCliente', { cpf: cpf(), nome: 'CPF ' + cpf().replace(/^(\d{3})\d{5}(\d{3})$/, '$1.***.**$2') }) : toast('Digite o CPF com 11 números.', true));
   $('#arV') && ($('#arV').onclick = () => acaoTecnica('resetVendas', {}));
+  $('#arI') && ($('#arI').onclick = () => acaoTecnica('liberarImei', {}));
   $('#arG') && ($('#arG').onclick = () => acaoTecnica('resetGeral', {}));
 };
 
 /* ---------- avisos aos sistemas ---------- */
-const SIS_NOME = { vendedor: 'Portal do Vendedor', gerente: 'Portal do Gerente', suporte: 'SOLUTION', financeiro: 'Financeiro', comercial: 'Comercial', dono: 'Painel do Dono' };
+const SIS_NOME = { vendedor: 'Portal do Vendedor', gerente: 'Portal do Gerente', suporte: 'SOLUTION', financeiro: 'Financeiro', comercial: 'Comercial', dono: 'Painel NexumCell' };
 const NIVEL_AV = { info: 'Informação', aviso: 'Instabilidade / atenção', critico: 'Crítico (fora do ar)', resolvido: 'Normalizado' };
 PAG.avisos = () => {
   const l = [...S.avisos].sort((a, b) => b.em - a.em);
@@ -995,6 +1107,121 @@ function novoAviso(p) {
     return api('avisoPublicar', { titulo: $('#nT', m).value, texto: $('#nX', m).value, nivel: $('#nN', m).value, ate: ateMs, sistemas: $$('.nS', m).filter(x => x.checked).map(x => x.value), email: $('#nE', m).checked, anexos, incidenteId: p.incidenteId || '' });
   }, r => 'Aviso publicado' + (r.emails ? ` e enviado para ${r.emails} e-mail(s).` : '.')).then(() => m.remove()).catch(() => { });
 }
+
+/* ---------- respostas prontas, registro de publicações e plantão (12/12) ---------- */
+function iaTxtLimpo(t) {
+  const s = String(t || "");
+  if (/^\s*(\{|\[|```)/.test(s)) return s;
+  return s.replace(/\r/g, "").split("\n").filter((l) => !/^\s*(?:[=\-_*#~]\s*){3,}$/.test(l))
+    .map((l) => l.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/^(\s*)[*+]\s+/, "$1- ").replace(/^\s*>\s?/, "")).join("\n")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1")
+    .replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=$|[\s).,;:!?])/gm, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1").replace(/\*\*|={3,}|`{3}/g, "")
+    .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+const RP_CAT = ['Acesso e senha', 'Trava e aparelho', 'Pagamento', 'Venda e cadastro', 'Sistema fora do ar', 'Outros'];
+const PUB_RISCO = { BAIXO: ['baixo', 'ok'], MEDIO: ['médio', 'warn'], ALTO: ['alto', 'bad'] };
+const podeRp = () => dono() || pode('kbAprovar'), podePub = () => dono() || pode('incidentes');
+const msBr = ms => new Date(ms - 3 * 36e5).toISOString().slice(0, 16); // valor para input datetime-local no horário de Brasília
+const brMs = v => v ? new Date(v + ':00-03:00').getTime() : 0;
+const carregando = () => { $('#main').innerHTML = '<div class="card vazio">Carregando…</div>'; };
+const falhaTela = e => { $('#main').innerHTML = `<div class="card vazio">${esc(e.message)}</div>`; };
+async function carregarRp(forcar) { if (!S.rp || forcar) { const r = await api('respostas'); S.rp = r.respostas || []; S.kits = r.kits || []; } return S.rp; }
+// 12/12: kits de solução. Os arquivos ficam em midia/ ao lado desta página; a tela baixa e anexa como se o técnico tivesse escolhido o arquivo,
+// então vão no e-mail (a imagem anexada, o vídeo como link) e no sininho, igual a qualquer anexo.
+async function anexarKit(k) {
+  if (!k?.arquivos?.length) return;
+  if (typeof D.addAnexos !== 'function') return toast('Abra a resposta ao solicitante para anexar.', true);
+  try { const fs = await Promise.all(k.arquivos.map(async a => { const r = await fetch('midia/' + encodeURIComponent(a)); if (!r.ok) throw new Error('Não achei o arquivo ' + a + '.'); const b = await r.blob(); return new File([b], a, { type: b.type || (/\.mp4$/.test(a) ? 'video/mp4' : 'image/jpeg') }); }));
+    await D.addAnexos(fs); toast(`Imagem e vídeo de "${k.titulo}" anexados.`); } catch (e) { toast(e.message, true); }
+}
+async function escolherKit() {
+  try { await carregarRp(); } catch (e) { return toast(e.message, true); }
+  const m = modal(`<h3>${I('img')} Imagens e vídeos de solução</h3><p class="hint">Cada kit tem uma imagem com todos os passos e um vídeo curto, feitos com as telas do sistema. Toque em Anexar para mandar junto com a resposta.</p><div style="max-height:60vh;overflow:auto">${(S.kits || []).map((k, i) => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line2);gap:10px;align-items:flex-start"><a href="midia/${esc(k.arquivos[0])}" target="_blank" rel="noopener"><img src="midia/${esc(k.arquivos[0])}" alt="" loading="lazy" style="width:120px;border-radius:6px;border:1px solid var(--line)"></a><div style="flex:1"><b>${esc(k.titulo)}</b><div class="mut sm">${esc(k.quem)} · ${k.passos.length} passos: ${esc(k.passos.join(', '))}</div><a class="sm" href="midia/${esc(k.arquivos[1] || '')}" target="_blank" rel="noopener">Ver o vídeo</a></div><button class="btn sm" data-k="${i}">Anexar</button></div>`).join('') || '<div class="vazio">Nenhum kit.</div>'}</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
+  $$('[data-k]', m).forEach(b => b.onclick = () => { m.remove(); anexarKit(S.kits[+b.dataset.k]); });
+}
+function rpPreencher(texto, c) {
+  const nome = String(c?.usuarioNome || '').trim().split(/\s+/)[0] || '';
+  return String(texto || '').replace(/\{nome\}/g, nome).replace(/\{protocolo\}/g, c?.protocolo || c?.id || '');
+}
+function inserirNoComposer(txt) {
+  const ta = $('#cpTx'); if (!ta) return;
+  const i = ta.selectionStart ?? ta.value.length, j = ta.selectionEnd ?? i;
+  ta.value = ta.value.slice(0, i) + txt + ta.value.slice(j); ta.focus(); ta.selectionStart = ta.selectionEnd = i + txt.length;
+}
+async function escolherRespostaPronta(c) {
+  let l; try { l = await carregarRp(); } catch (e) { return toast(e.message, true); }
+  const m = modal(`<h3>Respostas prontas</h3><input class="inp" id="rpQ" placeholder="Buscar por título, texto ou categoria"><div id="rpL" style="max-height:50vh;overflow:auto;margin-top:10px"></div>
+    <p class="hint">{nome} vira o primeiro nome do solicitante e {protocolo} o número do chamado. Revise o texto antes de enviar.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">${podeRp() ? '<a class="btn sec" href="#respostas" data-fechar>Gerenciar respostas</a>' : ''}<button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
+  const des = () => {
+    const q = $('#rpQ', m).value.trim().toLowerCase(), v = l.filter(r => !q || `${r.titulo} ${r.texto} ${r.categoria}`.toLowerCase().includes(q));
+    $('#rpL', m).innerHTML = v.map(r => `<button type="button" class="rpIt" data-id="${esc(r.id)}" style="display:block;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:var(--rs);margin-bottom:6px;background:var(--card);cursor:pointer"><b>${esc(r.titulo)}</b> <span class="pill">${esc(r.categoria)}</span>${r.padrao ? ' <span class="pill">padrão</span>' : ''}${r.midia ? ' <span class="pill ok">com imagem e vídeo</span>' : ''}<div class="mut sm">${esc(String(r.texto).slice(0, 180))}</div></button>`).join('')
+      || `<div class="vazio">${l.length ? 'Nada encontrado.' : 'Nenhuma resposta pronta cadastrada ainda.'}</div>`;
+    $$('.rpIt', m).forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.id); if (r) { inserirNoComposer(rpPreencher(r.texto, c)); if (r.midia) anexarKit(r.midia); } m.remove(); });
+  };
+  $('#rpQ', m).oninput = des; des();
+}
+PAG.respostas = async () => {
+  carregando(); let l; try { l = await carregarRp(true); } catch (e) { return falhaTela(e); }
+  if (S.view !== 'respostas') return; const ed = podeRp();
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:12px">${ed ? `<button class="btn" id="rpNovo">${I('mais')}Nova resposta</button>` : ''}<span class="sp"></span><span class="hint">No chamado, use o botão Resposta pronta.${ed ? '' : ' Só a NexumCell e os supervisores criam e editam.'}</span></div>
+    <div class="tw"><table class="t"><thead><tr><th>Resposta</th><th>Categoria</th><th>Atualizada</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
+    ${l.map(r => `<tr><td><b>${esc(r.titulo)}</b>${r.padrao ? ' <span class="pill">padrão</span>' : ''}<div class="mut sm" style="white-space:pre-wrap">${esc(r.texto)}</div></td><td>${esc(r.categoria)}</td><td class="sm">${r.padrao ? 'Já vem no sistema' : fdt(r.atualizadoEm)}<div class="mut sm">${esc(r.porNome || '')}</div></td>${ed ? (r.padrao ? `<td class="row" style="gap:4px"><button class="btn sm sec" data-rpp="${esc(r.id)}">Personalizar</button></td>` : `<td class="row" style="gap:4px"><button class="btn sm sec" data-rpe="${esc(r.id)}">Editar</button><button class="btn sm bad" data-rpx="${esc(r.id)}">Apagar</button></td>`) : ''}</tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhuma resposta pronta ainda.</td></tr>'}</tbody></table></div>`;
+  $('#rpNovo') && ($('#rpNovo').onclick = () => editarRp({}));
+  $$('[data-rpe]').forEach(b => b.onclick = () => editarRp(l.find(r => r.id === b.dataset.rpe)));
+  $$('[data-rpp]').forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.rpp); if (r) editarRp({ titulo: r.titulo, categoria: r.categoria, texto: r.texto }); });
+  $$('[data-rpx]').forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.rpx);
+    pedir({ titulo: `Apagar a resposta "${r.titulo}"?`, texto: 'Ela some da lista de todos os técnicos. Fica registrado na auditoria.', btn: 'Apagar', perigo: true, min: 0, area: false, rotulo: 'Observação (opcional)' })
+      .then(v => v !== null && executar(b, () => api('respostaApagar', { id: r.id }), 'Resposta apagada.').then(() => PAG.respostas()).catch(() => { })); });
+};
+function editarRp(r) {
+  const m = modal(`<h3>${r.id ? 'Editar resposta pronta' : 'Nova resposta pronta'}</h3>
+    <div class="grid g2"><div><label class="l">Título</label><input class="inp" id="rpT" maxlength="80" value="${esc(r.titulo || '')}"></div><div><label class="l">Categoria</label><select class="inp" id="rpC">${RP_CAT.map(k => `<option ${(r.categoria || 'Outros') === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div></div>
+    <label class="l">Texto (pode usar {nome} e {protocolo})</label><textarea class="inp" id="rpX" maxlength="3000" style="min-height:160px">${esc(r.texto || '')}</textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="rpOk">Salvar</button></div>`, { lg: true });
+  $('#rpOk', m).onclick = e => executar(e.currentTarget, () => api('respostaSalvar', { id: r.id || '', titulo: $('#rpT', m).value, categoria: $('#rpC', m).value, texto: $('#rpX', m).value }), 'Resposta salva.')
+    .then(() => { m.remove(); S.rp = null; PAG.respostas(); }).catch(() => { });
+}
+PAG.publicacoes = async () => {
+  carregando(); let r; try { r = await api('publicacoes'); } catch (e) { return falhaTela(e); }
+  if (S.view !== 'publicacoes') return; const l = r.publicacoes || [], ed = podePub(); S.pubSist = r.sistemas || [];
+  $('#main').innerHTML = `<div class="row" style="margin-bottom:12px">${ed ? `<button class="btn" id="pbNovo">${I('mais')}Registrar publicação</button>` : ''}<span class="sp"></span><span class="hint">O que foi colocado no ar e quando. Ajuda a ligar um chamado novo a uma mudança recente e a saber como voltar atrás.</span></div>
+    <div class="tw"><table class="t"><thead><tr><th>Quando</th><th>Sistema</th><th>O que mudou</th><th>Risco</th><th>Como voltar</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
+    ${l.map(p => `<tr><td class="sm">${fdt(p.publicadoEm)}<div class="mut sm">${esc(p.porNome || '')}</div></td><td><b>${esc(p.sistema)}</b>${p.versao ? `<div class="mut sm">${esc(p.versao)}</div>` : ''}</td><td class="sm" style="white-space:pre-wrap">${esc(p.resumo)}</td><td><span class="pill ${(PUB_RISCO[p.risco] || PUB_RISCO.BAIXO)[1]}">${(PUB_RISCO[p.risco] || PUB_RISCO.BAIXO)[0]}</span></td><td class="sm" style="white-space:pre-wrap">${esc(p.comoVoltar || '—')}</td>${ed ? `<td><button class="btn sm sec" data-pbe="${esc(p.id)}">Editar</button></td>` : ''}</tr>`).join('') || '<tr><td colspan="6" class="vazio">Nenhuma publicação registrada ainda.</td></tr>'}</tbody></table></div>`;
+  $('#pbNovo') && ($('#pbNovo').onclick = () => editarPub({}));
+  $$('[data-pbe]').forEach(b => b.onclick = () => editarPub(l.find(p => p.id === b.dataset.pbe)));
+};
+function editarPub(p) {
+  const m = modal(`<h3>${p.id ? 'Editar publicação' : 'Registrar publicação'}</h3>
+    <div class="grid g2"><div><label class="l">Sistema</label><select class="inp" id="pbS"><option value="">Escolha</option>${S.pubSist.map(k => `<option ${p.sistema === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div><div><label class="l">Versão ou nome do pacote (opcional)</label><input class="inp" id="pbV" maxlength="40" value="${esc(p.versao || '')}"></div>
+      <div><label class="l">Publicado em (horário de Brasília)</label><input class="inp" type="datetime-local" id="pbQ" value="${msBr(p.publicadoEm || Date.now())}"></div><div><label class="l">Risco</label><select class="inp" id="pbR">${Object.entries(PUB_RISCO).map(([k, [n]]) => `<option value="${k}" ${(p.risco || 'BAIXO') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <label class="l">O que mudou</label><textarea class="inp" id="pbX" maxlength="2000">${esc(p.resumo || '')}</textarea>
+    <label class="l">Como voltar à versão anterior (obrigatório para risco médio ou alto)</label><textarea class="inp" id="pbB" maxlength="1000">${esc(p.comoVoltar || '')}</textarea>
+    <p class="hint">Publicação de risco alto avisa toda a equipe técnica no sininho.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="pbOk">Salvar</button></div>`, { lg: true });
+  $('#pbOk', m).onclick = e => executar(e.currentTarget, () => api('pubSalvar', { id: p.id || '', sistema: $('#pbS', m).value, versao: $('#pbV', m).value, publicadoEm: brMs($('#pbQ', m).value), risco: $('#pbR', m).value, resumo: $('#pbX', m).value, comoVoltar: $('#pbB', m).value }), 'Publicação registrada.')
+    .then(() => { m.remove(); PAG.publicacoes(); }).catch(() => { });
+}
+PAG.plantao = async () => {
+  carregando(); let r; try { r = await api('plantao'); } catch (e) { return falhaTela(e); }
+  if (S.view !== 'plantao') return; const agora = new Set(r.agora || []), l = r.escala || [], ativos = S.equipe.filter(t => t.situacao === 'ATIVO');
+  const linha = e => `<tr class="plL"><td><select class="inp plU">${ativos.map(t => `<option value="${esc(t.id)}" ${e.uid === t.id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></td>
+    <td><input class="inp plD" type="datetime-local" value="${e.de ? msBr(e.de) : ''}"></td><td><input class="inp plA" type="datetime-local" value="${e.ate ? msBr(e.ate) : ''}"></td>
+    <td><input class="inp plT" inputmode="tel" placeholder="(45) 99999-0000" value="${esc(e.telefone || '')}"></td><td><button class="btn sm sec plX" aria-label="Remover">${I('lixo')}</button></td></tr>`;
+  const ver = `<div class="tw"><table class="t"><thead><tr><th>Técnico</th><th>De</th><th>Até</th><th>Agora</th></tr></thead><tbody>${l.map(e => `<tr><td><b>${esc(e.nome)}</b></td><td>${fdt(e.de)}</td><td>${fdt(e.ate)}</td><td>${agora.has(e.uid) && e.de <= Date.now() && Date.now() < e.ate ? '<span class="pill ok">de plantão</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhum plantão marcado.</td></tr>'}</tbody></table></div>`;
+  const editar = `<div class="tw"><table class="t"><thead><tr><th>Técnico</th><th>De (Brasília)</th><th>Até (Brasília)</th><th>WhatsApp de trabalho</th><th></th></tr></thead><tbody id="plB">${l.map(linha).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:10px"><button class="btn sm sec" id="plMais" ${ativos.length ? '' : 'disabled'}>${I('mais')}Adicionar plantão</button><span class="sp"></span><button class="btn" id="plOk">Salvar escala</button></div>`;
+  $('#main').innerHTML = `<div class="card" style="margin-bottom:12px"><h3>${I('relogio')} Plantão</h3><p class="hint">Quem está de plantão recebe no WhatsApp os mesmos alertas urgentes que já vão por e-mail: chamado crítico, prazo estourado e falha no monitoramento. O mesmo alerta não se repete em 30 minutos. O envio usa a fila de WhatsApp do sistema (a mesma das cobranças), que não é a API oficial do WhatsApp.</p>
+    ${agora.size ? `<p><b>De plantão agora:</b> ${esc(l.filter(e => agora.has(e.uid) && e.de <= Date.now() && Date.now() < e.ate).map(e => e.nome).join(', '))}</p>` : '<p class="hint"><b>Ninguém de plantão agora.</b> Os alertas continuam indo por e-mail.</p>'}</div>
+    ${r.podeEditar ? editar : ver}`;
+  if (!r.podeEditar) return;
+  const ligar = () => $$('.plX').forEach(b => b.onclick = () => b.closest('tr').remove());
+  ligar();
+  $('#plMais').onclick = () => { const de = Date.now(); $('#plB').insertAdjacentHTML('beforeend', linha({ uid: ativos[0]?.id, de, ate: de + 12 * 36e5 })); ligar(); };
+  $('#plOk').onclick = e => executar(e.currentTarget, () => api('plantaoSalvar', { escala: $$('#plB .plL').map(tr => ({ uid: $('.plU', tr).value, de: brMs($('.plD', tr).value), ate: brMs($('.plA', tr).value), telefone: $('.plT', tr).value })) }), 'Escala de plantão salva.')
+    .then(() => PAG.plantao()).catch(() => { });
+};
 
 /* ---------- exportação (Excel e PDF) ---------- */
 const libs = {};
@@ -1045,7 +1272,7 @@ PAG.relatorios = () => {
   $('#main').innerHTML = `<div class="row" style="margin-bottom:14px">${seletorPeriodo(S.relPer, 'rPer')}<span class="hint">${pode('relatoriosTodos') ? 'Toda a operação' : 'Só os seus chamados'} · ${l.length} chamado(s)</span><span class="sp"></span>
       <button class="btn sec" id="rXls">${I('xls')}Excel</button><button class="btn sec" id="rPdf">${I('pdf')}PDF</button>${pode('relatoriosTodos') ? `<button class="btn" id="rIa">${I('ia')}Análise da IA</button>` : ''}</div>
     <div id="rIaOut"></div>
-    <div class="kpis">${kpi('Chamados abertos no período', m.novos)}${kpi('Resolvidos', m.resolvidos, '', 'ok')}${kpi('Em aberto agora', m.abertos)}${kpi('Atrasados agora', m.atrasados, '', m.atrasados ? 'bad' : '')}${kpi('1ª resposta (média)', m.tResp ? minFmt(m.tResp) : '—')}${kpi('Resolução (média)', m.tResol ? minFmt(m.tResol) : '—')}${kpi('SLA cumprido', m.pctSla == null ? '—' : m.pctSla + '%', 'dos resolvidos com SLA', m.pctSla != null && m.pctSla < 80 ? 'warn' : '')}${kpi('Satisfação', m.satisf == null ? '—' : m.satisf.toFixed(1) + ' de 5', `${m.nAval} avaliação(ões) · ${m.naoResolveu} disseram que não resolveu`)}</div>
+    <div class="kpis">${kpi('Chamados abertos no período', m.novos)}${kpi('Resolvidos', m.resolvidos, '', 'ok')}${kpi('Em aberto agora', m.abertos)}${kpi('Atrasados agora', m.atrasados, '', m.atrasados ? 'bad' : '')}${(() => { const esp = visiveis.filter(c => aberto(c) && fornAberto(c)).length, ret = visiveis.flatMap(c => c.fornecedoresHist || []).filter(f => f.retornoEm >= desde), med = ret.length ? ret.reduce((a, f) => a + (f.esperaMin || 0), 0) / ret.length : 0; return kpi('Aguardando fornecedor (N4)', esp, '', esp ? 'warn' : '') + kpi('Retorno do fornecedor (média)', ret.length ? minFmt(med) : '—', ret.length ? ret.length + ' retorno(s)' : ''); })()}${kpi('1ª resposta (média)', m.tResp ? minFmt(m.tResp) : '—')}${kpi('Resolução (média)', m.tResol ? minFmt(m.tResol) : '—')}${kpi('SLA cumprido', m.pctSla == null ? '—' : m.pctSla + '%', 'dos resolvidos com SLA', m.pctSla != null && m.pctSla < 80 ? 'warn' : '')}${kpi('Satisfação', m.satisf == null ? '—' : m.satisf.toFixed(1) + ' de 5', `${m.nAval} avaliação(ões) · ${m.naoResolveu} disseram que não resolveu`)}</div>
     <div class="grid g2" style="margin-top:14px"><div class="card"><h3>Chamados por dia</h3><div class="chart"><canvas id="rDia"></canvas></div></div><div class="card"><h3>SLA por prioridade</h3><div class="chart"><canvas id="rSla"></canvas></div></div>
       <div class="card"><h3>Problemas mais frequentes</h3>${recorr.map(([k, n]) => `<div class="row sm" style="padding:5px 0;border-bottom:1px solid var(--line2)"><span style="flex:1">${esc(k)}</span><b>${n}</b></div>`).join('') || '<p class="hint">Sem dados.</p>'}</div>
       <div class="card"><h3>Satisfação (notas de 1 a 5)</h3><div class="chart"><canvas id="rNota"></canvas></div></div></div>
@@ -1095,7 +1322,7 @@ function editarTecnico(t) {
   $('#tOk', m).onclick = e => executar(e.currentTarget, () => api('equipeSalvar', { uid: t.id, nome: $('#tN', m).value, email: $('#tE', m).value, nivel: $('#tL', m).value, capacidade: +$('#tC', m).value, departamento: $('#tD', m).value, supervisor: $('#tS', m).checked, especialidades: $$('.tEsp', m).filter(x => x.checked).map(x => x.value), permissoes: Object.fromEntries($$('.tPerm', m).filter(s => s.value).map(s => [s.dataset.p, s.value === '1'])) }), 'Técnico salvo.').then(r => { m.remove();
     if (r.matricula) modal(`<h3>Técnico cadastrado</h3><div class="kv"><div>Matrícula</div><div class="mono">${esc(r.matricula)}</div>${r.senhaTemporaria ? `<div>Senha temporária</div><div class="mono">${esc(r.senhaTemporaria)}</div>` : ''}</div><p class="hint">${r.emailOk ? 'O acesso foi enviado por e-mail.' : esc(r.aviso || '')}</p><div class="row" style="justify-content:flex-end"><button class="btn" data-fechar>Ok</button></div>`); }).catch(() => { });
 }
-const PERM_LISTA = ['responder', 'nota', 'status', 'resetSenha', 'linkSenha', 'kbCriar', 'monitor', 'escalar', 'diagnostico', 'bloquearUsuario', 'incidentes', 'resetMfa', 'bloquearLoja', 'bloquearCliente', 'bloquearEquipe', 'sessoes', 'avisos', 'resetVendas', 'redistribuir', 'kbAprovar', 'relatoriosTodos'];
+const PERM_LISTA = ['responder', 'nota', 'status', 'resetSenha', 'linkSenha', 'kbCriar', 'monitor', 'escalar', 'diagnostico', 'bloquearUsuario', 'incidentes', 'resetMfa', 'bloquearLoja', 'bloquearCliente', 'bloquearEquipe', 'sessoes', 'avisos', 'resetVendas', 'redistribuir', 'kbAprovar', 'relatoriosTodos', 'resetSolution'];
 const ST_NIVEIS_CLI = { N1: PERM_LISTA.slice(0, 7), N2: PERM_LISTA.slice(0, 12), N3: PERM_LISTA.slice(0, 18) };
 
 /* ---------- configurações (Dono) ---------- */
@@ -1111,7 +1338,7 @@ PAG.config = () => {
       <label class="l">Feriados (um por linha, AAAA-MM-DD)</label><textarea class="inp" id="cFer" style="min-height:90px">${esc((c.feriados || []).join('\n'))}</textarea></div>
     <div class="card"><h3>${I('sup')} Distribuição e escalonamento</h3>
       <label class="row sm" style="gap:6px"><input type="checkbox" id="cDist" ${c.distribuicaoAuto !== false ? 'checked' : ''}>Distribuir chamados novos automaticamente (nível, especialidade, carga e disponibilidade)</label>
-      <label class="row sm" style="gap:6px"><input type="checkbox" id="cEsc" ${c.escalonamentoAuto !== false ? 'checked' : ''}>Escalonar sozinho quando o SLA vencer (sobe de nível e avisa o supervisor e o Dono)</label>
+      <label class="row sm" style="gap:6px"><input type="checkbox" id="cEsc" ${c.escalonamentoAuto !== false ? 'checked' : ''}>Escalonar sozinho quando o SLA vencer (sobe de nível e avisa o supervisor e a NexumCell)</label>
       <label class="row sm" style="gap:6px"><input type="checkbox" id="cIa" ${c.iaClassificar !== false ? 'checked' : ''}>IA sugere categoria, prioridade e nível ao abrir o chamado</label>
       <label class="row sm" style="gap:6px"><input type="checkbox" id="cMon" ${c.monitorLigado !== false ? 'checked' : ''}>Monitoramento automático de hora em hora</label>
       <div class="grid g2"><div><label class="l">Capacidade padrão por técnico</label><input class="inp" id="cCap" type="number" min="1" value="${c.capacidadePadrao || 15}"></div><div><label class="l">Fechar resolvidos sem resposta após (dias)</label><input class="inp" id="cFe" type="number" min="1" max="60" value="${c.fecharAposDias || 7}"></div></div>
@@ -1141,6 +1368,54 @@ PAG.auditoria = () => {
   let tm; $('#auQ2').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { S.audF.q = e.target.value; desenharA(); }, 300); };
   $('#auS').onchange = e => { S.audF.so = e.target.value; desenharA(); };
 };
+
+/* ---------- pedido de cancelamento de venda (12/12 noite): o SOLUTION pede, o técnico cancela e o vendedor é avisado ---------- */
+/* CANC_APROV_14DEZ: o SOLUTION pede, a NexumCell confere o repasse e aprova, o suporte técnico cancela e quem pode gera o estorno */
+const PC_ESPERA = ['AGUARDANDO_NEXUMCELL', 'PENDENTE'];
+function pcEtapas(p) {
+  const st = p.status, esp = PC_ESPERA.includes(st), rec = st === 'RECUSADO', feito = st === 'FEITO';
+  const et = (ok, ruim, atual, t, sub) => `<div style="flex:1;min-width:0;display:flex;gap:7px;align-items:flex-start"><span style="flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:${ok ? 'var(--ok)' : ruim ? 'var(--bad)' : atual ? 'var(--warn)' : 'var(--line)'};color:#fff">${ok ? I('check') : ruim ? I('x') : I('relogio')}</span><div style="min-width:0"><b style="font-size:12.5px;display:block">${t}</b><span class="mut" style="font-size:11.5px">${sub}</span></div></div>`;
+  return `<div style="display:flex;gap:8px;margin:8px 0 10px;flex-wrap:wrap">${et(true, false, false, 'Pedido do SOLUTION', fdt(p.em))}${et(!esp && !rec, rec, esp, 'Aprovação da NexumCell', rec ? 'recusado' : esp ? 'aguardando' : fdt(p.aprovacao?.em))}${et(feito, false, st === 'APROVADO', 'Suporte técnico cancela', feito ? fdt(p.feitoEm) : st === 'APROVADO' ? 'liberado' : '')}</div>`;
+}
+function pcRepasseHtml(v) {
+  if (!v) return '<p class="hint">Carregando o repasse da venda…</p>';
+  const real = n => 'R$ ' + (+n || 0).toFixed(2).replace('.', ','), r = v.repasse || {}, e = v.estorno || {};
+  const rep = r.pago ? `<b style="color:var(--bad)">Já repassado à loja: ${real(r.valor)}</b>${r.pagoEm ? ' em ' + esc(String(r.pagoEm)) : ''}${r.forma ? ' · ' + esc(r.forma) : ''}${r.descontoEstorno ? ' · ' + real(r.descontoEstorno) + ' já descontado' : ''}`
+    : r.processando ? '<b style="color:var(--warn)">Repasse sendo enviado à loja agora</b>' : r.devolvido ? 'Repasse devolvido pela loja' : `Ainda não repassado à loja${r.previsto ? ' (previsto ' + real(r.previsto) + ')' : ''}`;
+  const est = e.status ? `${e.status === 'PENDENTE' ? 'Estorno pendente' : e.status === 'DEVOLVIDO' ? 'Estorno devolvido pela loja' : e.status === 'COMPENSADO' ? 'Estorno descontado do repasse' : esc(e.status)}: ${real(e.valor)}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">cobrança</a>` : ''}` : '';
+  return `<div class="kv"><div>Loja</div><div>${esc(v.lojaNome || '—')}</div><div>Cliente</div><div>${esc(v.clienteNome || '—')}</div><div>Valor da venda</div><div>${real(v.valor)}${v.entrada ? ' · entrada ' + real(v.entrada) : ''}</div><div>Repasse</div><div>${rep}</div>${est ? `<div>Estorno</div><div>${est}</div>` : ''}</div>`;
+}
+function pedidoCancCartao(c) {
+  const p = c.pedidoCancelamento, side = $('#dSide'); if (!p || !side || $('#pcCard')) return;
+  const st = p.status, esp = PC_ESPERA.includes(st), feito = st === 'FEITO', pv = p.venda || {}, real = n => 'R$ ' + (+n || 0).toFixed(2).replace('.', ',');
+  const dono = S.me?.role === 'DONO', lin = (k, v) => v ? `<div>${k}</div><div>${v}</div>` : '';
+  const avisos = [pv.status === 'ATIVA' ? 'A venda está ativa: confira se o aparelho voltou para a loja.' : '', pv.entrada ? `Entrada de ${real(pv.entrada)} já recebida: precisa ser devolvida ao cliente.` : '', pv.credito ? `O cliente tem ${real(pv.credito)} de entrada guardada de antes.` : '', pv.usado ? 'O cliente deu um usado na troca: combine a devolução do usado.' : ''].filter(Boolean);
+  const titulo = esp ? 'aguardando a NexumCell' : st === 'APROVADO' ? 'aprovado, pronto para cancelar' : st === 'RECUSADO' ? 'recusado pela NexumCell' : feito ? 'venda cancelada' : '';
+  let acoes = '';
+  if (esp) acoes = dono ? `<p class="hint">Confira acima se o valor já foi repassado à loja. Se foi, o estorno sai depois do cancelamento.</p><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm ok" id="pcAprovar">${I('check')}Aprovar o cancelamento</button><button class="btn sm sec" id="pcRecusar">${I('x')}Recusar</button></div>`
+    : '<p class="hint">Aguardando a NexumCell conferir o repasse à loja e aprovar. O cancelamento fica liberado aqui depois da aprovação.</p>';
+  else if (st === 'APROVADO' && aberto(c) && pode('responder')) acoes = `${avisos.length ? `<ul class="sm" style="margin:8px 0;padding-left:18px">${avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}<p class="hint">Aprovado por ${esc(p.aprovacao?.por || 'NexumCell')}: ${esc(p.aprovacao?.motivo || '')}. Ao cancelar, ${esc(c.usuarioNome || 'quem autorizou')} recebe a resposta por e-mail e no sininho.</p><button class="btn sm bad" id="pcOk">${I('x')}Cancelar a venda</button>`;
+  else if (st === 'RECUSADO') acoes = `<p class="sm" style="color:var(--bad);margin-top:8px">Recusado por ${esc(p.recusa?.por || 'NexumCell')} em ${fdt(p.recusa?.em)}: ${esc(p.recusa?.motivo || '')}</p>`;
+  else if (feito) acoes = `<p class="sm" style="color:var(--ok);margin-top:8px">Cancelada por ${esc(p.feitoPor || '')} em ${fdt(p.feitoEm)}.${p.resultado?.entrada ? ' Entrada de ' + real(p.resultado.entrada) + ' a devolver.' : ''} ${esc(c.usuarioNome || 'O solicitante')} recebeu a resposta.</p><div id="pcEst"></div>`;
+  side.insertAdjacentHTML('afterbegin', `<div class="card" id="pcCard" style="border:1px solid var(--bad)"><h3>${I('flag')} Pedido de cancelamento: ${titulo}</h3>${pcEtapas(p)}
+    <div class="kv">${lin('Venda', esc('nº ' + (c.vendaNumero || '') + (c.vendaProtocolo ? ' · ' + c.vendaProtocolo : '')))}${lin('Situação', esc(feito ? 'CANCELADA' : (c.vendaStatus || pv.status || '')))}${lin('Motivo', esc(p.motivo))}${lin('Pedido por', esc((p.pedidoPor || '') + ' (SOLUTION)'))}${lin('Autorizado por', esc(`${p.autorizadoPorNome} · ${p.autorizadoPorRole === 'GERENTE' ? 'gerente' : 'vendedor'} · matrícula ${p.autorizadoPorMatricula}`))}</div>
+    <h3 style="margin-top:12px">${I('transf')} Repasse à loja</h3><div id="pcRep">${pcRepasseHtml(null)}</div>${acoes}</div>`);
+  api('cancelamentoInfo', { id: c.id }).then(r => {
+    const box = $('#pcRep'); if (box) box.innerHTML = pcRepasseHtml(r.venda);
+    const eb = $('#pcEst'), e = r.venda?.estorno || {};
+    if (eb && feito && r.venda?.repasse?.pago && e.status === 'PENDENTE' && ['DONO', 'TECNICO'].includes(S.me?.role) && pode('responder'))
+      eb.innerHTML = `<p class="hint">O repasse desta venda já tinha sido pago à loja. Ele é descontado sozinho do próximo repasse; se preferir, gere a cobrança do estorno para a loja.</p><button class="btn sm" id="pcEstOk">${I('transf')}Gerar o estorno (${real(e.valor)})</button>`;
+    $('#pcEstOk') && ($('#pcEstOk').onclick = ev => { const b = ev.currentTarget; pedir({ titulo: 'Gerar o estorno do repasse?', texto: `A loja recebe a cobrança de ${real(e.valor)} pelo repasse desta venda cancelada.`, btn: 'Gerar o estorno' })
+      .then(m => m !== null && executar(b, () => api('cancelamentoEstorno', { id: c.id, motivo: m }), x => `Estorno de ${real(x.valor)} gerado.`).then(x => { if (x?.url) window.open(x.url, '_blank', 'noopener'); }).catch(() => { })); });
+  }).catch(e => { const box = $('#pcRep'); if (box) box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; });
+  const decidir = (aprovar, b) => pedir({ titulo: aprovar ? `Aprovar o cancelamento da venda nº ${c.vendaNumero || ''}?` : `Recusar o cancelamento da venda nº ${c.vendaNumero || ''}?`, texto: aprovar ? 'Depois da aprovação o suporte técnico cancela a venda. Se o valor já foi repassado à loja, vira estorno.' : 'O SOLUTION e quem autorizou recebem a recusa com o seu motivo.', rotulo: aprovar ? 'Motivo da aprovação (fica na auditoria)' : 'Motivo da recusa (vai para quem pediu)', btn: aprovar ? 'Aprovar' : 'Recusar', perigo: !aprovar })
+    .then(m => m !== null && executar(b, () => api('cancelamentoDecidir', { id: c.id, aprovar, motivo: m }), aprovar ? 'Cancelamento aprovado. O suporte técnico foi avisado.' : 'Pedido recusado. Quem pediu foi avisado.').catch(() => { }));
+  $('#pcAprovar') && ($('#pcAprovar').onclick = e => decidir(true, e.currentTarget));
+  $('#pcRecusar') && ($('#pcRecusar').onclick = e => decidir(false, e.currentTarget));
+  $('#pcOk') && ($('#pcOk').onclick = e => { const b = e.currentTarget; pedir({ titulo: `Cancelar a venda nº ${c.vendaNumero || ''}?`, texto: 'O contrato é anulado, a trava é desativada, o aparelho volta ao estoque e as cobranças em aberto são apagadas. Se o valor já foi repassado à loja, vira estorno. Não dá para desfazer.', rotulo: 'Motivo (fica registrado)', valor: p.motivo || '', btn: 'Cancelar a venda', perigo: true, min: 3 })
+    .then(v => v !== null && executar(b, () => api('cancelarVenda', { id: c.id, motivo: v }), r => `Venda nº ${r.numero} cancelada.${r.estorno ? ' Estorno de ' + real(r.estorno.valor || r.estorno) + ' gerado.' : ''} ${r.avisado || 'O solicitante'} recebeu a resposta${r.emailOk ? ' por e-mail e' : ''} no sininho.`).catch(() => { })); });
+}
+{ const _dl = desenharLado; desenharLado = function (c) { _dl(c); try { pedidoCancCartao(c); } catch (e) { console.warn('pedido de cancelamento', e); } }; }
 
 /* ---------- partida ---------- */
 fbInit().then(() => F.au.onAuthStateChanged(F.auth, u => u ? entrou(u).catch(e => { console.error(e); toast(e.message || 'Erro ao entrar.', true); telaLogin(); }) : telaLogin())).catch(e => { document.getElementById('root').innerHTML = `<div style="padding:40px;font-family:system-ui">Não consegui carregar o sistema: ${esc(e.message)}. Confira a internet e recarregue a página.</div>`; });
