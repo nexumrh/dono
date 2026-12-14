@@ -12561,8 +12561,8 @@ const BT_ZAP={id:'doc_zap',t:'Enviar ao cliente pelo WhatsApp'}, BT_OK={id:'reso
     return atBotDoc(`Pagas: ${r.pg.length} de ${(v.parcelas||[]).length}${r.at.length?` · em atraso: ${r.at.length}`:''}\n${lin.join('\n')||'Nenhuma parcela paga ainda.'}\n\nOs recibos de cada parcela paga ficam no link abaixo (toque em "Pagas" e depois em Recibo).`,[...zap,BT_OK,...VOLTAR],docPagar(v,`Recibos e parcelas · nº ${v.numero}`,'Recibos das pagas e PIX das atrasadas')); }
   if(passo==='cadastro') return atBot(`Contrato nº ${v.numero} · ${v.clienteNome}.\nO próprio cliente pode atualizar telefone e endereço no app ${MARCA} (foto do perfil → Atualizar telefone ou endereço). Se preferir, diga o que muda que o suporte altera o cadastro.`,[{id:'cad:Telefone',t:'Telefone'},{id:'cad:Endereço',t:'Endereço'},{id:'cad:E-mail',t:'E-mail'},{id:'cad:Outro dado',t:'Outro dado'},...VOLTAR],{fluxo:{passo:'cad_campo'}});
   if(passo==='cancelar'){ if(['CANCELADA','QUITADA','REPROVADA'].includes(v.status)) return atBot(`A venda nº ${v.numero} já está ${String(v.status).toLowerCase()}.`,VOLTAR);
-    const auto=['ANALISE','APROVADA','AGUARDANDO_ENTRADA','INSTALANDO'].includes(v.status)&&!(+v.entradaPaga?.valor);
-    return atBot(`Venda nº ${v.numero} · ${v.clienteNome} (${v.status==='ATIVA'?'ativa':String(v.status).toLowerCase().replace('_',' ')}).\n${auto?'Eu mesmo cancelo agora: o aparelho volta para o estoque e o contrato é anulado.':'Esta venda já tem '+(v.status==='ATIVA'?'contrato ativo e trava instalada':'entrada recebida')+': eu passo para o suporte, que confere a devolução e cancela.'}\n\nQual o motivo do cancelamento?`,VOLTAR,{fluxo:{passo:'motivo',tipo:'cancelar',vendaId:v.id,auto}}); }
+    const auto=false; /* CANC_APROV_14DEZ: o assistente não cancela; vai para o SOLUTION pedir à NexumCell */
+    return atBot(`Venda nº ${v.numero} · ${v.clienteNome} (${v.status==='ATIVA'?'ativa':String(v.status).toLowerCase().replace('_',' ')}).\nEu passo o pedido para o SOLUTION. A NexumCell confere se o valor já foi repassado à loja e aprova, e o suporte técnico cancela a venda.\n\nQual o motivo do cancelamento?`,VOLTAR,{fluxo:{passo:'motivo',tipo:'cancelar',vendaId:v.id,auto}}); }
 }; }
 
 /* cancelamento: o assistente tenta pelo servidor; se não puder, vai para o suporte */
@@ -15076,6 +15076,233 @@ if(PORTAL==='dono'||PORTAL==='gerente'){
   ];
   NAV_GRUPOS.splice(0,NAV_GRUPOS.length,...MENU.map(([g,ids])=>[g,ids.slice()]));
 }
+
+/* CANC_APROV_14DEZ ---------- cancelamento de venda: o SOLUTION pede, a NexumCell confere o repasse e aprova, o suporte técnico cancela;
+   nova Caixa do suporte técnico (vendedor e gerente) e avaliação sem a caixinha "O problema não foi resolvido" ---------- */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.cx-tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.cx-tot>div{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line,#E4E8F0);border-radius:14px;padding:12px 14px}
+.cx-tot .ic{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.cx-tot .ic svg,.cx-i svg{width:20px;height:20px}
+.cx-tot b{display:block;font-size:22px;line-height:1.1}.cx-tot small{color:var(--mut,#64748B);font-size:12.5px}
+.cx-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px}
+.cx-bar .tabs{margin:0}.cx-bus{position:relative;flex:0 1 260px}.cx-bus svg{position:absolute;left:10px;top:50%;width:16px;height:16px;transform:translateY(-50%);color:var(--mut,#64748B)}.cx-bus input{width:100%;padding-left:32px}
+.cx-lista{display:grid;gap:10px}
+.cx-c{background:#fff;border:1px solid var(--line,#E4E8F0);border-radius:14px;overflow:hidden}
+.cx-c.novo{border-color:#1D5BFF;box-shadow:0 0 0 2px rgba(29,91,255,.08)}
+.cx-h{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;cursor:pointer;list-style:none}
+.cx-h::-webkit-details-marker{display:none}
+.cx-i{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;background:#EAF0FF;color:#1D5BFF}
+.cx-i.canc{background:#FFF0EE;color:#B42318}.cx-i.ok{background:#EAF8F1;color:#0B7A4B}
+.cx-h .m{flex:1;min-width:0}.cx-h .l1{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cx-h .prot{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:14px;color:#0A1733}
+.cx-h .tit{font-weight:600;margin-top:3px}
+.cx-h .prev{color:var(--mut,#64748B);font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cx-h .dt{font-size:12px;color:var(--mut,#64748B);white-space:nowrap}
+.cx-h .seta{width:18px;height:18px;transition:transform .15s;color:var(--mut,#64748B);flex:0 0 auto;margin-top:2px}.cx-c[open] .cx-h .seta{transform:rotate(180deg)}
+.cx-b{padding:0 16px 16px;border-top:1px solid var(--line,#E4E8F0)}
+.cx-et{display:flex;gap:6px;margin:14px 0 6px}
+.cx-et>div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;font-size:12px;color:var(--mut,#64748B)}
+.cx-et>div:not(:last-child)::after{content:"";position:absolute;top:13px;left:calc(50% + 17px);right:calc(-50% + 17px);height:2px;background:var(--line,#E4E8F0)}
+.cx-et>div.ok:not(:last-child)::after{background:#0E9F6E}
+.cx-et span{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#EEF1F6;color:#94A3B8;margin-bottom:4px}
+.cx-et span svg{width:15px;height:15px}
+.cx-et .ok span{background:#0E9F6E;color:#fff}.cx-et .at span{background:#1D5BFF;color:#fff}.cx-et .no span{background:#DC2626;color:#fff}
+.cx-et b{color:var(--ink,#0A1733);font-size:12.5px}
+.cx-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;margin:10px 0}.cx-dl dt{color:var(--mut,#64748B)}.cx-dl dd{margin:0}
+.cx-sec{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut,#64748B);margin:14px 0 6px;display:flex;gap:6px;align-items:center}.cx-sec svg{width:15px;height:15px}
+.cx-tl{display:grid;gap:8px}
+.cx-av{margin-top:14px;background:#F8FAFF;border:1px solid #DCE6FF;border-radius:12px;padding:12px 14px;display:grid;gap:8px}
+.cx-est{display:flex;gap:2px}.cx-est button{border:0;background:none;padding:2px;cursor:pointer;color:#CBD5E1;line-height:0}.cx-est button svg{width:30px;height:30px}
+.cx-est button.on{color:#F5B301}.cx-est button.on svg{fill:currentColor}
+.cx-est-l{font-size:13px;color:var(--mut,#64748B);min-height:18px}
+.cx-nota{display:inline-flex;gap:1px;color:#F5B301;vertical-align:-2px}.cx-nota svg{width:15px;height:15px;fill:currentColor}.cx-nota .v{color:#CBD5E1;fill:none}
+.cx-pc{margin-top:10px;border:1px solid #F2B4AA;background:#FFF7F5;border-radius:12px;padding:10px 12px;font-size:13.5px}
+.cx-pc .t{display:flex;gap:6px;align-items:center;font-weight:700;color:#8A1F12;margin-bottom:2px}.cx-pc .t svg{width:18px;height:18px}
+.cx-ap{margin-bottom:14px;border:1px solid #F3D08A;background:#FFFBF0;border-radius:14px;padding:14px 16px}
+.cx-ap h3{display:flex;gap:8px;align-items:center;margin:0 0 4px;font-size:16px}.cx-ap h3 svg{width:20px;height:20px}
+.cx-ap .it{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px dashed #F3D08A}
+.cx-rep{border-radius:12px;padding:10px 12px;margin:10px 0;font-size:13.5px;display:flex;gap:8px;align-items:flex-start}.cx-rep svg{width:18px;height:18px;flex:0 0 auto;margin-top:1px}
+.cx-rep.pago{background:#FFF0EE;border:1px solid #F2B4AA;color:#8A1F12}.cx-rep.nao{background:#EEFAF4;border:1px solid #9AD8BC;color:#0B5D3B}.cx-rep.proc{background:#FFF7E6;border:1px solid #F3D08A;color:#7A4B00}
+body:not([data-cx-canc="1"]) [data-act="cancelarVenda"],[data-act="nvCancelar"]{display:none!important}
+@media(max-width:640px){.cx-tot{gap:6px}.cx-tot>div{flex-direction:column;align-items:flex-start;padding:10px}.cx-tot .ic{display:none}.cx-et>div{font-size:11px}.cx-bus{flex:1 1 100%}}
+</style>`);
+const CX_IC={
+  canc:'<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+  tec:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  check:'<path d="m5 12 5 5 9-10"/>', x:'<path d="m6 6 12 12M18 6 6 18"/>',
+  relogio:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  msg:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  estrela:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+  seta:'<path d="m6 9 6 6 6-6"/>', busca:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  repasse:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>', escudo:'<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  andamento:'<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>'
+};
+const CX_ESPERA=['AGUARDANDO_NEXUMCELL','PENDENTE'];
+const CX_NOTAS=['','Ruim','Fraco','Regular','Bom','Ótimo'];
+const cxReal=n=>(+n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const cxEstrelas=n=>`<span class="cx-nota" aria-label="Nota ${+n||0} de 5">${[1,2,3,4,5].map(i=>`<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" class="${i>n?'v':''}">${CX_IC.estrela}</svg>`).join('')}</span>`;
+function cxEtapas(l){ return `<div class="cx-et">${l.map(([cls,t,sub])=>`<div class="${cls}"><span>${svg(cls==='ok'?CX_IC.check:cls==='no'?CX_IC.x:CX_IC.relogio)}</span><b>${esc(t)}</b>${sub?`<div>${esc(sub)}</div>`:''}</div>`).join('')}</div>`; }
+function cxEtapasCanc(p){ const st=p.status, esp=CX_ESPERA.includes(st), rec=st==='RECUSADO', feito=st==='FEITO';
+  return cxEtapas([['ok','Pedido do SOLUTION',p.em?fmtDT(p.em):''],[rec?'no':esp?'at':'ok','Aprovação da NexumCell',rec?'não aprovado':esp?'conferindo':(p.aprovacao?.em?fmtDT(p.aprovacao.em):'aprovado')],[feito?'ok':st==='APROVADO'?'at':'','Venda cancelada',feito?(p.feitoEm?fmtDT(p.feitoEm):'feito'):st==='APROVADO'?'com o suporte técnico':'']]); }
+function cxPcTexto(p,modo){ const st=p.status;
+  if(CX_ESPERA.includes(st)) return modo==='dono'?'Aguardando a sua decisão: confira se o valor já foi repassado à loja e aprove ou recuse.':'A NexumCell está conferindo o pedido e o repasse à loja. Depois da aprovação, o suporte técnico cancela a venda.';
+  if(st==='APROVADO') return `Aprovado pela NexumCell${p.aprovacao?.em?' em '+fmtDT(p.aprovacao.em):''}. O suporte técnico vai cancelar a venda.`;
+  if(st==='RECUSADO') return `A NexumCell não aprovou o cancelamento${p.recusa?.motivo?': '+p.recusa.motivo:'.'}`;
+  if(st==='FEITO') return `Venda cancelada pelo suporte técnico${p.feitoEm?' em '+fmtDT(p.feitoEm):''}.${p.resultado?.estorno?' O valor que já tinha sido repassado à loja volta como estorno.':''}`;
+  return ''; }
+function cxPcBox(c,modo){ const p=c.pedidoCancelamento; if(!p) return '';
+  const esp=CX_ESPERA.includes(p.status), dono=modo==='dono'&&can('DONO');
+  return `<div class="cx-pc"><div class="t">${svg(CX_IC.canc)}Pedido de cancelamento da venda${c.vendaNumero?' nº '+esc(c.vendaNumero):''}</div>${cxEtapasCanc(p)}<div>${esc(cxPcTexto(p,modo))}</div>
+    ${p.motivo&&modo!=='usuario'?`<div class="small muted" style="margin-top:4px">Motivo do SOLUTION: ${esc(p.motivo)}</div>`:''}
+    ${dono?`<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm ${esp?'gold':''}" data-act="cxCancAbrir" data-id="${esc(c.id)}">${esp?'Conferir o repasse e decidir':'Ver repasse e estorno'}</button></div>`:''}</div>`; }
+
+/* ---------- cartão de um chamado na Caixa do suporte técnico ---------- */
+function cxCard(c,ms,novo){
+  const v2=stxV2(c), ab=stxAberto(c), p=c.pedidoCancelamento, aval=c.avaliacao?.em?c.avaliacao:null;
+  const avaliar=v2&&!ab&&['RESOLVIDO','FECHADO'].includes(c.status)&&!aval;
+  const lista=v2?(ms.length?ms:[{de:'SOLUTION',texto:c.descricao,em:c.criadoEm,anexos:c.anexos,tipo:'abertura',porNome:c.criadoPor}]):[];
+  const ult=lista[lista.length-1], quemUlt=ult?(ult.de==='TECNICO'?'Suporte técnico':ult.de==='SOLUTION'?'SOLUTION':'Sistema'):'';
+  const prev=v2?(ult?`${quemUlt}: ${String(ult.texto||'').replace(/\s+/g,' ').slice(0,220)}`:''):String(c.status==='RESOLVIDO'?(c.resolucao||c.descricao||''):(c.descricao||'')).replace(/\s+/g,' ').slice(0,220);
+  const tit=p?`Cancelamento da venda${c.vendaNumero?' nº '+c.vendaNumero:''}`:[c.categoria,c.subcategoria].filter(Boolean).join(' · ')||'Chamado técnico';
+  const icCls=p?'canc':ab?'':'ok', ic=p?CX_IC.canc:ab?CX_IC.tec:CX_IC.check;
+  const q=[c.protocolo,c.vendaNumero,c.vendaProtocolo,c.categoria,c.subcategoria,tit].filter(Boolean).join(' ').toLowerCase();
+  const sitTec=c.status==='AGUARDANDO_SOLICITANTE'?'aguardando informação':c.tecnicoNome?c.tecnicoNome:'na fila da equipe';
+  const etapas=p?'':cxEtapas([['ok','Aberto',fmtDT(c.criadoEm)],[!ab||c.tecnicoUid||c.tecnicoNome||!['ABERTO','REABERTO'].includes(c.status)?(ab?'at':'ok'):'at','Em atendimento',ab?sitTec:(c.tecnicoNome||'')],[ab?'':'ok','Resolvido',ab?'':fmtDT(c.resolvidoEm||c.atualizadoEm)]]);
+  const corpo=v2?`${etapas}${p?cxPcBox(c,'usuario'):''}
+      <dl class="cx-dl">${c.vendaNumero||c.vendaProtocolo?`<dt>Venda</dt><dd>nº ${esc(c.vendaNumero||'')}${c.vendaProtocolo?` · <span class="mono">${esc(c.vendaProtocolo)}</span>`:''}</dd>`:''}<dt>Aberto em</dt><dd>${fmtDT(c.criadoEm)}</dd>${c.tecnicoNome?`<dt>Técnico</dt><dd>${esc(c.tecnicoNome)}</dd>`:''}${c.cliente?.cpfMasc?`<dt>Cliente</dt><dd>${esc(c.cliente.cpfMasc)}</dd>`:''}</dl>
+      ${stxSla(c)}
+      <div class="cx-sec">${svg(CX_IC.msg)}Conversa</div><div class="cx-tl">${lista.map(m=>stxMsgHtml(m,c,true)).join('')}</div>
+      ${aval?`<div class="cx-av"><b>Sua avaliação</b><div>${cxEstrelas(aval.nota)} <span class="small muted">${esc(CX_NOTAS[aval.nota]||'')}</span></div>${aval.comentario?`<div class="small">${esc(aval.comentario)}</div>`:''}</div>`:''}
+      ${avaliar?`<div class="cx-av" data-cxav="${esc(c.id)}"><b>Como foi o atendimento?</b><div class="cx-est">${[1,2,3,4,5].map(n=>`<button type="button" data-act="cxEstrela" data-n="${n}" aria-label="Nota ${n}: ${CX_NOTAS[n]}"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" fill="none">${CX_IC.estrela}</svg></button>`).join('')}</div><div class="cx-est-l">Toque nas estrelas para dar a nota.</div>
+        <textarea class="cx-com" maxlength="500" placeholder="Quer contar algo para a equipe técnica? (opcional)" style="min-height:60px"></textarea>
+        <div class="row" style="justify-content:flex-end"><button class="btn sm gold" data-act="cxAvaliar" data-id="${esc(c.id)}">Enviar avaliação</button></div></div>`:''}`
+    :`<div class="txt" style="white-space:pre-wrap;margin-top:12px">${esc(c.descricao||'')}</div>${c.status==='RESOLVIDO'?(c.envio?.caixa===false?`<div class="stx-m res" style="margin-top:8px">A resposta foi enviada para o seu e-mail em ${fmtDT(c.resolvidoEm)}.</div>`:`<div class="stx-m res" style="margin-top:8px"><small>Suporte técnico NexumCell · ${fmtDT(c.resolvidoEm)}</small>${esc(c.resolucao||'')}</div>`):'<div class="meta">A equipe técnica está cuidando do seu pedido.</div>'}`;
+  return `<details class="cx-c ${novo?'novo':''}" data-cxq="${esc(q)}" ${novo||avaliar?'open':''}><summary class="cx-h"><div class="cx-i ${icCls}">${svg(ic)}</div><div class="m">
+      <div class="l1"><span class="prot">${esc(c.protocolo||'')}</span>${stxBadgeSt(c.status)}${novo?badge('Nova resposta','blue'):''}${avaliar?badge('Avalie','amber'):''}${aval?cxEstrelas(aval.nota):''}</div>
+      <div class="tit">${esc(tit)}</div>${prev?`<div class="prev">${esc(prev)}</div>`:''}</div><span class="dt">${fmtDT(c.atualizadoEm||c.criadoEm)}</span>${svg(CX_IC.seta).replace('<svg ','<svg class="seta" ')}</summary>
+    <div class="cx-b">${corpo}</div></details>`;
+}
+
+if(typeof stxItemV2==='function'){
+  /* avaliação sem a caixinha "O problema não foi resolvido" em qualquer tela que ainda use o cartão antigo; pedido de cancelamento mostra a etapa */
+  { const _it=stxItemV2; stxItemV2=function(c,ms,modo){
+    let h=_it(c,ms,modo).replace(/<label[^>]*><input type="checkbox" class="stx-naor">[^<]*<\/label>/g,'');
+    if(c.pedidoCancelamento&&modo!=='usuario') h=h.replace(/<\/div>\s*$/,cxPcBox(c,modo)+'</div>');
+    return h; }; }
+  Object.assign(ACT,{
+    stxAvaliar:async(d,b)=>{ const box=b.closest('.stx-av'), nota=+box.dataset.nota; if(!nota) return toast('Escolha uma nota de 1 a 5','err');
+      if(!servLigado()) return toast('A avaliação precisa do servidor ligado.','err');
+      b.disabled=true; try{ await stxApi('avaliar',{id:d.id,nota,comentario:(box.querySelector('.stx-com')?.value||'').trim()}); toast('Obrigado pela avaliação','ok'); render(); }catch(e){ toast(e.message,'err'); b.disabled=false; } },
+    cxEstrela:(d,b)=>{ const box=b.closest('.cx-av'), n=+d.n; box.dataset.nota=n; box.querySelectorAll('.cx-est button').forEach((x,i)=>x.classList.toggle('on',i<n)); box.querySelector('.cx-est-l').textContent=`${n} de 5 · ${CX_NOTAS[n]}`; },
+    cxAvaliar:async(d,b)=>{ const box=b.closest('.cx-av'), nota=+box.dataset.nota; if(!nota) return toast('Toque nas estrelas para dar a nota','err');
+      if(!servLigado()) return toast('A avaliação precisa do servidor ligado.','err');
+      b.disabled=true; try{ await stxApi('avaliar',{id:d.id,nota,comentario:(box.querySelector('.cx-com')?.value||'').trim()}); toast('Obrigado pela avaliação','ok'); render(); }catch(e){ toast(e.message,'err'); b.disabled=false; } },
+    cxFiltro:d=>{ S.filtro.cxF=d.v; render(); },
+  });
+
+  /* ---------- Caixa do suporte técnico (vendedor e gerente) ---------- */
+  { const _pc=PAGES.caixaSuporte; if(_pc) PAGES.caixaSuporte=async(...a)=>{
+    let l=[]; try{ l=(await DB.list('suporteTecnico',[['usuarioUid','==',S.me.uid]])).sort((x,y)=>(y.atualizadoEm||y.criadoEm||0)-(x.atualizadoEm||x.criadoEm||0)); }catch(e){ return _pc(...a); }
+    S._cxNovos=S._cxNovos||new Set(); l.filter(stxNaoLidoUsuario).forEach(c=>S._cxNovos.add(c.id));
+    const novo=c=>S._cxNovos.has(c.id), avaliar=c=>stxV2(c)&&!stxAberto(c)&&['RESOLVIDO','FECHADO'].includes(c.status)&&!c.avaliacao?.em;
+    const grupos={todos:l,andamento:l.filter(stxAberto),novas:l.filter(novo),avaliar:l.filter(avaliar),resolvidos:l.filter(c=>!stxAberto(c))};
+    const f=grupos[S.filtro.cxF]?S.filtro.cxF:'todos', vis=grupos[f].slice(0,80), ms=await Promise.all(vis.map(c=>stxMensagens(c)));
+    const tot=(ic,cor,fundo,n,t)=>`<div><span class="ic" style="background:${fundo};color:${cor}">${svg(ic)}</span><span><b>${n}</b><small>${t}</small></span></div>`;
+    $('#topActions').innerHTML='';
+    $('#view').innerHTML=`<div class="card mb"><h2 style="margin:0 0 4px">Caixa do suporte técnico</h2><p class="muted" style="margin:0">As respostas da equipe técnica da NexumCell chegam aqui, com prints e vídeos. Problema novo ou cancelamento de venda: fale com o SOLUTION no Atendimento e informe a sua matrícula.</p></div>
+      <div class="cx-tot">${tot(CX_IC.andamento,'#1D5BFF','#EAF0FF',grupos.andamento.length,'Em andamento')}${tot(CX_IC.msg,'#0B7A4B','#EAF8F1',grupos.novas.length,'Respostas novas')}${tot(CX_IC.estrela,'#B7791F','#FFF6E0',grupos.avaliar.length,'Para avaliar')}</div>
+      <div class="cx-bar"><div class="tabs">${[['todos','Todos'],['andamento','Em andamento'],['novas','Respostas novas'],['avaliar','Para avaliar'],['resolvidos','Resolvidos']].map(([k,t])=>`<button data-act="cxFiltro" data-v="${k}" class="${f===k?'on':''}">${t} (${grupos[k].length})</button>`).join('')}</div>
+        <label class="cx-bus">${svg(CX_IC.busca)}<input id="cxBusca" placeholder="Protocolo ou nº da venda" autocomplete="off"></label></div>
+      <div class="cx-lista">${vis.map((c,i)=>cxCard(c,ms[i],novo(c))).join('')||`<div class="card empty">${l.length?'Nenhum chamado neste filtro.':'Você ainda não tem chamados técnicos.'}</div>`}${grupos[f].length>80?`<div class="small muted">Mostrando 80 de ${grupos[f].length}.</div>`:''}</div>`;
+    const bus=$('#cxBusca'); if(bus) bus.oninput=()=>{ const t=bus.value.trim().toLowerCase(); document.querySelectorAll('.cx-c').forEach(x=>{ x.style.display=!t||x.dataset.cxq.includes(t)?'':'none'; }); };
+    stxMiniaturas($('#view'));
+    for(const c of l.filter(stxNaoLidoUsuario)) DB.set('suporteTecnico',c.id,stxV2(c)?{naoLidoUsuario:false,lidoUsuario:true,lidoEm:Date.now()}:{lidoUsuario:true,lidoEm:Date.now()}).catch(()=>{});
+    setTimeout(()=>atualizarSino(true).catch(()=>{}),1500);
+  }; }
+
+  /* ---------- NexumCell: cancelamentos para aprovar ---------- */
+  let cxCancCache={em:0,l:[]};
+  async function cxCancPendentes(forcar){ if(!can('DONO')) return []; if(!forcar&&Date.now()-cxCancCache.em<30000) return cxCancCache.l;
+    try{ cxCancCache={em:Date.now(),l:(await DB.list('suporteTecnico',[['aberto','==',true]])).filter(c=>c.pedidoCancelamento&&CX_ESPERA.includes(c.pedidoCancelamento.status)).sort((a,b)=>(a.criadoEm||0)-(b.criadoEm||0))}; }catch(e){}
+    return cxCancCache.l; }
+  { const _ps=PAGES.suporteTec; if(_ps) PAGES.suporteTec=async(...a)=>{ const r=await _ps(...a);
+    if(can('DONO')){ const l=await cxCancPendentes(true), v=$('#view');
+      if(l.length&&v) v.insertAdjacentHTML('afterbegin',`<div class="cx-ap"><h3>${svg(CX_IC.escudo)}Cancelamentos para aprovar (${l.length})</h3><p class="small muted" style="margin:0">O SOLUTION pediu. Confira se o valor já foi repassado à loja e aprove ou recuse. Depois da aprovação o suporte técnico cancela; repasse já pago vira estorno.</p>
+        ${l.map(c=>`<div class="it"><div><b class="mono">${esc(c.protocolo||'')}</b> · venda nº ${esc(c.vendaNumero||'')}${c.lojaNome?' · '+esc(c.lojaNome):''}<div class="small muted">${esc(c.pedidoCancelamento.motivo||'')} · pedido por ${esc(c.pedidoCancelamento.pedidoPor||'SOLUTION')} em ${fmtDT(c.pedidoCancelamento.em||c.criadoEm)}</div></div><button class="btn sm gold" data-act="cxCancAbrir" data-id="${esc(c.id)}">Conferir e decidir</button></div>`).join('')}</div>`); }
+    return r; }; }
+  { const _cp=contarPendencias; contarPendencias=async function(...a){ const r=await _cp.apply(this,a);
+    try{ if(can('DONO')){ const n=(await cxCancPendentes()).length; if(n) r.suporteTec=(r.suporteTec||0)+n; } }catch(e){}
+    return r; }; }
+  { const _nt=notificacoes; notificacoes=async function(...a){ const n=await _nt.apply(this,a);
+    try{ if(can('DONO')){ const q=(await cxCancPendentes()).length; if(q) n.unshift({q,t:'Cancelamentos para aprovar',d:'o SOLUTION pediu: confira o repasse à loja e decida',tab:'suporteTec',k:'cxCanc'}); } }catch(e){}
+    return n; }; }
+
+  /* conferir o pedido: repasse à loja, aprovar ou recusar (com motivo), gerar o estorno */
+  function cxRepasseHtml(v){ const r=v.repasse||{}, e=v.estorno||{};
+    const est=e.status?`<div style="margin-top:4px">${e.status==='PENDENTE'?'Estorno pendente':e.status==='DEVOLVIDO'?'Estorno devolvido pela loja':e.status==='COMPENSADO'?'Estorno descontado do repasse':esc(e.status)}: <b>${cxReal(e.valor)}</b>${e.solicitadoEm?' · cobrança gerada em '+fmtDT(e.solicitadoEm):''}</div>`:'';
+    if(r.pago) return `<div class="cx-rep pago">${svg(CX_IC.repasse)}<div><b>Já repassado à loja: ${cxReal(r.valor)}</b>${r.pagoEm?' em '+esc(String(r.pagoEm)):''}${r.forma?' · '+esc(r.forma):''}<div>Se cancelar, esse valor volta para a NexumCell como estorno: descontado do próximo repasse da loja ou cobrado pelo link.</div>${est}</div></div>`;
+    if(r.processando) return `<div class="cx-rep proc">${svg(CX_IC.repasse)}<div><b>O repasse está sendo enviado à loja agora.</b> O cancelamento fica bloqueado até o envio terminar.${est}</div></div>`;
+    return `<div class="cx-rep nao">${svg(CX_IC.repasse)}<div><b>Ainda não repassado à loja.</b>${r.previsto?' Previsto: '+cxReal(r.previsto)+'.':''} Cancelar não gera estorno.${est}</div></div>`; }
+  async function cxCancAbrir(id){
+    openModal('<h2>Pedido de cancelamento</h2><p class="muted">Carregando a venda e o repasse…</p>');
+    let info,c; try{ [info,c]=await Promise.all([stxApi('cancelamentoInfo',{id}),DB.get('suporteTecnico',id).catch(()=>null)]); }catch(e){ return openModal(`<h2>Pedido de cancelamento</h2><p>${esc(e.message)}</p><div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Fechar</button></div>`); }
+    const p=info.pedido||{}, v=info.venda||{}, esp=CX_ESPERA.includes(p.status), dono=can('DONO');
+    const podeEst=dono&&p.status==='FEITO'&&v.repasse?.pago&&v.estorno?.status==='PENDENTE';
+    openModal(`<h2 style="margin-bottom:2px">Cancelamento da venda nº ${esc(v.numero||c?.vendaNumero||'')}</h2><p class="muted" style="margin:0">Chamado <b class="mono">${esc(c?.protocolo||'')}</b> · ${esc(cxPcTexto(p,'dono'))}</p>
+      ${cxEtapasCanc(p)}
+      <dl class="cx-dl"><dt>Cliente</dt><dd>${esc(v.clienteNome||'—')}</dd><dt>Loja</dt><dd>${esc(v.lojaNome||c?.lojaNome||'—')}</dd><dt>Situação</dt><dd>${esc(String(v.status||'').toLowerCase().replace(/_/g,' '))}</dd><dt>Valor da venda</dt><dd>${cxReal(v.valor)}${v.entrada?` · entrada recebida ${cxReal(v.entrada)} (devolver ao cliente)`:''}</dd>
+        <dt>Motivo</dt><dd>${esc(p.motivo||'')}</dd><dt>Pedido por</dt><dd>${esc(p.pedidoPor||'')} (SOLUTION)${p.em?' · '+fmtDT(p.em):''}</dd>${p.autorizadoPorNome?`<dt>Autorizado por</dt><dd>${esc(p.autorizadoPorNome)} · ${p.autorizadoPorRole==='GERENTE'?'gerente':'vendedor'} · matrícula ${esc(p.autorizadoPorMatricula||'')}</dd>`:''}
+        ${p.aprovacao?.em?`<dt>Aprovado</dt><dd>${esc(p.aprovacao.por||'')} · ${fmtDT(p.aprovacao.em)} · ${esc(p.aprovacao.motivo||'')}</dd>`:''}${p.recusa?.em?`<dt>Recusado</dt><dd>${esc(p.recusa.por||'')} · ${fmtDT(p.recusa.em)} · ${esc(p.recusa.motivo||'')}</dd>`:''}${p.feitoEm?`<dt>Cancelado</dt><dd>${esc(p.feitoPor||'')} · ${fmtDT(p.feitoEm)}</dd>`:''}</dl>
+      <div class="cx-sec">${svg(CX_IC.repasse)}Repasse à loja</div>${cxRepasseHtml(v)}
+      ${esp&&dono?`<label>Motivo da decisão (fica na auditoria; na recusa, vai para quem pediu)<textarea id="cxMot" maxlength="300" style="min-height:70px" placeholder="Ex.: conferido, repasse ainda não pago"></textarea></label>
+        <div class="row mt" style="justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="btn" onclick="closeModal()">Fechar</button><button class="btn red" data-act="cxCancDecidir" data-id="${esc(id)}" data-a="0">Recusar</button><button class="btn green" data-act="cxCancDecidir" data-id="${esc(id)}" data-a="1">Aprovar o cancelamento</button></div>`
+      :podeEst?`<label>Motivo do estorno (fica na auditoria)<input id="cxMotE" maxlength="300" placeholder="Ex.: loja recebeu o repasse desta venda"></label><p class="small muted">Sem a cobrança, o valor é descontado sozinho do próximo repasse da loja.</p>
+        <div class="row mt" style="justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="btn" onclick="closeModal()">Fechar</button><button class="btn gold" data-act="cxCancEstorno" data-id="${esc(id)}">Gerar a cobrança do estorno (${cxReal(v.estorno.valor)})</button></div>`
+      :`<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Fechar</button></div>`}`,true);
+  }
+  Object.assign(ACT,{
+    cxCancAbrir:d=>cxCancAbrir(d.id),
+    cxCancDecidir:async(d,b)=>{ const motivo=($('#cxMot')?.value||'').trim(), aprovar=d.a==='1'; if(motivo.length<4) return toast(aprovar?'Escreva o motivo da aprovação':'Escreva o motivo da recusa','err');
+      if(!servLigado()) return toast('É preciso o servidor ligado.','err');
+      b.disabled=true; try{ await stxApi('cancelamentoDecidir',{id:d.id,aprovar,motivo}); cxCancCache.em=0; toast(aprovar?'Cancelamento aprovado. O suporte técnico foi avisado.':'Pedido recusado. Quem pediu foi avisado.','ok'); closeModal(); render(); atualizarSino(true).catch(()=>{}); }
+      catch(e){ toast(e.message,'err'); b.disabled=false; } },
+    cxCancEstorno:async(d,b)=>{ const motivo=($('#cxMotE')?.value||'').trim(); if(motivo.length<4) return toast('Escreva o motivo do estorno','err');
+      b.disabled=true; try{ const r=await stxApi('cancelamentoEstorno',{id:d.id,motivo}); toast(`Estorno de ${cxReal(r.valor)} gerado.`,'ok'); closeModal(); if(r.url) window.open(r.url,'_blank','noopener'); }
+      catch(e){ toast(e.message,'err'); b.disabled=false; } },
+  });
+}
+
+/* ---------- botões de cancelar venda: só o SOLUTION (e a NexumCell) pedem; ninguém cancela direto ---------- */
+const cxPodePedir=()=>typeof stxApi==='function'&&['SUPORTE','DONO'].includes(S.me?.role);
+function cxMarcarBotoes(){ try{ document.body.dataset.cxCanc=cxPodePedir()?'1':'0'; if(!cxPodePedir()) return;
+  document.querySelectorAll('[data-act="cancelarVenda"]:not([data-cx])').forEach(b=>{ b.dataset.cx='1'; b.textContent='Pedir cancelamento'; }); }catch(e){} }
+new MutationObserver(()=>cxMarcarBotoes()).observe(document.documentElement,{childList:true,subtree:true});
+{ const _rd=render; render=async function(...a){ const r=await _rd.apply(this,a); cxMarcarBotoes(); return r; }; }
+async function cxPedirCancelamento(id){
+  if(!cxPodePedir()) return openModal(`<h2>Cancelar venda</h2><p>O cancelamento de venda é pedido pelo SOLUTION. Abra o chat de atendimento e escolha Cancelar venda: a NexumCell confere se o valor já foi repassado à loja e aprova, e o suporte técnico cancela.</p><div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Entendi</button></div>`);
+  const v=await DB.get('vendas',id).catch(()=>null); if(!v) return toast('Venda não encontrada','err');
+  if(['CANCELADA','QUITADA','REPROVADA','RETOMADA'].includes(v.status)) return toast(`A venda nº ${v.numero} já está ${String(v.status).toLowerCase()}.`,'err');
+  openModal(`<h2>Pedir o cancelamento da venda nº ${esc(v.numero||'')}</h2><p class="muted" style="margin-top:0">${esc(v.clienteNome||'')} · ${esc(String(v.status||'').toLowerCase().replace(/_/g,' '))}${v.lojaNome?' · '+esc(v.lojaNome):''}</p>
+    ${cxEtapas([['at','Pedido do SOLUTION','agora'],['','Aprovação da NexumCell','confere o repasse'],['','Venda cancelada','pelo suporte técnico']])}
+    <p class="small">Ninguém cancela venda direto. O pedido vai para a NexumCell, que confere se o valor já foi repassado à loja e aprova ou recusa. Depois da aprovação, o suporte técnico cancela e avisa o vendedor. Se o repasse já foi pago, vira estorno.</p>
+    <label>Motivo (fica registrado)<input id="cxPMot" maxlength="300" placeholder="Ex.: cliente desistiu e devolveu o aparelho na loja"></label>
+    <label>Matrícula do vendedor ou do gerente desta venda (autoriza o pedido)<input id="cxPMat" maxlength="12" placeholder="M0000000" style="text-transform:uppercase"></label>
+    <div class="row mt" style="justify-content:flex-end;gap:8px"><button class="btn" onclick="closeModal()">Voltar</button><button class="btn gold" data-act="cxPedirOk" data-id="${esc(id)}">Enviar para a NexumCell aprovar</button></div>`);
+}
+cancelarVenda=async function(id){ return cxPedirCancelamento(id); };
+Object.assign(ACT,{
+  cancelarVenda:d=>cxPedirCancelamento(d.id),
+  nvCancelar:()=>openModal(`<h2>Cancelar venda</h2><p>O cancelamento de venda agora é pedido pelo SOLUTION: abra o chat de atendimento e escolha Cancelar venda. A NexumCell confere se o valor já foi repassado à loja e aprova, e o suporte técnico cancela.</p><div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Entendi</button></div>`),
+  nvCancelarOk:()=>closeModal(),
+  cxPedirOk:async(d,b)=>{ const motivo=($('#cxPMot')?.value||'').trim(), mat=($('#cxPMat')?.value||'').trim().toUpperCase();
+    if(motivo.length<4) return toast('Escreva o motivo','err'); if(!/^M\d{7}$/.test(mat)) return toast('Digite a matrícula (M e 7 números) do vendedor ou do gerente da venda','err');
+    if(!servLigado()) return toast('Para pedir o cancelamento é preciso o servidor ligado.','err');
+    b.disabled=true; try{ const v=await DB.get('vendas',d.id).catch(()=>null);
+      const r=await stxApi('abrir',{tipo:'SOLICITACAO',matricula:mat,vendaId:d.id,categoria:'Vendas e contratos',subcategoria:'Cancelamento de venda',pedidoCancelamento:{motivo},descricao:`Pedido de cancelamento da venda nº ${v?.numero||''} (${v?.clienteNome||''}). Motivo: ${motivo}`});
+      closeModal(); toast(`Pedido enviado para a NexumCell aprovar. Protocolo ${r.protocolo||''}`,'ok'); render(); }
+    catch(e){ toast(e.message,'err'); b.disabled=false; } },
+});
 </script>
 <script>(function(){var b=document.getElementById('dnBusca');function l(){var x=document.getElementById('dnBusca');if(x&&/@/.test(x.value)&&document.activeElement!==x){x.value='';x.dispatchEvent(new Event('input',{bubbles:true}));}}setInterval(l,800);})();</script>
 </body>

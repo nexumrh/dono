@@ -10384,7 +10384,10 @@ async function vendaDe(eu, vendaId, qualquerLoja = false) {
 }
 var log3 = (eu, acao, alvo, detalhe) => db.collection("logs").add({ em: Date.now(), uid: eu.uid, nome: eu.nome, role: eu.role, acao, alvo, detalhe }).catch(() => {
 });
-async function cancelar(b, eu) {
+// CANC_APROV_14DEZ: nenhuma tela cancela venda direto. O SOLUTION pede, a NexumCell aprova e o suporte técnico cancela.
+var CANC_MSG = "O cancelamento de venda \xE9 s\xF3 pelo SOLUTION: ele abre o pedido no suporte t\xE9cnico, a NexumCell confere o repasse \xE0 loja e aprova, e o suporte t\xE9cnico cancela.";
+async function cancelar(b, eu, interno) {
+  if (!interno || interno.aprovadoNexumCell !== true) throw erro22(CANC_MSG, 409, { suporte: true, pedidoCancelamento: true });
   const { ref, v } = await vendaDe(eu, b.vendaId), motivo = String(b.motivo || "").trim().slice(0, 300);
   // 12/12 noite: o SOLUTION não cancela. Ele pede ao suporte técnico (com a matrícula do vendedor ou do gerente da venda) e o técnico cancela.
   if (eu.role === "SUPORTE" && !eu.tecnico) throw erro22("O SOLUTION n\xE3o cancela vendas. Pe\xE7a o cancelamento ao suporte t\xE9cnico (no CRM, bot\xE3o Cancelar venda do contrato), com a matr\xEDcula do vendedor ou do gerente da venda. O t\xE9cnico cancela e avisa o vendedor.", 409, { suporteTecnico: true });
@@ -10399,7 +10402,10 @@ async function cancelar(b, eu) {
     throw erro22(v.status === "ATIVA" ? "Venda j\xE1 ativa (contrato assinado e trava instalada): o cancelamento \xE9 feito pelo suporte, que confere a devolu\xE7\xE3o do aparelho." : "J\xE1 tem entrada recebida: o suporte cancela e cuida da devolu\xE7\xE3o do valor.", 409, { suporte: true });
   const agora = Date.now(), batch = db.batch();
   const via = b.via === "nova-venda" ? "NOVA_VENDA" : b.via === "suporte-tecnico" ? "SUPORTE_TECNICO" : b.atendimentoId ? "CHAT" : "CRM";
+  const repPago = v.repasse?.status === "PAGO" && !v.repasse?.devolvido, valorEst = repPago ? Math.round((+v.repasse.valor || Math.max(0, (+v.valor || 0) - (+v.entrada || 0))) * 100) / 100 : 0;
   batch.update(ref, { status: "CANCELADA", canceladoEm: agora, canceladoPor: eu.nome + (b.atendimentoId ? " (chat)" : ""), canceladoPorUid: eu.uid, canceladoVia: via, motivoCancelamento: motivo,
+    ...interno.chamado ? { cancelamentoAprovado: { chamado: interno.chamado, aprovadoPor: interno.aprovadoPor || "", aprovadoEm: interno.aprovadoEm || 0 } } : {},
+    ...repPago ? { estorno: { ...v.estorno || {}, status: "PENDENTE", valor: valorEst, em: agora, por: eu.nome } } : {},
     ...v.assinadoEm ? { contratoCancelado: { em: agora, por: eu.nome, motivo } } : {} });
   if (v.aparelhoToken) batch.set(db.collection("aparelhos").doc(v.aparelhoToken), { status: "CANCELADO" }, { merge: true });
   // 12/12: o contrato assinado desta venda fica marcado como cancelado
@@ -10434,7 +10440,8 @@ async function cancelar(b, eu) {
     });
   }
   await log3(eu, "Venda cancelada" + (via === "NOVA_VENDA" ? " na Nova venda" : via === "SUPORTE_TECNICO" ? " pelo suporte t\xE9cnico" : b.atendimentoId ? " pelo chat" : " pelo CRM"), ref.id, `n\xBA ${v.numero} \xB7 ${motivo}${estoque2 ? ` \xB7 IMEI ${estoque2} voltou ao estoque` : ""}${entrada ? ` \xB7 entrada de R$ ${entrada.toFixed(2)} a devolver` : ""}`);
-  return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada, contrato: !!v.assinadoEm };
+  if (repPago) await log3(eu, "Estorno de repasse gerado", ref.id, `n\xBA ${v.numero} \xB7 ${v.lojaNome || ""} \xB7 R$ ${valorEst.toFixed(2)}`);
+  return { ok: true, numero: v.numero, estoque: estoque2, apagadas, entrada, contrato: !!v.assinadoEm, estorno: valorEst, lojaNome: v.lojaNome || "" };
 }
 async function cadastro(b, eu) {
   if (!EQUIPE.includes(eu.role)) throw erro22("S\xF3 o suporte, o financeiro ou o dono alteram o cadastro", 403);
@@ -11116,7 +11123,7 @@ async function stAbrir(q, b) {
     if (abertoCanc) throw stErro(`Já existe um pedido de cancelamento aberto para esta venda (protocolo ${abertoCanc.protocolo}).`, 409);
     const motivoC = stTxt(b.pedidoCancelamento.motivo, 300);
     if (motivoC.length < 3) throw stErro("Escreva o motivo do cancelamento.");
-    pedidoCanc = { status: "PENDENTE", motivo: motivoC, em: agora, pedidoPor: q.nome, pedidoPorUid: q.uid, autorizadoPorUid: u.id, autorizadoPorNome: u.nome || "", autorizadoPorMatricula: u.codigo || "", autorizadoPorRole: u.role || "",
+    pedidoCanc = { status: "AGUARDANDO_NEXUMCELL", motivo: motivoC, em: agora, pedidoPor: q.nome, pedidoPorUid: q.uid, autorizadoPorUid: u.id, autorizadoPorNome: u.nome || "", autorizadoPorMatricula: u.codigo || "", autorizadoPorRole: u.role || "",
       venda: { status: venda.status || "", entrada: +(venda.entradaPaga?.valor || 0), credito: +(venda.entradaCredito?.valor || 0), usado: !!venda.usado, assinado: !!venda.assinadoEm } };
   }
   const cliente = b.clienteCpf ? await stDadosCliente(b.clienteCpf) : null;
@@ -11163,7 +11170,10 @@ async function stAbrir(q, b) {
   await stCol("suporteTecnico").doc(protocolo).set(doc);
   await stMensagem(protocolo, { de: "SOLUTION", porNome: q.nome, porUid: q.uid, texto: doc.descricao, anexos: doc.anexos, tipo: "abertura" });
   await stAudit(q, "Abriu o chamado", protocolo, `${ST_PRI_NOME[doc.prioridade]} · ${doc.categoria} · ${doc.usuarioNome} (${doc.matricula || origem})`);
-  if (pedidoCanc) await stAudit(q, "Pediu o cancelamento de uma venda", protocolo, `venda nº ${doc.vendaNumero} · autorizado por ${pedidoCanc.autorizadoPorNome} (${pedidoCanc.autorizadoPorMatricula}) · ${pedidoCanc.motivo}`, { critica: true });
+  if (pedidoCanc) {
+    await stAudit(q, "Pediu o cancelamento de uma venda", protocolo, `venda nº ${doc.vendaNumero} · autorizado por ${pedidoCanc.autorizadoPorNome} (${pedidoCanc.autorizadoPorMatricula}) · ${pedidoCanc.motivo}`, { critica: true });
+    await stCancAvisarDono(doc).catch((e) => console.warn("aviso cancelamento", e.message));
+  }
   await stAudit(cl.origem === "ia" ? ST_IA_ATOR : ST_SISTEMA, cl.origem === "ia" ? "IA classificou o chamado" : "Classificação automática por regras", protocolo, `${doc.categoria} / ${doc.subcategoria} · prioridade ${ST_PRI_NOME[doc.prioridade]} · nível ${doc.nivel}${cl.resumo ? " · " + cl.resumo : ""}`);
   if (doc.tecnicoUid) {
     await stAudit(ST_SISTEMA, "Atribuído automaticamente", protocolo, `${doc.tecnicoNome} (${doc.nivel})`);
@@ -11186,21 +11196,86 @@ async function stCancelarVendaTec(q, b) {
   const { c } = await stChamado(b.id), p = c.pedidoCancelamento;
   if (!p || !c.vendaId) throw stErro("Este chamado não tem pedido de cancelamento de venda.");
   if (p.status === "FEITO") throw stErro("A venda deste chamado já foi cancelada.", 409);
+  if (p.status === "RECUSADO") throw stErro("A NexumCell não aprovou este cancelamento.", 409);
+  if (p.status !== "APROVADO") throw stErro("Este cancelamento ainda espera a aprovação da NexumCell. Ela confere o repasse à loja e aprova; depois você cancela.", 409);
   if (!c.aberto && c.v2) throw stErro("Este chamado já foi encerrado. Reabra antes de cancelar.");
+  const vAtual = (await stCol("vendas").doc(c.vendaId).get()).data() || {};
+  if (vAtual.repasse?.status === "PROCESSANDO") throw stErro("O repasse desta venda está sendo enviado à loja agora. Espere terminar e tente de novo.", 409);
   const motivo = stTxt(b.motivo || p.motivo, 300);
   if (motivo.length < 3) throw stErro("Escreva o motivo do cancelamento.");
   const eu = { uid: q.uid, nome: `${q.nome} (suporte técnico)`, role: "SUPORTE", tecnico: true };
-  const r = await cancelar({ vendaId: c.vendaId, via: "suporte-tecnico", motivo: `${motivo} · pedido ${c.protocolo}, autorizado por ${p.autorizadoPorNome} (${p.autorizadoPorMatricula})` }, eu);
+  const r = await cancelar({ vendaId: c.vendaId, via: "suporte-tecnico", motivo: `${motivo} · pedido ${c.protocolo}, autorizado por ${p.autorizadoPorNome} (${p.autorizadoPorMatricula}), aprovado pela NexumCell (${p.aprovacao?.por || ""})` }, eu, { aprovadoNexumCell: true, chamado: c.id, aprovadoPor: p.aprovacao?.por || "", aprovadoEm: p.aprovacao?.em || 0 });
   const agora = Date.now();
-  await stCol("suporteTecnico").doc(c.id).set({ pedidoCancelamento: { ...p, status: "FEITO", feitoEm: agora, feitoPor: q.nome, feitoPorUid: q.uid, motivoFinal: motivo, resultado: { estoque: r.estoque || "", cobrancasApagadas: r.apagadas || 0, entrada: r.entrada || 0, contrato: !!r.contrato } }, vendaStatus: "CANCELADA", atualizadoEm: agora }, { merge: true });
+  await stCol("suporteTecnico").doc(c.id).set({ pedidoCancelamento: { ...p, status: "FEITO", feitoEm: agora, feitoPor: q.nome, feitoPorUid: q.uid, motivoFinal: motivo, resultado: { estoque: r.estoque || "", cobrancasApagadas: r.apagadas || 0, entrada: r.entrada || 0, contrato: !!r.contrato, estorno: r.estorno || 0 } }, vendaStatus: "CANCELADA", atualizadoEm: agora }, { merge: true });
   await stAudit(q, "Cancelou a venda do pedido", c.id, `venda nº ${r.numero} · ${motivo}${r.entrada ? ` · entrada de R$ ${r.entrada.toFixed(2)} a devolver` : ""}`, { critica: true });
   const brl2 = (x) => "R$ " + (+x).toFixed(2).replace(".", ",");
   const texto = [`A venda nº ${r.numero} foi cancelada pelo suporte técnico.`, `Motivo: ${motivo}`,
     r.contrato ? "O contrato assinado ficou marcado como cancelado." : "", r.estoque ? `O aparelho (IMEI ${r.estoque}) voltou ao estoque da loja.` : "",
     r.entrada ? `A entrada de ${brl2(r.entrada)} precisa ser devolvida ao cliente (fica registrado na venda).` : "",
+    r.estorno ? `O repasse desta venda já tinha sido pago à loja: ${brl2(r.estorno)} voltam para a NexumCell (descontados do próximo repasse ou pagos pelo link que a NexumCell envia).` : "",
     `Protocolo: ${c.protocolo}`].filter(Boolean).join("\n");
   const env = await stResponder(q, { id: c.id, texto, email: true, sistema: true }, false);
   return { ok: true, numero: r.numero, estoque: r.estoque || "", entrada: r.entrada || 0, contrato: !!r.contrato, avisado: c.usuarioNome || "", emailOk: env.emailOk, emailMotivo: env.emailMotivo };
+}
+// ---------- CANC_APROV_14DEZ: aprovação da NexumCell, repasse à loja e estorno ----------
+async function stCancAvisarDono(doc) {
+  const titulo = `Cancelamento para aprovar: venda nº ${doc.vendaNumero}`, texto = `${doc.lojaNome || ""} · pedido ${doc.protocolo} · motivo: ${doc.pedidoCancelamento?.motivo || ""}. Confira o repasse à loja e aprove ou recuse.`;
+  await stNotificar("DONO", titulo, texto, { chamadoId: doc.protocolo, tipo: "CANCELAMENTO_APROVAR" });
+  await stCol("notificacoes").add({ para: "DONO", tipo: "CANCELAMENTO_APROVAR", em: Date.now(), lida: false, titulo, texto, chamadoId: doc.protocolo, vendaId: doc.vendaId || "" }).catch(() => {});
+  if (process.env.DONO_EMAIL) await stEmail(String(process.env.DONO_EMAIL).toLowerCase(), `NexumCell · ${titulo}`, `${texto}\n\nAbra o Painel NexumCell, em Suporte técnico, ou a Central de Suporte Técnico: ${ST_URL_APP()}`).catch(() => null);
+}
+function stCancRepasse(v) {
+  const rp = v.repasse || {}, est = v.estorno || {}, r2x = (x) => Math.round((+x || 0) * 100) / 100;
+  const valorPrevisto = r2x(Math.max(0, (+v.valor || 0) - (+v.entrada || 0)));
+  const pago = rp.status === "PAGO" && !rp.devolvido;
+  return { numero: v.numero || "", status: v.status || "", valor: r2x(v.valor), entrada: r2x(v.entradaPaga?.valor || v.entrada || 0), lojaNome: v.lojaNome || "", clienteNome: v.clienteNome || "",
+    repasse: { status: rp.status || "NAO_FEITO", pago, valor: r2x(rp.valor || (pago ? valorPrevisto : 0)), previsto: valorPrevisto, pagoEm: rp.pagoEm || "", forma: rp.forma || "", transferido: r2x(rp.transferido || 0), descontoEstorno: r2x(rp.descontoEstorno || 0), devolvido: !!rp.devolvido, processando: rp.status === "PROCESSANDO" },
+    estorno: { status: est.status || (v.status === "CANCELADA" && pago ? "PENDENTE" : ""), valor: r2x(est.valor || (pago ? rp.valor || valorPrevisto : 0)), link: est.cobranca?.url || "", solicitadoEm: est.solicitado?.em || 0, solicitadoPor: est.solicitado?.por || "" } };
+}
+async function stCancInfo(q, b) {
+  const { c } = await stChamado(b.id);
+  if (!c.pedidoCancelamento || !c.vendaId) throw stErro("Este chamado não tem pedido de cancelamento de venda.");
+  const v = (await stCol("vendas").doc(c.vendaId).get()).data();
+  if (!v) throw stErro("Venda não encontrada.", 404);
+  return { ok: true, pedido: c.pedidoCancelamento, venda: stCancRepasse(v) };
+}
+async function stCancDecidir(q, b) {
+  if (q.role !== "DONO") throw stErro("Só a NexumCell aprova ou recusa o cancelamento.", 403);
+  const { c } = await stChamado(b.id), p = c.pedidoCancelamento, aprovar = b.aprovar === true, motivo = stTxt(b.motivo, 300), agora = Date.now();
+  if (!p || !c.vendaId) throw stErro("Este chamado não tem pedido de cancelamento de venda.");
+  if (!["AGUARDANDO_NEXUMCELL", "PENDENTE"].includes(p.status)) throw stErro(p.status === "APROVADO" ? "Este cancelamento já foi aprovado." : p.status === "FEITO" ? "A venda já foi cancelada." : "Este pedido já foi recusado.", 409);
+  if (motivo.length < 4) throw stErro(aprovar ? "Escreva o motivo da aprovação (fica na auditoria)." : "Escreva o motivo da recusa (vai para quem pediu).");
+  const v = (await stCol("vendas").doc(c.vendaId).get()).data() || {}, info = stCancRepasse(v);
+  if (["CANCELADA", "QUITADA", "REPROVADA", "RETOMADA"].includes(v.status)) throw stErro(`A venda nº ${v.numero} já está ${String(v.status).toLowerCase()}.`, 409);
+  const brl2 = (x) => "R$ " + (+x).toFixed(2).replace(".", ",");
+  const repTxt = info.repasse.pago ? `repasse de ${brl2(info.repasse.valor)} pago à loja em ${info.repasse.pagoEm || "?"} (vira estorno)` : info.repasse.processando ? "repasse sendo enviado" : "sem repasse pago à loja";
+  const decisao = { em: agora, por: q.nome, porUid: q.uid, motivo, repasse: info.repasse };
+  if (aprovar) {
+    await stCol("suporteTecnico").doc(c.id).set({ pedidoCancelamento: { ...p, status: "APROVADO", aprovacao: decisao }, atualizadoEm: agora, naoLidoTecnico: true }, { merge: true });
+    await stMensagem(c.id, { de: "SISTEMA", porNome: "NexumCell", texto: "A NexumCell aprovou o cancelamento. O suporte técnico vai cancelar a venda e avisar você.", tipo: "aprovacao" });
+    await stAudit(q, "Aprovou o cancelamento da venda", c.id, `venda nº ${c.vendaNumero} · ${repTxt} · ${motivo}`, { critica: true });
+    if (c.tecnicoUid) await stNotificar(c.tecnicoUid, `Cancelamento aprovado: venda nº ${c.vendaNumero}`, `A NexumCell aprovou. Pode cancelar pelo chamado ${c.protocolo}. ${repTxt}.`, { chamadoId: c.id, tipo: "CANCELAMENTO_APROVADO" });
+    else await stNotificar("TECNICOS", `Cancelamento aprovado: venda nº ${c.vendaNumero}`, `A NexumCell aprovou. Pode cancelar pelo chamado ${c.protocolo}. ${repTxt}.`, { chamadoId: c.id, tipo: "CANCELAMENTO_APROVADO" });
+    return { ok: true, status: "APROVADO" };
+  }
+  await stCol("suporteTecnico").doc(c.id).set({ pedidoCancelamento: { ...p, status: "RECUSADO", recusa: decisao }, atualizadoEm: agora }, { merge: true });
+  await stAudit(q, "Recusou o cancelamento da venda", c.id, `venda nº ${c.vendaNumero} · ${repTxt} · ${motivo}`, { critica: true });
+  if (c.tecnicoUid) await stNotificar(c.tecnicoUid, `Cancelamento recusado: venda nº ${c.vendaNumero}`, motivo, { chamadoId: c.id, tipo: "CANCELAMENTO_RECUSADO" });
+  const env = await stResponder(q, { id: c.id, texto: `A NexumCell não aprovou o cancelamento da venda nº ${c.vendaNumero}.\nMotivo: ${motivo}\nA venda continua como está. Protocolo: ${c.protocolo}`, email: true, sistema: true }, true);
+  return { ok: true, status: "RECUSADO", emailOk: env.emailOk };
+}
+async function stCancEstorno(q, b) {
+  if (!["DONO", "TECNICO"].includes(q.role)) throw stErro("Só a NexumCell ou o suporte técnico geram o estorno.", 403);
+  stPode(q, "responder");
+  const { c } = await stChamado(b.id);
+  if (!c.vendaId || c.pedidoCancelamento?.status !== "FEITO") throw stErro("O estorno é gerado depois que a venda for cancelada.");
+  const motivoE = stTxt(b.motivo, 300);
+  if (motivoE.length < 4) throw stErro("Escreva o motivo do estorno (fica na auditoria).");
+  if (!await asaasLigadoSrv()) throw stErro("O Asaas não está configurado no servidor: o estorno fica pendente e é descontado do próximo repasse da loja.", 400);
+  const r = await estornoLink(c.vendaId, q, true);
+  await stAudit(q, "Gerou o estorno do repasse (cobrança à loja)", c.id, `venda nº ${c.vendaNumero} · ${c.lojaNome || ""} · R$ ${(+r.valor).toFixed(2)} · motivo: ${motivoE}`, { critica: true });
+  await stInterno(c.id, { de: "TECNICO", porNome: q.nome, porUid: q.uid, texto: `Estorno do repasse gerado: cobrança de R$ ${(+r.valor).toFixed(2)} à loja ${c.lojaNome || ""}.`, tipo: "estorno" }).catch(() => {});
+  return { ok: true, url: r.url, valor: r.valor };
 }
 async function stHash(t) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("st:" + t)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
@@ -11790,6 +11865,9 @@ async function stCancelarVendaDireta(q, b) {
   const vs = await stCol("vendas").doc(stTxt(b.vendaId, 80)).get();
   if (!vs.exists) throw stErro("Venda não encontrada.", 404);
   const v = vs.data(), eu = { uid: q.uid, nome: `${q.nome} (suporte técnico)`, role: "SUPORTE", tecnico: true };
+  const ped = (await stCol("suporteTecnico").where("vendaId", "==", vs.id).get()).docs.map((d) => ({ id: d.id, ...d.data() })).find((x) => x.pedidoCancelamento?.status === "APROVADO");
+  if (!ped) throw stErro(`A venda nº ${v.numero || ""} não tem cancelamento aprovado pela NexumCell. O SOLUTION abre o pedido, a NexumCell aprova e você cancela pelo chamado.`, 409);
+  return stCancelarVendaTec(q, { id: ped.id, motivo });
   const r = await cancelar({ vendaId: vs.id, via: "suporte-tecnico", motivo: `${motivo} · cancelada pelo suporte técnico${chamadoId ? " no chamado " + chamadoId : ""}` }, eu);
   const brl2 = (x) => "R$ " + (+x).toFixed(2).replace(".", ",");
   const texto = [`A venda nº ${r.numero} foi cancelada pelo suporte técnico.`, `Motivo: ${motivo}`,
@@ -12626,6 +12704,12 @@ async function handlerSuporteTecnico(req, res) {
         return res.json(await stIAAcao(q, b));
       case "cancelarVenda":
         return res.json(await stCancelarVendaTec(q, b));
+      case "cancelamentoInfo":
+        return res.json(await stCancInfo(q, b));
+      case "cancelamentoDecidir":
+        return res.json(await stCancDecidir(q, b));
+      case "cancelamentoEstorno":
+        return res.json(await stCancEstorno(q, b));
       case "vendasUsuario":
         return res.json(await stVendasUsuario(q, b));
       case "cancelarVendaDireta":

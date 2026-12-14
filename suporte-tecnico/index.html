@@ -1010,7 +1010,7 @@ const brl = x => 'R$ ' + (+x || 0).toFixed(2).replace('.', ',');
 const podeCancelarVenda = () => ['TECNICO', 'DONO'].includes(S.me?.role) && pode('responder');
 async function verVendas(alvo = {}) {
   const m = modal(`<h3>${I('loja')} Vendas${alvo.nome ? ' de ' + esc(alvo.nome) : ''}</h3><div class="row" style="gap:6px;margin:6px 0"><select class="inp" id="vvF" style="max-width:220px"><option value="">Todas (últimas 40)</option><option value="abertas">Só as que ainda podem ser canceladas</option></select><span class="sp"></span><span class="hint sm" id="vvT"></span></div><div id="vvL" style="max-height:62vh;overflow:auto"><p class="hint">Carregando…</p></div>
-    <p class="hint">O cancelamento é feito pelo servidor: a venda fica cancelada, o contrato marcado como cancelado, o IMEI volta ao estoque e o vendedor é avisado. Tudo fica na auditoria.</p><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
+    <p class="hint">Só cancela a venda que tem pedido do SOLUTION aprovado pela NexumCell. O servidor cancela, o contrato fica cancelado, o IMEI volta ao estoque, o repasse já pago vira estorno e o vendedor é avisado. Tudo fica na auditoria.</p><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sec" data-fechar>Fechar</button></div>`, { lg: true });
   const carregar = async () => {
     $('#vvL', m).innerHTML = '<p class="hint">Carregando…</p>';
     let r; try { r = await api('vendasUsuario', { uid: alvo.uid || '', chamadoId: alvo.chamadoId || '', matricula: alvo.matricula || '', email: alvo.email || '', filtro: $('#vvF', m).value }); } catch (e) { $('#vvL', m).innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
@@ -1019,7 +1019,7 @@ async function verVendas(alvo = {}) {
       return `<div style="padding:9px 0;border-bottom:1px solid var(--line2)"><div class="row" style="gap:6px"><b class="mono">${esc(v.protocolo)}</b><span class="pill ${cl}">${esc(st)}</span><span class="mut sm">${fdt(v.criadoEm)}</span><span class="sp"></span>${v.podeCancelar && podeCancelarVenda() ? `<button class="btn sm bad" data-cv="${esc(v.id)}" data-n="${esc(v.numero)}">${I('lixo')}Cancelar venda</button>` : ''}</div>
         <div class="kv" style="margin-top:4px"><div>Cliente</div><div>${esc(v.cliente || '—')} ${esc(v.cpf)}</div><div>Aparelho</div><div>${esc(v.modelo || '—')}${v.imei ? ' · IMEI <span class="mono">' + esc(v.imei) + '</span>' : ''}</div><div>Contrato</div><div>${esc(v.contrato)}</div><div>Trava</div><div>${esc(v.trava)}</div><div>Entrada</div><div>${v.entrada.paga ? 'paga ' + brl(v.entrada.paga) : v.entrada.combinada ? 'combinada ' + brl(v.entrada.combinada) + ', não paga' : 'sem entrada'}</div>${v.vendedor && r.usuario.role === 'GERENTE' ? `<div>Vendedor</div><div>${esc(v.vendedor)}</div>` : ''}</div></div>`; }).join('') || '<div class="vazio">Nenhuma venda.</div>';
     $$('[data-cv]', m).forEach(b => b.onclick = async () => {
-      const mot = await pedir({ titulo: `Cancelar a venda nº ${b.dataset.n}`, texto: 'A venda é cancelada na hora e o vendedor é avisado. Se já teve entrada paga, a devolução ao cliente fica registrada na venda.', rotulo: 'Motivo do cancelamento (fica na auditoria e vai ao vendedor)', btn: 'Cancelar a venda', perigo: true });
+      const mot = await pedir({ titulo: `Cancelar a venda nº ${b.dataset.n}`, texto: 'Só funciona se a NexumCell já aprovou o pedido de cancelamento do SOLUTION para esta venda. O vendedor é avisado e, se o valor já foi repassado à loja, vira estorno.', rotulo: 'Motivo do cancelamento (fica na auditoria e vai ao vendedor)', btn: 'Cancelar a venda', perigo: true });
       if (!mot) return;
       executar(b, () => api('cancelarVendaDireta', { vendaId: b.dataset.cv, motivo: mot, chamadoId: alvo.chamadoId || '' }), x => `Venda nº ${x.numero} cancelada.${x.estoque ? ' O IMEI voltou ao estoque.' : ''}${(x.avisos || []).length ? ' Vendedor avisado ' + x.avisos.join(' e ') + '.' : ''}`).then(carregar).catch(() => { });
     });
@@ -1370,17 +1370,50 @@ PAG.auditoria = () => {
 };
 
 /* ---------- pedido de cancelamento de venda (12/12 noite): o SOLUTION pede, o técnico cancela e o vendedor é avisado ---------- */
+/* CANC_APROV_14DEZ: o SOLUTION pede, a NexumCell confere o repasse e aprova, o suporte técnico cancela e quem pode gera o estorno */
+const PC_ESPERA = ['AGUARDANDO_NEXUMCELL', 'PENDENTE'];
+function pcEtapas(p) {
+  const st = p.status, esp = PC_ESPERA.includes(st), rec = st === 'RECUSADO', feito = st === 'FEITO';
+  const et = (ok, ruim, atual, t, sub) => `<div style="flex:1;min-width:0;display:flex;gap:7px;align-items:flex-start"><span style="flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:${ok ? 'var(--ok)' : ruim ? 'var(--bad)' : atual ? 'var(--warn)' : 'var(--line)'};color:#fff">${ok ? I('check') : ruim ? I('x') : I('relogio')}</span><div style="min-width:0"><b style="font-size:12.5px;display:block">${t}</b><span class="mut" style="font-size:11.5px">${sub}</span></div></div>`;
+  return `<div style="display:flex;gap:8px;margin:8px 0 10px;flex-wrap:wrap">${et(true, false, false, 'Pedido do SOLUTION', fdt(p.em))}${et(!esp && !rec, rec, esp, 'Aprovação da NexumCell', rec ? 'recusado' : esp ? 'aguardando' : fdt(p.aprovacao?.em))}${et(feito, false, st === 'APROVADO', 'Suporte técnico cancela', feito ? fdt(p.feitoEm) : st === 'APROVADO' ? 'liberado' : '')}</div>`;
+}
+function pcRepasseHtml(v) {
+  if (!v) return '<p class="hint">Carregando o repasse da venda…</p>';
+  const real = n => 'R$ ' + (+n || 0).toFixed(2).replace('.', ','), r = v.repasse || {}, e = v.estorno || {};
+  const rep = r.pago ? `<b style="color:var(--bad)">Já repassado à loja: ${real(r.valor)}</b>${r.pagoEm ? ' em ' + esc(String(r.pagoEm)) : ''}${r.forma ? ' · ' + esc(r.forma) : ''}${r.descontoEstorno ? ' · ' + real(r.descontoEstorno) + ' já descontado' : ''}`
+    : r.processando ? '<b style="color:var(--warn)">Repasse sendo enviado à loja agora</b>' : r.devolvido ? 'Repasse devolvido pela loja' : `Ainda não repassado à loja${r.previsto ? ' (previsto ' + real(r.previsto) + ')' : ''}`;
+  const est = e.status ? `${e.status === 'PENDENTE' ? 'Estorno pendente' : e.status === 'DEVOLVIDO' ? 'Estorno devolvido pela loja' : e.status === 'COMPENSADO' ? 'Estorno descontado do repasse' : esc(e.status)}: ${real(e.valor)}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">cobrança</a>` : ''}` : '';
+  return `<div class="kv"><div>Loja</div><div>${esc(v.lojaNome || '—')}</div><div>Cliente</div><div>${esc(v.clienteNome || '—')}</div><div>Valor da venda</div><div>${real(v.valor)}${v.entrada ? ' · entrada ' + real(v.entrada) : ''}</div><div>Repasse</div><div>${rep}</div>${est ? `<div>Estorno</div><div>${est}</div>` : ''}</div>`;
+}
 function pedidoCancCartao(c) {
   const p = c.pedidoCancelamento, side = $('#dSide'); if (!p || !side || $('#pcCard')) return;
-  const feito = p.status === 'FEITO', pv = p.venda || {}, real = n => 'R$ ' + (+n || 0).toFixed(2).replace('.', ',');
-  const lin = (k, v) => v ? `<div>${k}</div><div>${v}</div>` : '';
+  const st = p.status, esp = PC_ESPERA.includes(st), feito = st === 'FEITO', pv = p.venda || {}, real = n => 'R$ ' + (+n || 0).toFixed(2).replace('.', ',');
+  const dono = S.me?.role === 'DONO', lin = (k, v) => v ? `<div>${k}</div><div>${v}</div>` : '';
   const avisos = [pv.status === 'ATIVA' ? 'A venda está ativa: confira se o aparelho voltou para a loja.' : '', pv.entrada ? `Entrada de ${real(pv.entrada)} já recebida: precisa ser devolvida ao cliente.` : '', pv.credito ? `O cliente tem ${real(pv.credito)} de entrada guardada de antes.` : '', pv.usado ? 'O cliente deu um usado na troca: combine a devolução do usado.' : ''].filter(Boolean);
-  side.insertAdjacentHTML('afterbegin', `<div class="card" id="pcCard" style="border:1px solid var(--bad)"><h3>${I('flag')} Pedido de cancelamento de venda</h3>
+  const titulo = esp ? 'aguardando a NexumCell' : st === 'APROVADO' ? 'aprovado, pronto para cancelar' : st === 'RECUSADO' ? 'recusado pela NexumCell' : feito ? 'venda cancelada' : '';
+  let acoes = '';
+  if (esp) acoes = dono ? `<p class="hint">Confira acima se o valor já foi repassado à loja. Se foi, o estorno sai depois do cancelamento.</p><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm ok" id="pcAprovar">${I('check')}Aprovar o cancelamento</button><button class="btn sm sec" id="pcRecusar">${I('x')}Recusar</button></div>`
+    : '<p class="hint">Aguardando a NexumCell conferir o repasse à loja e aprovar. O cancelamento fica liberado aqui depois da aprovação.</p>';
+  else if (st === 'APROVADO' && aberto(c) && pode('responder')) acoes = `${avisos.length ? `<ul class="sm" style="margin:8px 0;padding-left:18px">${avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}<p class="hint">Aprovado por ${esc(p.aprovacao?.por || 'NexumCell')}: ${esc(p.aprovacao?.motivo || '')}. Ao cancelar, ${esc(c.usuarioNome || 'quem autorizou')} recebe a resposta por e-mail e no sininho.</p><button class="btn sm bad" id="pcOk">${I('x')}Cancelar a venda</button>`;
+  else if (st === 'RECUSADO') acoes = `<p class="sm" style="color:var(--bad);margin-top:8px">Recusado por ${esc(p.recusa?.por || 'NexumCell')} em ${fdt(p.recusa?.em)}: ${esc(p.recusa?.motivo || '')}</p>`;
+  else if (feito) acoes = `<p class="sm" style="color:var(--ok);margin-top:8px">Cancelada por ${esc(p.feitoPor || '')} em ${fdt(p.feitoEm)}.${p.resultado?.entrada ? ' Entrada de ' + real(p.resultado.entrada) + ' a devolver.' : ''} ${esc(c.usuarioNome || 'O solicitante')} recebeu a resposta.</p><div id="pcEst"></div>`;
+  side.insertAdjacentHTML('afterbegin', `<div class="card" id="pcCard" style="border:1px solid var(--bad)"><h3>${I('flag')} Pedido de cancelamento: ${titulo}</h3>${pcEtapas(p)}
     <div class="kv">${lin('Venda', esc('nº ' + (c.vendaNumero || '') + (c.vendaProtocolo ? ' · ' + c.vendaProtocolo : '')))}${lin('Situação', esc(feito ? 'CANCELADA' : (c.vendaStatus || pv.status || '')))}${lin('Motivo', esc(p.motivo))}${lin('Pedido por', esc((p.pedidoPor || '') + ' (SOLUTION)'))}${lin('Autorizado por', esc(`${p.autorizadoPorNome} · ${p.autorizadoPorRole === 'GERENTE' ? 'gerente' : 'vendedor'} · matrícula ${p.autorizadoPorMatricula}`))}</div>
-    ${feito ? `<p class="sm" style="color:var(--ok);margin-top:8px">Cancelada por ${esc(p.feitoPor || '')} em ${fdt(p.feitoEm)}.${p.resultado?.entrada ? ' Entrada de ' + real(p.resultado.entrada) + ' a devolver.' : ''} ${esc(c.usuarioNome || 'O solicitante')} recebeu a resposta.</p>`
-      : aberto(c) && pode('responder') ? `${avisos.length ? `<ul class="sm" style="margin:8px 0;padding-left:18px">${avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}<p class="hint">Ao cancelar, ${esc(c.usuarioNome || 'quem autorizou')} recebe a resposta por e-mail e no sininho do portal.</p><button class="btn sm bad" id="pcOk">${I('x')}Cancelar a venda</button>` : ''}</div>`);
-  $('#pcOk') && ($('#pcOk').onclick = e => pedir({ titulo: `Cancelar a venda nº ${c.vendaNumero || ''}?`, texto: 'O contrato é anulado, a trava é desativada, o aparelho volta ao estoque e as cobranças em aberto são apagadas. Não dá para desfazer.', rotulo: 'Motivo (fica registrado)', valor: p.motivo || '', btn: 'Cancelar a venda', perigo: true, min: 3 })
-    .then(v => v !== null && executar(e.currentTarget, () => api('cancelarVenda', { id: c.id, motivo: v }), r => `Venda nº ${r.numero} cancelada. ${r.avisado || 'O solicitante'} recebeu a resposta${r.emailOk ? ' por e-mail e' : ''} no sininho.`).catch(() => { })));
+    <h3 style="margin-top:12px">${I('transf')} Repasse à loja</h3><div id="pcRep">${pcRepasseHtml(null)}</div>${acoes}</div>`);
+  api('cancelamentoInfo', { id: c.id }).then(r => {
+    const box = $('#pcRep'); if (box) box.innerHTML = pcRepasseHtml(r.venda);
+    const eb = $('#pcEst'), e = r.venda?.estorno || {};
+    if (eb && feito && r.venda?.repasse?.pago && e.status === 'PENDENTE' && ['DONO', 'TECNICO'].includes(S.me?.role) && pode('responder'))
+      eb.innerHTML = `<p class="hint">O repasse desta venda já tinha sido pago à loja. Ele é descontado sozinho do próximo repasse; se preferir, gere a cobrança do estorno para a loja.</p><button class="btn sm" id="pcEstOk">${I('transf')}Gerar o estorno (${real(e.valor)})</button>`;
+    $('#pcEstOk') && ($('#pcEstOk').onclick = ev => { const b = ev.currentTarget; pedir({ titulo: 'Gerar o estorno do repasse?', texto: `A loja recebe a cobrança de ${real(e.valor)} pelo repasse desta venda cancelada.`, btn: 'Gerar o estorno' })
+      .then(m => m !== null && executar(b, () => api('cancelamentoEstorno', { id: c.id, motivo: m }), x => `Estorno de ${real(x.valor)} gerado.`).then(x => { if (x?.url) window.open(x.url, '_blank', 'noopener'); }).catch(() => { })); });
+  }).catch(e => { const box = $('#pcRep'); if (box) box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; });
+  const decidir = (aprovar, b) => pedir({ titulo: aprovar ? `Aprovar o cancelamento da venda nº ${c.vendaNumero || ''}?` : `Recusar o cancelamento da venda nº ${c.vendaNumero || ''}?`, texto: aprovar ? 'Depois da aprovação o suporte técnico cancela a venda. Se o valor já foi repassado à loja, vira estorno.' : 'O SOLUTION e quem autorizou recebem a recusa com o seu motivo.', rotulo: aprovar ? 'Motivo da aprovação (fica na auditoria)' : 'Motivo da recusa (vai para quem pediu)', btn: aprovar ? 'Aprovar' : 'Recusar', perigo: !aprovar })
+    .then(m => m !== null && executar(b, () => api('cancelamentoDecidir', { id: c.id, aprovar, motivo: m }), aprovar ? 'Cancelamento aprovado. O suporte técnico foi avisado.' : 'Pedido recusado. Quem pediu foi avisado.').catch(() => { }));
+  $('#pcAprovar') && ($('#pcAprovar').onclick = e => decidir(true, e.currentTarget));
+  $('#pcRecusar') && ($('#pcRecusar').onclick = e => decidir(false, e.currentTarget));
+  $('#pcOk') && ($('#pcOk').onclick = e => { const b = e.currentTarget; pedir({ titulo: `Cancelar a venda nº ${c.vendaNumero || ''}?`, texto: 'O contrato é anulado, a trava é desativada, o aparelho volta ao estoque e as cobranças em aberto são apagadas. Se o valor já foi repassado à loja, vira estorno. Não dá para desfazer.', rotulo: 'Motivo (fica registrado)', valor: p.motivo || '', btn: 'Cancelar a venda', perigo: true, min: 3 })
+    .then(v => v !== null && executar(b, () => api('cancelarVenda', { id: c.id, motivo: v }), r => `Venda nº ${r.numero} cancelada.${r.estorno ? ' Estorno de ' + real(r.estorno.valor || r.estorno) + ' gerado.' : ''} ${r.avisado || 'O solicitante'} recebeu a resposta${r.emailOk ? ' por e-mail e' : ''} no sininho.`).catch(() => { })); });
 }
 { const _dl = desenharLado; desenharLado = function (c) { _dl(c); try { pedidoCancCartao(c); } catch (e) { console.warn('pedido de cancelamento', e); } }; }
 
