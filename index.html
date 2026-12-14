@@ -15124,7 +15124,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .cx-ap .it{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px dashed #F3D08A}
 .cx-rep{border-radius:12px;padding:10px 12px;margin:10px 0;font-size:13.5px;display:flex;gap:8px;align-items:flex-start}.cx-rep svg{width:18px;height:18px;flex:0 0 auto;margin-top:1px}
 .cx-rep.pago{background:#FFF0EE;border:1px solid #F2B4AA;color:#8A1F12}.cx-rep.nao{background:#EEFAF4;border:1px solid #9AD8BC;color:#0B5D3B}.cx-rep.proc{background:#FFF7E6;border:1px solid #F3D08A;color:#7A4B00}
-body:not([data-cx-canc="1"]) [data-act="cancelarVenda"],[data-act="nvCancelar"]{display:none!important}
+body:not([data-cx-canc="1"]) [data-act="cancelarVenda"]{display:none!important}
 @media(max-width:640px){.cx-tot{gap:6px}.cx-tot>div{flex-direction:column;align-items:flex-start;padding:10px}.cx-tot .ic{display:none}.cx-et>div{font-size:11px}.cx-bus{flex:1 1 100%}}
 </style>`);
 const CX_IC={
@@ -15291,10 +15291,14 @@ async function cxPedirCancelamento(id){
     <div class="row mt" style="justify-content:flex-end;gap:8px"><button class="btn" onclick="closeModal()">Voltar</button><button class="btn gold" data-act="cxPedirOk" data-id="${esc(id)}">Enviar para a NexumCell aprovar</button></div>`);
 }
 cancelarVenda=async function(id){ return cxPedirCancelamento(id); };
+/* Nova venda: o vendedor ou o gerente ainda cancela a venda sem contrato assinado e sem dinheiro recebido; as outras vão pelo SOLUTION */
+const cxNvLivre=v=>!!v&&['ANALISE','APROVADA','AGUARDANDO_ENTRADA','INSTALANDO'].includes(v.status)&&!v.assinadoEm&&!(+v.entradaPaga?.valor>0)&&!(+v.entradaCredito?.valor>0)&&!v.usado&&!['PAGO','PROCESSANDO'].includes(v.repasse?.status);
+const cxNvExplica=()=>openModal(`<h2>Cancelar venda</h2><p>Esta venda já tem contrato assinado ou dinheiro recebido. O cancelamento é pedido pelo SOLUTION: abra o chat de atendimento e escolha Cancelar venda. A NexumCell confere se o valor já foi repassado à loja e aprova, e o suporte técnico cancela.</p><div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Entendi</button></div>`);
+const _cxNvC=ACT.nvCancelar, _cxNvOk=ACT.nvCancelarOk;
 Object.assign(ACT,{
   cancelarVenda:d=>cxPedirCancelamento(d.id),
-  nvCancelar:()=>openModal(`<h2>Cancelar venda</h2><p>O cancelamento de venda agora é pedido pelo SOLUTION: abra o chat de atendimento e escolha Cancelar venda. A NexumCell confere se o valor já foi repassado à loja e aprova, e o suporte técnico cancela.</p><div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">Entendi</button></div>`),
-  nvCancelarOk:()=>closeModal(),
+  nvCancelar:async(d,b)=>{ if(!_cxNvC||!['VENDEDOR','GERENTE'].includes(S.me?.role)) return cxNvExplica(); const v=await DB.get('vendas',d.id).catch(()=>null); return cxNvLivre(v)?_cxNvC(d,b):cxNvExplica(); },
+  nvCancelarOk:(d,b)=>_cxNvOk?_cxNvOk(d,b):closeModal(),
   cxPedirOk:async(d,b)=>{ const motivo=($('#cxPMot')?.value||'').trim(), mat=($('#cxPMat')?.value||'').trim().toUpperCase();
     if(motivo.length<4) return toast('Escreva o motivo','err'); if(!/^M\d{7}$/.test(mat)) return toast('Digite a matrícula (M e 7 números) do vendedor ou do gerente da venda','err');
     if(!servLigado()) return toast('Para pedir o cancelamento é preciso o servidor ligado.','err');

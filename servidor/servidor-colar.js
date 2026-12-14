@@ -10386,9 +10386,16 @@ var log3 = (eu, acao, alvo, detalhe) => db.collection("logs").add({ em: Date.now
 });
 // CANC_APROV_14DEZ: nenhuma tela cancela venda direto. O SOLUTION pede, a NexumCell aprova e o suporte técnico cancela.
 var CANC_MSG = "O cancelamento de venda \xE9 s\xF3 pelo SOLUTION: ele abre o pedido no suporte t\xE9cnico, a NexumCell confere o repasse \xE0 loja e aprova, e o suporte t\xE9cnico cancela.";
+// CANC_NOVAVENDA_14DEZ: pela Nova venda, o vendedor ou o gerente cancela só a venda sem contrato assinado e sem dinheiro recebido.
+function cancNovaVendaLivre(v) {
+  return ANTES.includes(v.status) && !v.assinadoEm && !(+v.entradaPaga?.valor > 0) && !(+v.entradaCredito?.valor > 0) && !v.usado && !["PAGO", "PROCESSANDO"].includes(v.repasse?.status);
+}
 async function cancelar(b, eu, interno) {
-  if (!interno || interno.aprovadoNexumCell !== true) throw erro22(CANC_MSG, 409, { suporte: true, pedidoCancelamento: true });
+  const aprovado = !!interno && interno.aprovadoNexumCell === true;
+  interno = interno || {};
+  if (!aprovado && !(b.via === "nova-venda" && ["VENDEDOR", "GERENTE"].includes(eu.role))) throw erro22(CANC_MSG, 409, { suporte: true, pedidoCancelamento: true });
   const { ref, v } = await vendaDe(eu, b.vendaId), motivo = String(b.motivo || "").trim().slice(0, 300);
+  if (!aprovado && !cancNovaVendaLivre(v)) throw erro22("Esta venda j\xE1 tem contrato assinado ou dinheiro recebido. " + CANC_MSG, 409, { suporte: true, pedidoCancelamento: true });
   // 12/12 noite: o SOLUTION não cancela. Ele pede ao suporte técnico (com a matrícula do vendedor ou do gerente da venda) e o técnico cancela.
   if (eu.role === "SUPORTE" && !eu.tecnico) throw erro22("O SOLUTION n\xE3o cancela vendas. Pe\xE7a o cancelamento ao suporte t\xE9cnico (no CRM, bot\xE3o Cancelar venda do contrato), com a matr\xEDcula do vendedor ou do gerente da venda. O t\xE9cnico cancela e avisa o vendedor.", 409, { suporteTecnico: true });
   if (motivo.length < 3) throw erro22("Escreva o motivo do cancelamento");
