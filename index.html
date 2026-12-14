@@ -2174,7 +2174,7 @@ async function comunicadosHTML(){
   let l=[]; try{ l=await DB.list('comunicados').catch(()=>[]); }catch(e){ return ''; }
   const h=Date.now(), lidos=comLidos();
   l=l.filter(c=>c.ativo!==false && (!c.ate||c.ate>=h) && comDestinoBate(c) && !lidos.has(c.id)).sort((a,b)=>(b.em||0)-(a.em||0));
-  return l.map(c=>`<div class="aviso-trava ${c.tipo==='alerta'?'bad':''}" style="cursor:default">${svg('<path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8A3 3 0 0 1 6 15"/>')}<b>${ic8('megafone')}${esc(c.titulo||'Comunicado da '+MARCA)}</b><span>${esc(c.texto)}</span><button class="btn sm" data-act="comLido" data-id="${c.id}" style="margin-top:6px;align-self:flex-start">Ok, entendi</button></div>`).join('');
+  return l.map(c=>`<div class="aviso-trava ${c.tipo==='alerta'?'bad':''}" style="cursor:default">${svg('<path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8A3 3 0 0 1 6 15"/>')}<b>${ic8('megafone')}${esc(c.titulo||'Comunicado da '+MARCA)}</b><span>${esc(c.texto)}</span>${aviImgsHTML(c.imagens)}<button class="btn sm" data-act="comLido" data-id="${c.id}" style="margin-top:6px;align-self:flex-start">Ok, entendi</button></div>`).join('');
 }
 async function comunicadoNovo(){
   openModal(`<h2>Comunicado às lojas</h2><p class="muted" style="margin-top:-6px">Aparece no topo do painel do gerente e do vendedor até a validade ou até marcarem como lido.</p>
@@ -2183,15 +2183,19 @@ async function comunicadoNovo(){
     <div class="grid g3 mt"><label>Para quem<select id="cmDest"><option value="todas">Todas as lojas</option><option value="perfil:GERENTE">Só gerentes</option><option value="perfil:VENDEDOR">Só vendedores</option>${S.lojas.map(l=>`<option value="loja:${l.id}">Loja ${esc(l.nome)}</option>`).join('')}</select></label>
       <label>Tipo<select id="cmTipo"><option value="info">Informação</option><option value="alerta">Alerta</option></select></label>
       <label>Mostrar até<input id="cmAte" type="date" value="${addDays(hoje(),7)}" min="${hoje()}"></label></div>
+    ${aviCampo('cm')}
     <div class="row mt" style="justify-content:space-between"><button class="btn" data-act="comGestao">Ver comunicados</button><button class="btn gold" id="cmOk">Publicar</button></div>`,true);
+  aviLigar('cm');
   $('#cmOk').onclick=async()=>{ const texto=$('#cmTxt').value.trim(), titulo=$('#cmTit').value.trim(); if(!texto) return toast('Escreva a mensagem','err');
-    const c={id:token(8),titulo,texto,destino:$('#cmDest').value,tipo:$('#cmTipo').value,ate:new Date($('#cmAte').value+'T23:59:59').getTime(),por:S.me.nome,em:Date.now(),ativo:true};
+    const bt=$('#cmOk'); bt.disabled=true; bt.textContent='Publicando...'; let imagens=[];
+    try{ imagens=await aviGravar('cm'); }catch(e){ bt.disabled=false; bt.textContent='Publicar'; return toast('Não foi possível enviar as imagens: '+(e.message||e),'err'); }
+    const c={id:token(8),titulo,texto,destino:$('#cmDest').value,tipo:$('#cmTipo').value,ate:new Date($('#cmAte').value+'T23:59:59').getTime(),por:S.me.nome,em:Date.now(),ativo:true,...(imagens.length?{imagens}:{})};
     await DB.set('comunicados',c.id,c); await log('Comunicado publicado',c.destino,titulo||texto.slice(0,50)); closeModal(); toast('Comunicado publicado','ok'); avisoTravas(); };
 }
 async function comunicadosGestao(){
   const l=(await DB.list('comunicados').catch(()=>[])).filter(c=>c.ativo!==false).sort((a,b)=>(b.em||0)-(a.em||0));
   const alvo=d=>d==='todas'?'Todas as lojas':d.startsWith('perfil:')?('Só '+(d.slice(7)==='GERENTE'?'gerentes':'vendedores')):('Loja '+(lojaNome(d.slice(5))||d.slice(5)));
-  openModal(`<h2>Comunicados ativos</h2>${l.map(c=>`<div class="pend"><div class="t2"><b>${esc(c.titulo||c.texto.slice(0,40))}</b><span>${esc(alvo(c.destino))} · ${c.tipo==='alerta'?'alerta':'info'} · até ${fmtD(new Date(c.ate).toISOString().slice(0,10))} · ${esc(c.texto.slice(0,80))}</span></div><button class="btn sm" data-act="comEncerrar" data-id="${c.id}">Encerrar</button></div>`).join('')||'<p class="muted">Nenhum comunicado ativo.</p>'}
+  openModal(`<h2>Comunicados ativos</h2>${l.map(c=>`<div class="pend"><div class="t2"><b>${esc(c.titulo||c.texto.slice(0,40))}</b><span>${esc(alvo(c.destino))} · ${c.tipo==='alerta'?'alerta':'info'} · até ${fmtD(new Date(c.ate).toISOString().slice(0,10))}${(c.imagens||[]).length?' · '+c.imagens.length+' imagem(ns)':''} · ${esc(c.texto.slice(0,80))}</span>${aviImgsHTML(c.imagens)}</div><button class="btn sm" data-act="comEncerrar" data-id="${c.id}">Encerrar</button></div>`).join('')||'<p class="muted">Nenhum comunicado ativo.</p>'}
     <div class="row mt" style="justify-content:flex-end"><button class="btn gold" data-act="comunicadoNovo">Novo comunicado</button></div>`,true);
 }
 Object.assign(ACT,{ comunicadoNovo:()=>comunicadoNovo(), comGestao:()=>comunicadosGestao(), comLido:d=>{ comMarcarLido(d.id); avisoTravas(); }, comEncerrar:async d=>{ await DB.set('comunicados',d.id,{ativo:false}); await log('Comunicado encerrado',d.id,''); comunicadosGestao(); } });
@@ -4335,19 +4339,70 @@ async function blocoNps(vendas){
     ${ult.map(a=>`<div class="msg" style="margin:6px 16px"><small>Nota ${a.nota} · ${esc(vmap[a.vendaId]?.vendedorNome||'')} · ${relT(a.em)}</small>${esc(a.comentario)}</div>`).join('')}</div>`;
 }
 
+/* ======================= IMAGENS NO COMUNICADO ÀS LOJAS E NO AVISO AOS CLIENTES =======================
+   Até 3 imagens (JPG, PNG ou WEBP, até 15 MB cada no original). O navegador reduz cada uma (lado maior
+   1280 px, JPEG, menos de 700 KB) e grava em avisoImagens/{id}; o comunicado e o aviso guardam só os ids. */
+var AVI_MAX=3, AVI_TIPOS=['image/jpeg','image/png','image/webp'], AVI_CACHE={}, AVI_SEL={};
+function aviCss(){ if(document.getElementById('aviCss')) return; const st=document.createElement('style'); st.id='aviCss';
+  st.textContent='.avi-imgs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;width:100%}.avi-imgs img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid rgba(15,23,42,.14);cursor:zoom-in;background:#F1F5F9}'
+   +'.avi-sel{position:relative;width:76px;height:76px}.avi-sel img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid rgba(15,23,42,.14)}'
+   +'.avi-sel button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#B42318;color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.avi-sel button svg{width:14px;height:14px}'
+   +'.avi-anexar{display:inline-flex!important;flex-direction:row!important;align-items:center;font-weight:600;gap:6px;margin-top:6px;cursor:pointer;width:auto!important}.avi-anexar svg{width:16px;height:16px}'
+   +'#aviVer{position:fixed;inset:0;z-index:9999;background:rgba(10,23,51,.88);display:flex;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}#aviVer img{max-width:100%;max-height:100%;border-radius:10px;background:#fff}';
+  document.head.appendChild(st); }
+function aviCampo(pref){ aviCss(); AVI_SEL[pref]=[];
+  return `<div class="mt"><span class="small muted" style="display:block;margin-bottom:4px">Imagens (opcional, até ${AVI_MAX}: JPG, PNG ou WEBP)</span>
+    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center" id="${pref}Imgs"></div>
+    <label class="btn sm avi-anexar">${svg('<path d="M21.4 11.1 12.2 20.3a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>')}<span>Anexar imagem</span><input type="file" id="${pref}Arq" accept="image/jpeg,image/png,image/webp" multiple hidden></label></div>`; }
+async function aviReduzir(f){
+  const img=await new Promise((ok,er)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>er(new Error('Arquivo não é uma imagem válida')); i.src=URL.createObjectURL(f); });
+  try{ let max=1280, d='';
+    for(let t=0;t<4;t++){ const k=Math.min(1,max/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(img.width*k)); c.height=Math.max(1,Math.round(img.height*k));
+      const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
+      let q=.8; d=c.toDataURL('image/jpeg',q); while(d.length>700000&&q>.45){ q-=.1; d=c.toDataURL('image/jpeg',q); }
+      if(d.length<=700000) return d; max=Math.round(max*.75); }
+    throw new Error('Imagem grande demais mesmo depois de reduzir');
+  } finally { URL.revokeObjectURL(img.src); } }
+function aviMostrarSel(pref){ const box=document.getElementById(pref+'Imgs'); if(!box) return;
+  box.innerHTML=(AVI_SEL[pref]||[]).map((d,i)=>`<div class="avi-sel"><img src="${d}" alt="Imagem anexada ${i+1}"><button type="button" data-avisel="${pref}" data-i="${i}" title="Tirar esta imagem" aria-label="Tirar esta imagem">${svg('<path d="M18 6 6 18M6 6l12 12"/>')}</button></div>`).join('');
+  box.querySelectorAll('[data-avisel]').forEach(b=>b.onclick=()=>{ AVI_SEL[pref].splice(+b.dataset.i,1); aviMostrarSel(pref); }); }
+function aviLigar(pref){ const inp=document.getElementById(pref+'Arq'); if(!inp) return;
+  inp.onchange=async()=>{ const fs=[...inp.files]; inp.value='';
+    for(const f of fs){ if((AVI_SEL[pref]||[]).length>=AVI_MAX){ toast(`No máximo ${AVI_MAX} imagens`,'err'); break; }
+      if(!AVI_TIPOS.includes(f.type)){ toast('Só imagens JPG, PNG ou WEBP','err'); continue; }
+      if(f.size>15*1024*1024){ toast('Imagem acima de 15 MB','err'); continue; }
+      try{ AVI_SEL[pref].push(await aviReduzir(f)); }catch(e){ toast(e.message||'Não foi possível ler a imagem','err'); } }
+    aviMostrarSel(pref); }; }
+async function aviGravar(pref){ const ids=[];
+  for(const data of (AVI_SEL[pref]||[])){ const id=await DB.add('avisoImagens',{data,tipo:'image/jpeg',em:Date.now(),por:S.me?.nome||'',uid:S.me?.uid||''}); AVI_CACHE[id]=data; ids.push(id); }
+  return ids; }
+function aviImgsHTML(ids){ ids=(Array.isArray(ids)?ids:[]).filter(x=>/^[A-Za-z0-9_-]{4,40}$/.test(String(x))).slice(0,AVI_MAX); if(!ids.length) return ''; aviCss();
+  return `<div class="avi-imgs">${ids.map((id,i)=>`<img data-avimg="${id}" alt="Imagem ${i+1} do aviso" title="Toque para ampliar">`).join('')}</div>`; }
+async function aviCarregar(){ for(const el of document.querySelectorAll('img[data-avimg]:not([data-ok])')){ el.dataset.ok='1'; const id=el.dataset.avimg;
+    try{ if(!AVI_CACHE[id]){ const d=await DB.get('avisoImagens',id); if(d&&typeof d.data==='string'&&d.data.startsWith('data:image/')) AVI_CACHE[id]=d.data; }
+      if(AVI_CACHE[id]) el.src=AVI_CACHE[id]; else el.remove(); }catch(e){ el.remove(); } } }
+(function(){ let t=0; const go=()=>{ clearTimeout(t); t=setTimeout(aviCarregar,60); };
+  try{ new MutationObserver(m=>{ if(document.querySelector('img[data-avimg]:not([data-ok])')) go(); }).observe(document.documentElement,{childList:true,subtree:true}); }catch(e){}
+  document.addEventListener('click',e=>{ const im=e.target.closest&&e.target.closest('img[data-avimg]'); if(!im||!im.src) return; e.preventDefault(); e.stopPropagation();
+    const o=document.createElement('div'); o.id='aviVer'; o.innerHTML=`<img src="${im.src}" alt="Imagem ampliada">`; o.onclick=()=>o.remove(); document.body.appendChild(o); },true); })();
 /* ======================= AVISO EM MASSA E RESPOSTAS PRONTAS ======================= */
 function avisoMassa(){
   openModal(`<h2>Aviso na tela dos clientes</h2><p class="muted" style="margin-top:-6px">Aparece uma vez como notificação no celular de cada cliente (ex.: “loja fechada no feriado”).</p>
     <label>Mensagem<textarea id="amTxt" rows="3" maxlength="300"></textarea></label>
     <div class="grid g2"><label>Para quem<select id="amAlvo"><option value="todos">Todos os clientes ativos</option><option value="atraso">Só quem está em atraso</option>${S.lojas.map(l=>`<option value="loja:${l.id}">Clientes da ${esc(l.nome)}</option>`).join('')}</select></label>
       <label>Mostrar até<input id="amAte" type="date" value="${addDays(hoje(),3)}" min="${hoje()}"></label></div>
+    ${aviCampo('am')}<p class="small muted" style="margin:6px 0 0">A primeira imagem aparece na notificação do celular; todas aparecem no app do cliente.</p>
     <div class="row mt" style="justify-content:flex-end"><button class="btn gold" id="amOk">Enviar aviso</button></div>`);
+  aviLigar('am');
   $('#amOk').onclick=async()=>{ const txt=$('#amTxt').value.trim(), alvo=$('#amAlvo').value; if(!txt) return toast('Escreva a mensagem','err');
     const h=hoje(); let aps=(await loadAparelhos()).filter(a=>a.status==='ATIVO');
     if(alvo==='atraso') aps=aps.filter(a=>(a.parcelas||[]).some(p=>!p.pago&&p.venc<h)); else if(alvo.startsWith('loja:')) aps=aps.filter(a=>a.lojaId===alvo.slice(5));
-    const aviso={id:token(8),texto:txt,ate:new Date($('#amAte').value+'T23:59:59').getTime(),por:S.me.nome,em:Date.now()};
+    if(!aps.length) return toast('Nenhum aparelho para esse filtro','err');
+    const bt=$('#amOk'); bt.disabled=true; bt.textContent='Enviando...'; let imagens=[];
+    try{ imagens=await aviGravar('am'); }catch(e){ bt.disabled=false; bt.textContent='Enviar aviso'; return toast('Não foi possível enviar as imagens: '+(e.message||e),'err'); }
+    const aviso={id:token(8),texto:txt,ate:new Date($('#amAte').value+'T23:59:59').getTime(),por:S.me.nome,em:Date.now(),...(imagens.length?{imagens}:{})};
     for(let i=0;i<aps.length;i+=400) await DB.batch(aps.slice(i,i+400).map(a=>({c:'aparelhos',id:a.id,data:{aviso}})));
-    await log('Aviso em massa enviado',alvo,`${aps.length} aparelho(s) · ${txt.slice(0,60)}`); toast(`Aviso enviado para ${aps.length} aparelho(s)`,'ok'); closeModal(); };
+    await log('Aviso em massa enviado',alvo,`${aps.length} aparelho(s) · ${txt.slice(0,60)}${imagens.length?' · '+imagens.length+' imagem(ns)':''}`); toast(`Aviso enviado para ${aps.length} aparelho(s)`,'ok'); closeModal(); };
 }
 async function respostasProntas(sel){
   const ta=$(sel); if(!ta||ta.dataset.rp) return; ta.dataset.rp='1';
